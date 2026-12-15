@@ -76,7 +76,7 @@ const Logger _log = Logger('database:migrations');
 /// pooler in transaction mode.
 ///
 /// The run itself, the lock, the statements and the checks, lives in
-/// `scribe/core/services` (`PostgresPoolHandle.migrate`), so that every
+/// the services of the engine (`PostgresPoolHandle.migrate`), so that every
 /// runtime migrates alike; this class logs what it tells and throws the
 /// errors of scribe.
 ///

@@ -45,7 +45,7 @@ import '../../../../types/errors/programming_error.dart';
 /// first key encrypts and every key decrypts, so a key is rotated by putting
 /// a new one first and keeping the old one until no value it encrypted
 /// remains. Each stored value names its key, so a rotation needs no
-/// migration. The keys are parsed and kept by the kit of `scribe/core`, the
+/// migration. The keys are parsed and kept by the kit of the engine, the
 /// same code for every instance, so a value written by one reads on any
 /// other.
 ///

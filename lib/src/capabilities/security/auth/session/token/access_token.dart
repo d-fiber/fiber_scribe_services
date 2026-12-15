@@ -41,7 +41,7 @@ import 'session_keys.dart';
 /// reaching the database. Its header names the key that signed it, and
 /// only the exact headers of the keys of this server are read: a token
 /// announcing another algorithm, `none` included, or another key, is
-/// refused before its signature is looked at. The kit of `scribe/core`
+/// refused before its signature is looked at. The kit of the engine
 /// writes and checks it, the same code for every instance of the fleet.
 ///
 /// ```dart

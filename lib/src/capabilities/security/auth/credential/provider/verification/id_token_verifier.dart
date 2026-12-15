@@ -62,7 +62,7 @@ import 'provider_key_set.dart';
 /// of skew, is refused.
 ///
 /// The keys are fetched and kept by a [ProviderKeySet], and the kit of
-/// `scribe/core` checks the token (`verifyIdToken`).
+/// the engine checks the token (`verifyIdToken`).
 ///
 /// `AuthRuntime.verifier` builds one per provider the project has client
 /// identifiers for, and keeps it with its keys.

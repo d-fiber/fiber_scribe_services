@@ -38,7 +38,7 @@ import '../../../../../types/errors/refusal.dart';
 /// Hashes and checks passwords with Argon2id, away from the event loop.
 ///
 /// The parameters are the minimum OWASP gives for Argon2id, 19 MiB of
-/// memory, two passes and one lane. The kit of `scribe/core` hashes, in
+/// memory, two passes and one lane. The kit of the engine hashes, in
 /// Rust, with the `argon2` crate. Each
 /// hash runs in a short-lived isolate, so
 /// that the requests sharing the event loop do not wait for it, and at most

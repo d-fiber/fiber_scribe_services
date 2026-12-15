@@ -59,7 +59,7 @@ String hmacHex(String key, String text) => kit.hmacSha256Hex(utf8.encode(text), 
 /// access tokens and the chain of the refresh secrets. A key derived per
 /// purpose keeps them apart: a value made with one key is never accepted
 /// where the other is checked, and learning one derived key says nothing
-/// about the secret or the other keys. The kit of `scribe/core` derives it,
+/// about the secret or the other keys. The kit of the engine derives it,
 /// so every binding derives the same key from the same secret.
 ///
 /// ```dart

@@ -50,7 +50,7 @@ import 'aws_credentials.dart';
 ///    or `AWS_CONTAINER_CREDENTIALS_FULL_URI`.
 ///
 /// The second is what production uses: the role of the container, and no
-/// key written anywhere. The chain runs in Rust (`scribe/core/services`),
+/// key written anywhere. The chain runs in Rust (the services of the engine),
 /// the same for every language, with the checks of the endpoint address
 /// the AWS SDKs apply. The instance metadata service of EC2 is not read,
 /// so a server on a bare EC2 machine passes its keys through the variables

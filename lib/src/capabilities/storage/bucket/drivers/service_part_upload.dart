@@ -36,7 +36,7 @@ import '../../../../types/values/clock.dart';
 import '../object_store.dart';
 
 /// A [PartUpload] whose parts go through an upload of the object store of
-/// `scribe/core/services`, to S3 or to Cloud Storage, each call carrying the
+/// the services of the engine, to S3 or to Cloud Storage, each call carrying the
 /// time of the clock of scribe.
 ///
 /// ```dart

@@ -41,7 +41,7 @@ dependencies:
 | `package:fiber_scribe_services/lints.yaml` | the rules of analysis of a services package |
 
 The guide, with the options of `@Service`, the start and the stop, the tests and the errors,
-is on the documentation site of scribe: [Services](https://docs.page/d-fiber/backend/services).
+is the page Services of the documentation of scribe.
 
 ## Contributing
 

@@ -87,7 +87,7 @@ final class ValkeyDelayedJobs implements DelayedJobs {
   final QueueKeys keys;
 
   /// The delayed set in the Valkey this was made with, whose scripts, keys
-  /// and members the services of `scribe/core` write the same for every
+  /// and members the services of the engine write the same for every
   /// language, one call per step.
   final ValkeyDelayedSet _set;
 

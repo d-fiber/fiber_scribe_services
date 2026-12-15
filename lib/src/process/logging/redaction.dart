@@ -40,7 +40,7 @@ import 'package:engine/kit.dart' as kit;
 /// `name: value` as in a header or a printed map, or `"name": "value"` as
 /// in JSON.
 ///
-/// The rules live in the kit of `scribe/core`. A call costs
+/// The rules live in the kit of the engine. A call costs
 /// a few hundred nanoseconds more than the scan itself for a short text
 /// with nothing to mask, and less than a scan in Dart for a long one.
 ///

@@ -42,7 +42,7 @@ import 'package:engine/kit.dart';
 /// It reads the PEM of an unencrypted PKCS #8 key on P-256, as Apple gives
 /// it, and signs deterministically (RFC 6979), so that no random source is
 /// trusted with the key. A signature is the 64 bytes of `r` then `s`, the
-/// form JSON Web Signatures carry, not DER. The kit of `scribe/core` holds
+/// form JSON Web Signatures carry, not DER. The kit of the engine holds
 /// the key and signs, with the `p256` crate.
 ///
 /// ```dart

@@ -36,7 +36,7 @@
 ///
 /// The checks themselves, the queries of the catalog, the temporary copies
 /// of each table and what their answers mean, are written by the kit of
-/// `scribe/core` (`SchemaVerification`), the same for a project in every
+/// the engine (`SchemaVerification`), the same for a project in every
 /// language; this library only runs the statements the kit asks for and
 /// writes its warnings to the log. Each difference is a
 /// [SchemaDifference], what differs and the SQL that closes it when there

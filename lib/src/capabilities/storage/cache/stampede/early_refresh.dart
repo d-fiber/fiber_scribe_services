@@ -45,7 +45,7 @@ import 'package:engine/kit.dart' show cacheRefreshesEarly;
 ///
 /// A [beta] of zero, or a [cost] of zero, never refreshes early. [draw], a
 /// number in (0, 1], replaces the random draw, for a test. The cache asks
-/// it on every hit; the kit of `scribe/core` draws and decides
+/// it on every hit; the kit of the engine draws and decides
 /// (`cacheRefreshesEarly`), the same rule for every language.
 ///
 /// ```dart

@@ -40,7 +40,7 @@ import 'package:meta/meta.dart';
 /// the first sets the new secret and moves the old one to
 /// `SESSION_SECRET_PREVIOUS`, and the second, a quarter of an hour later
 /// when no token of the old key is still alive, removes it. The kit of
-/// `scribe/core` derives the keys and signs, so every instance of the
+/// the engine derives the keys and signs, so every instance of the
 /// same project checks the same tokens.
 ///
 /// The refresh secrets are derived with the current secret only. A refresh

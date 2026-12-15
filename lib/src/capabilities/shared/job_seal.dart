@@ -50,7 +50,7 @@ import '../../types/models/json_model.dart';
 /// it moves: they never reach the database nor the broker, and every
 /// instance holds them. Each key of the variable gives a key of its own,
 /// derived with HKDF-SHA256 under a label of the jobs, so a job and a
-/// column never share a key; the kit of `scribe/core` derives them and
+/// column never share a key; the kit of the engine derives them and
 /// seals, so every instance reads the same jobs. The first key seals and every key opens, and
 /// each sealed job names its key: a rotation puts the new key first and
 /// keeps the old one until the queues and their dead letters hold nothing
@@ -112,7 +112,7 @@ final class JobSeal {
   /// The variable the keys are read from.
   static const String variable = 'DATABASE_ENCRYPTION_KEYS';
 
-  /// The derived keys, kept by the kit of `scribe/core`, which seals and
+  /// The derived keys, kept by the kit of the engine, which seals and
   /// opens.
   final JobCipher _cipher;
 

@@ -46,7 +46,7 @@ import '../http/cloud_exception.dart';
 ///
 /// The metadata server renews the token on its own well before it expires,
 /// and this class asks again a minute before the expiration it was given;
-/// the reading and the renewal run in Rust (`scribe/core/services`), the
+/// the reading and the renewal run in Rust (the services of the engine), the
 /// same for every language.
 /// The email is read once and kept. Anywhere but on Google Cloud, both calls
 /// throw a [CloudUnavailable].

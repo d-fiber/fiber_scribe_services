@@ -44,7 +44,7 @@ const Logger _log = Logger('auth');
 /// The keys a provider signs its identity tokens with, fetched from it and
 /// kept for the time it says.
 ///
-/// The kit of `scribe/core` reads each key set and checks the signatures
+/// The kit of the engine reads each key set and checks the signatures
 /// with it (`ProviderKeys`); this class decides when to fetch. The keys
 /// are kept for the time the `Cache-Control` of the key set says,
 /// between a minute and a day, and fetched again when a token names a key

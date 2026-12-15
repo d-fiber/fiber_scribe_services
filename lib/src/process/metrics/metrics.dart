@@ -41,7 +41,7 @@ import '../logging/logger.dart';
 /// format of Prometheus, Google Managed Prometheus, Amazon Managed
 /// Prometheus and a Prometheus of one's own alike, so a project that moves
 /// keeps its dashboards. The numbers and the page are kept by the kit of
-/// `scribe/core`.
+/// the engine.
 ///
 /// A metric is declared once, by [counter], [gauge] or [histogram], with
 /// the names of its labels, and each call that records gives the values of
