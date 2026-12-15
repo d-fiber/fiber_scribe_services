@@ -49,8 +49,8 @@ void main() {
 
   group('Services.initialize', () {
     test('starts the services once however many times it is called', () async {
-      final first = Services.initialize();
-      final second = Services.initialize();
+      final first = Services.initialize(isOpeningCapabilities: false);
+      final second = Services.initialize(isOpeningCapabilities: false);
 
       await first;
 
@@ -59,14 +59,14 @@ void main() {
     });
 
     test('starts the clock first by its order, then each service after the services it needs', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
 
       expect(Journal.entries, ['clock.init', 'http.init', 'payment.init', 'greeting.create', 'invoice.init']);
       expect(Services.isInitialized.value, isTrue);
     });
 
     test('gives each service the services its constructor takes', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
 
       final invoice = Services.billing.invoices.issue(1200);
 
@@ -75,7 +75,7 @@ void main() {
     });
 
     test('creates a lazy service no service needs on its first read only, once', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
       final before = [...Journal.entries];
 
       final first = Services.report.report;
@@ -89,21 +89,21 @@ void main() {
     test('releases what started and rethrows when an init() throws, and starts again afterwards', () async {
       Journal.failing = 'payment';
 
-      final start = Services.initialize();
+      final start = Services.initialize(isOpeningCapabilities: false);
 
       await expectLater(start, throwsA(isA<StateError>()));
       expect(Journal.entries, ['clock.init', 'http.init', 'payment.init', 'http.dispose', 'clock.dispose']);
       expect(Services.isInitialized.value, isFalse);
       expect(() => Services.clock.clock, throwsA(isA<ServicesNotInitializedError>()));
       Journal.reset();
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
       expect(Services.isInitialized.value, isTrue);
     });
   });
 
   group('Services.close', () {
     test('releases the services the last created first, a lazy one never read left out', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
       Journal.entries.clear();
 
       await Services.close();
@@ -113,7 +113,7 @@ void main() {
     });
 
     test('leaves every getter throwing until the next start', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
 
       await Services.close();
 
@@ -128,11 +128,11 @@ void main() {
     });
 
     test('lets a later call start again once the services are closed', () async {
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
       await Services.close();
       Journal.reset();
 
-      await Services.initialize();
+      await Services.initialize(isOpeningCapabilities: false);
 
       expect(Services.isInitialized.value, isTrue);
       expect(Journal.entries.first, 'clock.init');
@@ -168,7 +168,7 @@ void main() {
     test('keeps the start from creating a service over a fake', () async {
       Services.register<InvoiceService>(service: _FakeInvoice());
 
-      final start = Services.initialize();
+      final start = Services.initialize(isOpeningCapabilities: false);
 
       await expectLater(start, throwsA(isA<ServiceAlreadyRegisteredError>()));
       expect(Journal.entries, isEmpty);
@@ -178,7 +178,10 @@ void main() {
   group('startServicesForTest', () {
     group('within a test', () {
       test('starts the services', () async {
-        await startServicesForTest(initialize: Services.initialize, close: Services.close);
+        await startServicesForTest(
+          initialize: () => Services.initialize(isOpeningCapabilities: false),
+          close: Services.close,
+        );
 
         expect(Services.isInitialized.value, isTrue);
       });

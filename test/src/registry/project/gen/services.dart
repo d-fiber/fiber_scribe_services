@@ -32,6 +32,7 @@
 import 'package:fiber_scribe_services/fiber_scribe_services.dart' show Observable, ServiceNotRegistrableError;
 import 'package:fiber_scribe_services/registry.dart'
     show CreatedService, ServiceDispose, ServiceScope, ServiceSlot, ServicesStartup;
+import '../gen/project.dart' show projectCapabilities;
 import '../src/billing/invoice_service.dart';
 import '../src/billing/payment_service.dart';
 import '../src/billing/tax/tax_service.dart';
@@ -56,15 +57,21 @@ abstract final class Services {
   static final ServiceSlot<HttpClient> _httpHttpClient = _scope.slot();
   static final ServiceSlot<ReportService> _reportReport = _scope.slot();
 
-  /// Creates every service, so that each getter is ready to read, and completes once each `init()` completed.
+  /// Opens the capabilities of the project, then creates every service, so that each getter is ready to read, and
+  /// completes once each `init()` completed and the queues and the crons started.
   ///
-  /// The server awaits it before it serves, and [close] once it stopped serving:
+  /// The server awaits it before it serves, in each of its [isolates], and [close] once it stopped serving:
   ///
   /// ```dart
   /// await Services.initialize();
   /// // serve
   /// await Services.close();
   /// ```
+  ///
+  /// The capabilities open from the environment of the process: Valkey and Postgres, then the mail, the SMS, the
+  /// storage and the accounts it configures, with the queues, the crons, the roles and the models this package
+  /// declares, and the migrations of the folder [migrations], if any. A test that reads only fakes, or services that
+  /// read no capability, passes [isOpeningCapabilities] `false`, and needs no variable.
   ///
   /// A service is created after the services it needs, and its `init()` completes before anything reads it; the
   /// services that do not need one another start together. A lazy service is created the first time its getter is
@@ -73,8 +80,13 @@ abstract final class Services {
   /// Calling it again gives the future of the first call. When a service throws, from its constructor or its
   /// `init()`, the services already started are released and the error is thrown, so that a later call starts again.
   /// Throws a `ServiceAlreadyRegisteredError` when a fake of [register] is already in place of a service.
-  static Future<void> initialize() =>
-      ServicesStartup.initialize(createServices: () => _scope.initialize(_create), disposeServices: _scope.dispose);
+  static Future<void> initialize({int isolates = 1, String? migrations, bool isOpeningCapabilities = true}) =>
+      ServicesStartup.initialize(
+        createServices: () => _scope.initialize(_create),
+        disposeServices: _scope.dispose,
+        capabilities: isOpeningCapabilities ? projectCapabilities(migrations: migrations) : null,
+        isolates: isolates,
+      );
 
   static Future<void> _create() async {
     _greeting.setLazy(() {
