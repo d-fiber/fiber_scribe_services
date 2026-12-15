@@ -29,9 +29,9 @@
 
 import 'dart:io';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/testing.dart';
+
 import '../../../support/clients.dart';
 
 const String _deadReplica = 'postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable&connect_timeout_ms=1000';

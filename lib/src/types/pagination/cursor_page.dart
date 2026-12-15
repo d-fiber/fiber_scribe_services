@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../errors/refusal.dart';
 import 'query_number.dart';
 

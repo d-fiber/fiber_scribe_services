@@ -28,7 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show timeZones;
-import 'package:fiber_scribe_backend/capabilities.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:test/test.dart';
 import 'package:timezone/data/latest.dart' as zones;
 import 'package:timezone/timezone.dart' as tz;

@@ -27,31 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/tables/gen/database.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/tables/gen/database.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
-import '../../../support/serving.dart';
 import 'support/auth_harness.dart';
-
-final class _Me extends Get<void> {
-  @override
-  AllowedCaller get caller => AllowedCaller.authenticated;
-
-  @override
-  RateLimit? get rateLimit => null;
-
-  @override
-  Future<Result> call(RequestContext<void> context) async => Ok('${context.caller.account?.id}');
-}
-
-Response _describe(RequestContext context) => Response(
-  body: switch (RequestScope.current?.caller) {
-    AuthenticatedCaller(:final id, :final role) => '$role $id',
-    _ => 'anonymous',
-  },
-);
 
 void main() {
   final user = testRole('user');
@@ -70,70 +50,6 @@ void main() {
               ))
               as SignedIn)
           .session;
-
-  group('authentication', () {
-    final pipeline = const Pipeline().addMiddleware(requestScope()).addMiddleware(AuthCapability.authentication());
-
-    test('records the caller of a valid access token', () async {
-      final tokens = await signedUp();
-      final reply = await send(
-        pipeline.addHandler(_describe),
-        'GET',
-        '/',
-        headers: {'authorization': 'Bearer ${tokens.accessToken}'},
-      );
-      expect(reply.body, 'user ${tokens.accountId}');
-    });
-
-    test('lets a request without a bearer token through, anonymous', () async {
-      for (final headers in [
-        const <String, String>{},
-        const {'authorization': 'Basic YWRhOnNlY3JldA=='},
-      ]) {
-        final reply = await send(
-          pipeline.addHandler(_describe),
-          'GET',
-          '/',
-          headers: headers,
-        );
-        expect(
-          (reply.status, reply.body),
-          (200, 'anonymous'),
-          reason: '$headers',
-        );
-      }
-    });
-
-    test('answers 401 to a token it does not accept', () async {
-      final tokens = await signedUp();
-      await AuthCapability.signOut(tokens.sessionId);
-      for (final token in ['garbage', tokens.accessToken]) {
-        final reply = await send(
-          pipeline.addHandler(_describe),
-          'GET',
-          '/',
-          headers: {'authorization': 'Bearer $token'},
-        );
-        expect(reply.status, 401, reason: token);
-      }
-    });
-
-    test(
-      'opens a route for accounts to the bearer of a session only',
-      () async {
-        final tokens = await signedUp();
-        final handler = pipeline.addHandler(Endpoints([_Me()]).call);
-        expect((await send(handler, 'GET', '/')).status, 401);
-        final reply = await send(
-          handler,
-          'GET',
-          '/',
-          headers: {'authorization': 'Bearer ${tokens.accessToken}'},
-        );
-        expect((reply.status, reply.body), (200, tokens.accountId));
-      },
-    );
-  });
 
   group('sweep', () {
     late FixedClock clock;

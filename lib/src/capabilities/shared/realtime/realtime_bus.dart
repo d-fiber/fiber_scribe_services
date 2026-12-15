@@ -68,7 +68,7 @@ typedef TopicView =
 /// instance, which each `RealtimeClient` family publishes through.
 ///
 /// A project never builds one: [current] is built at its first use over
-/// the `Valkey.client` the generated server opened, so publishing opens no
+/// the `Valkey.client` `Services.initialize()` opened, so publishing opens no
 /// new pool. Only its subscription takes one connection of its own, since
 /// Valkey lets a connection in subscribed mode send nothing else; each
 /// instance holds one subscription to the pattern
@@ -115,7 +115,7 @@ final class RealtimeBus {
   ) => RealtimeBus._(connect);
 
   /// The bus of this process, built at its first use over the
-  /// `Valkey.client` the generated server opened, unless a test set
+  /// `Valkey.client` `Services.initialize()` opened, unless a test set
   /// another one.
   ///
   /// Reading it first throws a [StateError] when Valkey is not open, which
@@ -130,7 +130,8 @@ final class RealtimeBus {
 
   /// The presences the sockets of this instance hold, and the changes of
   /// who is on each topic.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   late final PresenceBoard presence;
 
   /// Closes the bus of this process when one was built, which ends every
@@ -239,7 +240,8 @@ final class RealtimeBus {
   ///
   /// A `RealtimeClient` declared with `replay` registers its family, and
   /// the realtime of a table declared with `replay:` its own.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static void keepFor(String name, Duration keep) => _keeps[name] = keep;
 
   /// How long the family [name] keeps its events, or null when it keeps
@@ -296,13 +298,15 @@ final class RealtimeBus {
   /// The realtime of a table whose rows not every caller reads registers
   /// one: the event on the bus carries the key of the row alone, and each
   /// socket sends what its caller reads of the row now, or nothing.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static void viewWith(String name, TopicView view) => _views[name] = view;
 
   /// The view of the family of the topic [topicId], such as `todos` for
   /// `todos:7`, or null for a family whose events every follower receives
   /// as they are.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static TopicView? viewOf(String topicId) => _views[topicId.split(':').first];
 
   /// What each family of topics waits for before a socket that follows it
@@ -317,7 +321,8 @@ final class RealtimeBus {
   /// watches is captured only while the table is followed: a client that
   /// read the state of the table once its socket opened would otherwise
   /// miss a change made in between.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static void prepareWith(String name, Future<void> Function() prepare) => _preparations[name] = prepare;
 
   /// Runs what each family of [topics] waits for before its events reach
@@ -356,7 +361,8 @@ final class RealtimeBus {
   ///
   /// The realtime of a table calls it when the capture of its changes
   /// lapsed: its followers would otherwise wait for events nothing sends.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   void endFollowersOf(String name) {
     final ended = <StreamController<RealtimeEvent>>{};
     for (final MapEntry(key: id, value: listeners) in _listeners.entries) {

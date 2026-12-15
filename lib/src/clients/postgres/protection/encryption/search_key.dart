@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart';
 import 'package:meta/meta.dart';
+
 import '../../../../types/errors/programming_error.dart';
 
 /// The key of the blind indexes of the searchable encrypted columns, read

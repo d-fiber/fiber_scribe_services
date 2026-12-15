@@ -36,6 +36,7 @@
 /// `package:fiber_scribe_services/testing.dart`.
 library;
 
+export 'src/capabilities/opening/project_capabilities.dart';
 export 'src/service/scope/created_service.dart';
 export 'src/service/scope/lifecycle_callbacks.dart';
 export 'src/service/scope/service_scope.dart';

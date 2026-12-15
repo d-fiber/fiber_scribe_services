@@ -27,8 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/credential/mfa/totp.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/mfa/totp.dart';
 import 'package:test/test.dart';
 
 import '../../support/auth_harness.dart';

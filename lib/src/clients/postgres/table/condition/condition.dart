@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart' show MembershipSchema, PolicySchema;
 import 'package:meta/meta.dart';
+
 import '../../sql/sql_statement.dart';
 import '../table.dart';
 

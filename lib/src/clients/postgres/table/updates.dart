@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../sql/sql_identifier.dart';
 
 /// The values an update sets, written in cascade on the columns of the

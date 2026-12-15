@@ -38,7 +38,7 @@ import 'credential/provider/open_id_settings.dart';
 /// The secrets, client identifiers and application address `auth` reads
 /// from the environment.
 ///
-/// The generated server reads them with [AuthSettings.from] once the
+/// `Services.initialize()` reads them with [AuthSettings.from] once the
 /// project declares a role; a test builds them with their values.
 ///
 /// | Variable | Required | Holds |

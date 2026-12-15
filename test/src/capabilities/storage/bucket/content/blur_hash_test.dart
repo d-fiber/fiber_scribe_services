@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/src/capabilities/storage/bucket/content/blur_hash.dart';
+import 'package:fiber_scribe_services/src/capabilities/storage/bucket/content/blur_hash.dart';
 import 'package:test/test.dart';
 
 void main() {

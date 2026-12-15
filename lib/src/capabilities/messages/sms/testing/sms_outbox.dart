@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../message/sms_message.dart';
 import '../sms_client.dart';
 

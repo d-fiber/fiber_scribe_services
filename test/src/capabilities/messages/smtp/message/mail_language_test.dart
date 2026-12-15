@@ -29,7 +29,7 @@
 
 import 'dart:io';
 
-import 'package:fiber_scribe_backend/capabilities.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:test/test.dart';
 
 import '../../../../../../tools/generate_languages.dart' show identifierOf;

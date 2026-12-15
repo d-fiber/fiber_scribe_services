@@ -45,7 +45,7 @@ import 'package:meta/meta.dart';
 /// `Object?`, a class with `toJson`, or a list of one of those. The code
 /// goes into the `.g.dart` part of the library, which the library declares.
 ///
-/// Once the model is annotated, the generated server registers it by its
+/// Once the model is annotated, `Services.initialize()` registers it by its
 /// type:
 ///
 /// ```dart

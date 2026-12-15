@@ -64,9 +64,9 @@ const Logger _log = Logger('bucket');
 /// touch which file.
 ///
 /// A project writes none of the opening: when `BUCKET_URL` is set, the
-/// generated server opens it, with `PUBLIC_BUCKET_URL` when given, before
+/// `Services.initialize()` opens it, with `PUBLIC_BUCKET_URL` when given, before
 /// `init` and the migrations, which then create the index, and
-/// `closeOnSignal` calls [close]. Routes upload and read through the
+/// `Services.close()` calls [close]. Routes upload and read through the
 /// declarations of the class `Bucket` of the project's `lib/gen/`.
 ///
 /// ```dart
@@ -268,7 +268,7 @@ abstract final class BucketCapability {
 
   /// Closes the store; nothing before [open].
   ///
-  /// `closeOnSignal` calls it once the queues stopped, since their last
+  /// `Services.close()` calls it once the queues stopped, since their last
   /// jobs may still read a file, such as the attachment of an email.
   static Future<void> close() async => _state.store?.close();
 

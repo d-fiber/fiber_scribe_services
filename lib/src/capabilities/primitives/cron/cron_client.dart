@@ -50,8 +50,8 @@ import 'schedule/schedule.dart';
 /// It holds a name, and the schedule, the work and the settings its
 /// [CronClientBuilder] was given by cascade.
 ///
-/// A cron only runs once it is given to `CronCapability.open`, which the
-/// generated server does for every cron the project declares. Its settings are
+/// A cron only runs once it is given to `CronCapability.open`, which
+/// `Services.initialize()` does for every cron the project declares. Its settings are
 /// refused once `CronCapability.open` has read it, since the loop would not
 /// read them again. There is no request when it runs, hence no caller: the
 /// [CronRun] its work receives carries the `System` that lets it read and write
@@ -65,7 +65,7 @@ import 'schedule/schedule.dart';
 /// kebab case names the cron: the generator of `scribe_cli` writes
 /// `Cron.dailyDigest` in `lib/gen/capabilities/cron.dart`, a
 /// [CronClientBuilder] given its settings by cascade and typed as this
-/// class, and the generated server gives it to
+/// class, and `Services.initialize()` gives it to
 /// `CronCapability.open`.
 ///
 /// ```dart

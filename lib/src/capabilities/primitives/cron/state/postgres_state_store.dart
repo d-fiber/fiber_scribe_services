@@ -55,7 +55,7 @@ import 'stored_state.dart';
 /// must bear already.
 ///
 /// `CronCapability.open` sets it as `StateStore.current` when the crons
-/// open with a database, which the generated server always has.
+/// open with a database, which `Services.initialize()` always opens.
 ///
 /// ```dart
 /// StateStore.current = const PostgresStateStore();

@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../database/database.dart';
 import '../evolution/migrations/migrations.dart';
 import '../protection/owner/row_scope.dart';

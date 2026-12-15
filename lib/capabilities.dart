@@ -105,6 +105,10 @@ export 'src/capabilities/primitives/queue/job/job_interruption.dart' show JobDis
 export 'src/capabilities/primitives/queue/job/queue_message.dart' show QueueMessage;
 export 'src/capabilities/primitives/queue/queue_capability.dart' show QueueCapability;
 export 'src/capabilities/primitives/queue/queue_client.dart' show QueueClient, QueueClientBuilder;
+export 'src/capabilities/primitives/rate_limit/rate_bucket.dart' show RateBucket;
+export 'src/capabilities/primitives/rate_limit/rate_decision.dart' show Allowed, Limited, RateDecision;
+export 'src/capabilities/primitives/rate_limit/rate_limit.dart' show RateLimit;
+export 'src/capabilities/primitives/rate_limit/rate_limiter.dart' show RateLimiter, RateLimiterPort, RateRefundPort;
 export 'src/capabilities/realtime/realtime_capability.dart' show RealtimeCapability;
 export 'src/capabilities/realtime/realtime_client.dart' show RealtimeClient, RealtimeClientBuilder;
 export 'src/capabilities/security/auth/account/account_event.dart' show AccountEvent;
@@ -157,6 +161,7 @@ export 'src/capabilities/security/auth/token/token_purpose.dart' show TokenPurpo
 export 'src/capabilities/shared/realtime/presence.dart' show Presence;
 export 'src/capabilities/shared/realtime/realtime_event.dart' show RealtimeEvent;
 export 'src/capabilities/shared/realtime/topic.dart' show Topic;
+export 'src/capabilities/shared/same_secret.dart' show sameSecret;
 export 'src/capabilities/storage/bucket/bucket_capability.dart' show BucketCapability;
 export 'src/capabilities/storage/bucket/bucket_client.dart' show BucketClient, BucketClientBuilder;
 export 'src/capabilities/storage/bucket/bucket_url.dart' show BucketUrl, GcsBucketUrl, S3BucketUrl;

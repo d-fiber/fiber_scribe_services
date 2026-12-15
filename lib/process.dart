@@ -33,7 +33,7 @@
 /// (`Metrics`).
 ///
 /// ```dart
-/// import 'package:fiber_scribe_backend/process.dart';
+/// import 'package:fiber_scribe_services/process.dart';
 ///
 /// final port = Environment.current.get<int>('PORT', fallback: 8080);
 /// const log = Logger('payments');

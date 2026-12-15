@@ -30,6 +30,7 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
+
 import '../realtime_event.dart';
 import 'realtime_transport.dart';
 

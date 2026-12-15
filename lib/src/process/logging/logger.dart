@@ -135,7 +135,7 @@ final class Logger {
   ///
   /// `LOG_LEVEL` names a [LogLevel] and defaults to `info`; `LOG_FORMAT` is
   /// `json` or `text` and defaults to `json`. Any other value stops the
-  /// start-up with a [ConfigurationError]. The generated server calls it in
+  /// start-up with a [ConfigurationError]. `Services.initialize()` calls it in
   /// each isolate before it opens any service, so the first line it writes
   /// already has the level and the format of the environment.
   static void configureFrom(Environment environment) {

@@ -39,7 +39,8 @@ library;
 import 'dart:convert';
 
 import 'package:engine/kit.dart' as kit;
-import '../../../../http/auth/same_secret.dart';
+
+import '../../../shared/same_secret.dart';
 
 /// The SHA-256 of [text], in hexadecimal.
 ///

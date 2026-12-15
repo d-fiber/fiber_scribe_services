@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../tables/gen/database.dart';
 
 /// What a client keeps once a session is open.

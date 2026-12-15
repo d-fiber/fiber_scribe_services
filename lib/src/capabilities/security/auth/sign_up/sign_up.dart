@@ -29,9 +29,9 @@
 
 import 'dart:convert';
 
-import '../../../../http/rate_limit/rate_decision.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
+import '../../../primitives/rate_limit/rate_decision.dart';
 import '../account/admission.dart';
 import '../account/lifecycle/account_creation.dart';
 import '../auth_capability.dart';

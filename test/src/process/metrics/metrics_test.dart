@@ -29,9 +29,8 @@
 
 import 'dart:isolate';
 
-import 'package:fiber_scribe_backend/process.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/process.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 void main() {
   setUp(Metrics.reset);

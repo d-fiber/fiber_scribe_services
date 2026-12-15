@@ -55,10 +55,10 @@ const Logger _log = Logger('cron');
 /// [onSucceeded], [onFailed] and [onSkipped] hear its tries, and the other
 /// methods act on the crons of the fleet, through the store of their state.
 ///
-/// A project writes none of the first three: the generated server gives
+/// A project writes none of the first three: `Services.initialize()` gives
 /// [open] every cron the project declares, once Valkey and the
 /// cache are open, since the locks live in the store of the cache, starts
-/// the loop once the migrations ran, and `closeOnSignal` stops it on
+/// the loop once the migrations ran, and `Services.close()` stops it on
 /// `SIGTERM`:
 ///
 /// ```dart
@@ -270,14 +270,14 @@ abstract final class CronCapability {
 
   /// Starts the loop of this instance; nothing before [open].
   ///
-  /// The generated server calls it once the migrations ran and the queues
+  /// `Services.initialize()` calls it once the migrations ran and the queues
   /// started, since a cron may write the database or push a job.
   static void start() => _scheduler?.start();
 
   /// Stops the loop of this instance, letting the tries that run end within
   /// their lease; nothing before [open].
   ///
-  /// `closeOnSignal` calls it on `SIGTERM`, before the queues, which a try
+  /// `Services.close()` calls it on `SIGTERM`, before the queues, which a try
   /// may still push to.
   static Future<void> close() async => _scheduler?.stop();
 }

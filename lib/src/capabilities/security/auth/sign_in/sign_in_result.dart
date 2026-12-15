@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../http/rate_limit/rate_decision.dart';
+import '../../../primitives/rate_limit/rate_decision.dart';
 import '../session/token/session_tokens.dart';
 
 /// What a sign-in, a sign-up or a confirmation ended as.

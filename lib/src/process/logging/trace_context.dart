@@ -30,7 +30,6 @@
 import 'dart:async';
 
 import 'package:engine/kit.dart';
-import 'package:meta/meta.dart';
 
 /// The W3C trace a request belongs to, and the span this server opens in
 /// it, reachable without passing it on.
@@ -67,7 +66,8 @@ final class TraceContext {
   /// ```dart
   /// TraceContext.start().traceparent; // 00-<32 hex>-<16 hex>-00
   /// ```
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   factory TraceContext.start() => TraceContext._(TraceSpan.start());
 
   /// A new span of this server in the trace [traceparent] names, carrying
@@ -88,7 +88,8 @@ final class TraceContext {
   ///   null,
   /// )?.traceId; // 4bf92f3577b34da6a3ce929d0e0e4736
   /// ```
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static TraceContext? continuing(String? traceparent, String? tracestate) {
     if (traceparent == null) return null;
     final span = TraceSpan.continuing(traceparent, tracestate);
@@ -126,6 +127,7 @@ final class TraceContext {
   static TraceContext? get current => Zone.current[_key] as TraceContext?;
 
   /// Runs [body] inside [trace], and returns what it returns.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static R run<R>(TraceContext trace, R Function() body) => runZoned(body, zoneValues: {_key: trace});
 }

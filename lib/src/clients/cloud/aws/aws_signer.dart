@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart';
+
 import 'aws_credentials.dart';
 
 /// Signs a request for one AWS service in one region, with Signature

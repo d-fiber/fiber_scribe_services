@@ -29,14 +29,20 @@
 
 import 'package:fiber_observable/fiber_observable.dart';
 
+import '../../capabilities/opening/capabilities_startup.dart';
+import '../../capabilities/opening/project_capabilities.dart';
 import '../scope/lifecycle_callbacks.dart';
 
 /// What the generated `Services.initialize()` and `Services.close()` run:
-/// the start of the services and their release.
+/// the opening of the capabilities, the start of the services, and their
+/// release.
 ///
 /// The start is one place so that what a project needs before its first
 /// service, and releases after its last one, starts here, around the
-/// services, without a change to the code `scribe generate` writes.
+/// services, without a change to the code `scribe generate` writes: the
+/// capabilities the environment configures open before the first service
+/// is created, their work starts once the last one is, and they close after
+/// the services are released.
 abstract final class ServicesStartup {
   /// The [initialize] running or completed, `null` before it and once
   /// [close] started.
@@ -45,6 +51,9 @@ abstract final class ServicesStartup {
   /// The [close] running, `null` when none is.
   static Future<void>? _closing;
 
+  /// Releases the services [initialize] started, for [closeCurrent].
+  static DisposeServices? _dispose;
+
   /// What [isInitialized] shows.
   static final ObservableBoolean _isInitialized = ObservableBoolean();
 
@@ -52,35 +61,66 @@ abstract final class ServicesStartup {
   /// as it changes; a failed [initialize] leaves it `false`.
   static final Observable<bool> isInitialized = _isInitialized.toObservable();
 
-  /// Runs [createServices], which creates the services of the generated
-  /// `Services`.
+  /// Opens the capabilities [capabilities] declares, then runs
+  /// [createServices], which creates the services of the generated
+  /// `Services`, then starts the work of the capabilities.
+  ///
+  /// The capabilities open from `Environment.current`, for a process of
+  /// [isolates] isolates. Without [capabilities], none opens: a test that
+  /// only reads fakes, or services that need no capability, need no
+  /// variable.
   ///
   /// Calling it again while it runs or once it ran gives the future of the
   /// first call. Called while a [close] runs, it starts once that [close]
   /// completed. When it throws, what it started is released with
-  /// [disposeServices], and a later call tries again.
+  /// [disposeServices], the capabilities closed, and a later call tries
+  /// again.
   static Future<void> initialize({
     required CreateServices createServices,
     required DisposeServices disposeServices,
+    ProjectCapabilities? capabilities,
+    int isolates = 1,
   }) {
     if (_initializing case final running?) return running;
+    _dispose = disposeServices;
     late final Future<void> started;
-    started = _startAfterClose(createServices).catchError((Object error, StackTrace stackTrace) async {
-      if (identical(_initializing, started)) {
-        _initializing = null;
-      }
-      try {
-        await disposeServices();
-      } on Object {
-        // The error of the start explains more than one of the release.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
-    });
+    started =
+        _startAfterClose(
+          createServices,
+          capabilities: capabilities,
+          isolates: isolates,
+        ).catchError((Object error, StackTrace stackTrace) async {
+          if (identical(_initializing, started)) {
+            _initializing = null;
+          }
+          try {
+            await disposeServices();
+          } on Object {
+            // The error of the start explains more than one of the release.
+          }
+          try {
+            await CapabilitiesStartup.close();
+          } on Object {
+            // The error of the start explains more than one of the closing.
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        });
     return _initializing = started;
   }
 
+  /// Releases the services the last [initialize] started and closes the
+  /// capabilities, as [close] does, without the generated `Services`: the
+  /// server of `fiber_scribe_backend` calls it once it stopped serving.
+  ///
+  /// It only closes the capabilities when [initialize] never ran.
+  static Future<void> closeCurrent() {
+    final dispose = _dispose;
+    if (dispose == null) return CapabilitiesStartup.close();
+    return close(dispose);
+  }
+
   /// Releases the services with [disposeServices], which also releases the
-  /// fakes a test registered.
+  /// fakes a test registered, then closes the capabilities.
   ///
   /// Before [initialize], it releases only those fakes. Calling it again
   /// while it runs gives the future of the first call. It waits for an
@@ -99,12 +139,21 @@ abstract final class ServicesStartup {
     return _closing = closing;
   }
 
-  /// Waits for a [close] still running, then runs [createServices].
-  static Future<void> _startAfterClose(CreateServices createServices) async {
+  /// Waits for a [close] still running, opens [capabilities] unless it is
+  /// null, runs [createServices], then starts the work of the capabilities.
+  static Future<void> _startAfterClose(
+    CreateServices createServices, {
+    required ProjectCapabilities? capabilities,
+    required int isolates,
+  }) async {
     if (_closing case final closing?) {
       await closing.then<void>((_) {}, onError: (Object _) {});
     }
+    if (capabilities != null) {
+      await CapabilitiesStartup.open(capabilities, isolates: isolates);
+    }
     await createServices();
+    if (capabilities != null) CapabilitiesStartup.start();
     _isInitialized.setTrue();
   }
 
@@ -122,6 +171,10 @@ abstract final class ServicesStartup {
       }
     }
     _isInitialized.setFalse();
-    await disposeServices();
+    try {
+      await disposeServices();
+    } finally {
+      await CapabilitiesStartup.close();
+    }
   }
 }

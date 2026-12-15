@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/testing.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 void main() {
   objectStoreConformity('MemoryObjectStore', MemoryObjectStore.new);

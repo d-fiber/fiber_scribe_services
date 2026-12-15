@@ -31,8 +31,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:engine/services.dart' show valkeyKeySlot, valkeySlotCount;
-import 'package:fiber_scribe_backend/src/clients/valkey/connection/valkey_url.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/pubsub/valkey_subscriber.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/pubsub/valkey_subscriber.dart';
 import 'package:test/test.dart';
 
 import '../../../support/clients.dart';

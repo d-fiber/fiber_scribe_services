@@ -29,9 +29,9 @@
 
 import 'dart:math';
 
-import '../../../../http/rate_limit/rate_decision.dart';
-import '../../../../http/rate_limit/rate_limit.dart';
-import '../../../../http/rate_limit/rate_limiter.dart';
+import '../../rate_limit/rate_decision.dart';
+import '../../rate_limit/rate_limit.dart';
+import '../../rate_limit/rate_limiter.dart';
 
 /// How many jobs of a queue may run per window across the fleet, and in
 /// which bucket each job counts.

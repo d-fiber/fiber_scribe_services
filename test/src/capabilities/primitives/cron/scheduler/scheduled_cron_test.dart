@@ -27,8 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/capabilities.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/cron/scheduler/scheduled_cron.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/scheduled_cron.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';

@@ -30,11 +30,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/connection/valkey_url.dart';
-import 'package:fiber_scribe_backend/testing.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
+import 'package:fiber_scribe_services/testing.dart';
 import 'package:meta/meta.dart';
-import 'package:test/test.dart';
 
 import '../../../support/clients.dart';
 
@@ -180,7 +179,7 @@ void main() {
             (e) => e.message,
             'message',
             'the cache was never opened.\n'
-                'The generated server opens it before init; in a test, call '
+                'Services.initialize() opens it before init; in a test, call '
                 'CacheStore.use with a MemoryCacheStore.',
           ),
         ),

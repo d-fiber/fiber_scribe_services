@@ -60,10 +60,10 @@ import 'testing/pushed_jobs.dart';
 /// of the outbox run from [start] to [close], and [close] hands back what
 /// they had not started.
 ///
-/// A project writes none of the opening: the generated server gives [open]
+/// A project writes none of the opening: `Services.initialize()` gives [open]
 /// every [QueueClient] the project declares, on `QUEUE_URL`,
 /// once Valkey and Postgres are open, calls [start] once the migrations
-/// ran, and `closeOnSignal` calls [close] on `SIGTERM`. A route reaches
+/// ran, and `Services.close()` calls [close] on `SIGTERM`. A route reaches
 /// [status] through the class `Queue` of the project's `lib/gen/capabilities/queue.dart`,
 /// and a test reaches [fake] and [drain] through the classes of its
 /// `test/gen/`.
@@ -88,7 +88,7 @@ abstract final class QueueCapability {
   /// Each queue and its dead-letter queue is declared at the broker, which
   /// checks that the broker answers before the server accepts anything.
   /// Delayed jobs, retries and debounced jobs wait in `__queue_delayed__`,
-  /// so that they leave with a dump of the database: the generated server
+  /// so that they leave with a dump of the database: `Services.initialize()`
   /// always opens Postgres first, and migrates once the queues are open.
   /// The unique gates take their keys in the Valkey of scribe, so
   /// `Valkey.open` comes first too.
@@ -252,7 +252,7 @@ abstract final class QueueCapability {
   /// Starts the consumers, the delayed jobs and the outbox relay; nothing
   /// before [open].
   ///
-  /// The generated server calls it once the migrations ran, since the
+  /// `Services.initialize()` calls it once the migrations ran, since the
   /// outbox is a table they create, and never in a test, which runs the
   /// queues by [drain] instead.
   static void start() => _runtime?.start();
@@ -260,7 +260,7 @@ abstract final class QueueCapability {
   /// Stops the consumers, the delayed jobs and the outbox relay, waiting
   /// for the jobs that run, then closes the broker; nothing before [open].
   ///
-  /// `closeOnSignal` calls it on `SIGTERM`, after the HTTP connections and
+  /// `Services.close()` calls it on `SIGTERM`, after the HTTP connections and
   /// before Postgres and Valkey, which a running job may still write.
   static Future<void> close() async => _runtime?.stop();
 

@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../auth_settings.dart';
 
 /// A provider whose identity tokens can open a session: Google, Apple, or

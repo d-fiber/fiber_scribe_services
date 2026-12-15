@@ -38,7 +38,7 @@ library;
 /// `fromJson(Map<String, Object?> json)` that reads it back. Dart cannot
 /// require a constructor of a subclass, so `scribe_cli` checks it: it finds
 /// every class of `lib/` that extends [JsonModel], reports one without
-/// `fromJson`, and the generated server registers the others in [Models]
+/// `fromJson`, and `Services.initialize()` registers the others in [Models]
 /// when it starts. A route then receives a model as its body without the
 /// project writing a line of registration.
 ///
@@ -79,7 +79,7 @@ abstract class JsonModel {
 ///
 /// Dart has no static member a subclass must write, so `T.fromJson` does
 /// not compile for a type parameter `T`; the registry keeps, for each
-/// type, the function that reads it. The generated server fills it with
+/// type, the function that reads it. `Services.initialize()` fills it with
 /// every model of `lib/` before the first request, so a project never
 /// calls [register] itself unless it builds a server by hand.
 ///
@@ -197,7 +197,7 @@ final class _Reader<M extends JsonModel> {
 
 /// The error of reading a model type that was never registered.
 ///
-/// The generated server registers every model of `lib/`, so this means a
+/// `Services.initialize()` registers every model of `lib/`, so this means a
 /// model lives elsewhere, or a server was built by hand without
 /// [Models.register].
 final class UnregisteredModelError extends Error {

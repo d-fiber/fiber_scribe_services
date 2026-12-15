@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show compareRealtimePlaces, eventFrame, isRealtimePlace;
+
 import 'topic.dart';
 
 /// One event as a client receives it: the [topicId] it was published on

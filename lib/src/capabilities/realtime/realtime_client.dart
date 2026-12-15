@@ -44,7 +44,7 @@ import 'realtime_capability.dart';
 /// family is the whole [name], `todos`, or one of its keys, `todo:7` for
 /// [publish] with `key: '7'`; a `Subscription` returns the [topic]s its
 /// client follows. Every family goes through the one bus of the process,
-/// over the `Valkey.client` the generated server opened, so a project
+/// over the `Valkey.client` `Services.initialize()` opened, so a project
 /// opens nothing and an event reaches the clients of every instance. Each
 /// [T] is encoded with `jsonEncode`, so a model with `toJson` goes out as
 /// itself.

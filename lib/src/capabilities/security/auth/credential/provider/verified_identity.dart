@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import 'identity_provider.dart';
 
 /// A person a provider vouches for.

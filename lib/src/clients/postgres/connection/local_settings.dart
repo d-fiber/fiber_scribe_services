@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/services.dart';
+
 import 'database_session.dart';
 
 /// Sets each of [settings] for the transaction of [session] only, in one

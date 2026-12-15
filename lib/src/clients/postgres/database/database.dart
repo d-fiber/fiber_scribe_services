@@ -83,7 +83,7 @@ const Logger _log = Logger('database');
 /// `DatabaseCapability`, and its tables through the `Database` class that
 /// the generator of `scribe_cli` writes in its `lib/gen/capabilities/database.dart`.
 ///
-/// The generated server opens it before the `init` of the project,
+/// The `Services.initialize()` opens it before the `init` of the project,
 /// migrates once `init` has registered the migrations, then starts the
 /// delivery of the reactions:
 ///
@@ -96,7 +96,8 @@ const Logger _log = Logger('database');
 abstract final class Postgres {
   /// The session queries run on, the transaction of the current zone or the
   /// pool, as [DatabaseStatements.session] says.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static DatabaseSession get session => DatabaseStatements.session;
 
   /// Runs [statement], the SQL [sql] on [table] or raw when null, and
@@ -226,7 +227,7 @@ abstract final class Postgres {
   /// Starts delivering the reactions to the changes of the tables, which
   /// [migrate] has installed by then.
   ///
-  /// The generated server calls it once the database is migrated, before
+  /// `Services.initialize()` calls it once the database is migrated, before
   /// it listens.
   static void start() => Reactions.start();
 
@@ -302,7 +303,8 @@ abstract final class Postgres {
   }
 
   /// The session a read runs on, as [DatabaseStatements.readSession] says.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static DatabaseSession readSession({required bool fromReplica}) =>
       DatabaseStatements.readSession(fromReplica: fromReplica);
 
@@ -564,7 +566,7 @@ abstract final class Postgres {
   /// Closes the pool, the replica and the direct pool, letting queries in
   /// flight finish.
   ///
-  /// `closeOnSignal` calls it at shutdown. Once it returns, every member throws
+  /// `Services.close()` calls it at shutdown. Once it returns, every member throws
   /// a [BindingError] until [open] runs again; it does nothing when nothing
   /// is open.
   static Future<void> close() async {

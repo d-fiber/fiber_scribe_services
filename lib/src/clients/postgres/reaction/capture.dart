@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show CaptureSql, CapturedOperation;
+
 import 'row_operation.dart';
 import 'table_reactions.dart';
 

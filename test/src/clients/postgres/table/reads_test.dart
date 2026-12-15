@@ -28,10 +28,9 @@
 // in legal action.
 
 import 'dart:async';
-
 import 'dart:convert';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 import 'package:test/test.dart';
 
 import '../models/gen/capabilities/database.dart';

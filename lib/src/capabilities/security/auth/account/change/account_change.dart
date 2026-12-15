@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../http/rate_limit/rate_decision.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
 
 /// What a change asked by the owner of an account ended as: done, a code to
 /// confirm, an authenticator app to confirm, recovery codes to keep, or

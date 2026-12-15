@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/types.dart';
+import 'package:fiber_scribe_services/types.dart';
 import 'package:test/test.dart';
 
 Matcher _refusedOn(String field) => throwsA(

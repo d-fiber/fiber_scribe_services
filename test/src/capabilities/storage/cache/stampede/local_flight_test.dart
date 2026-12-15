@@ -29,10 +29,9 @@
 
 import 'dart:async';
 
-import 'package:fiber_scribe_backend/src/capabilities/storage/cache/stampede/local_flight.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:fiber_scribe_backend/types.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/src/capabilities/storage/cache/stampede/local_flight.dart';
+import 'package:fiber_scribe_services/testing.dart';
+import 'package:fiber_scribe_services/types.dart';
 
 void main() {
   late FixedClock clock;

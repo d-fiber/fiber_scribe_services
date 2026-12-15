@@ -31,7 +31,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/crypto/encoding/base64_url.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/crypto/encoding/base64_url.dart';
 import 'package:pointycastle/export.dart';
 
 /// A private key on P-256 made for the tests by `openssl genpkey`, in the

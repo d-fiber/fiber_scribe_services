@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../token/token_purpose.dart';
 
 /// A code that `auth` sends by SMS, as the text of a role receives it.

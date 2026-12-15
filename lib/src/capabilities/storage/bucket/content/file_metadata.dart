@@ -31,6 +31,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:engine/kit.dart' as kit;
+
 import 'file_type.dart';
 
 /// The bytes of [file], uploaded as [type], without the metadata a camera,

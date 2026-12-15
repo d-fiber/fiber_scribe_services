@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import 'page_request.dart';
 
 /// A page of a list, and whether another one follows.

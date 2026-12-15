@@ -46,17 +46,17 @@ abstract base class ProgrammingError extends Error {
 /// A slot read before the code that fills it has run.
 ///
 /// The remedy depends on who fills the slot. A package the project opens
-/// itself is opened in `init`; what the generated server opens before
-/// `init`, the database and Valkey, is
-/// only missing in a test, or in a program that does not start through
-/// the generated server, and the message says what that test does instead.
+/// itself is opened in `init`; what `Services.initialize()` opens before
+/// `init`, the database and Valkey, is only missing in a test, or in a
+/// program that does not start through it, and the message says what that
+/// test does instead.
 ///
 /// ```text
 /// the mailer was never opened.
 /// Call Mailer.open in init, in main.dart.
 ///
 /// the database was never opened.
-/// The generated server opens it before init; in a test, call DatabaseCapability.open.
+/// Services.initialize() opens it before init; in a test, call DatabaseCapability.open.
 /// ```
 final class BindingError extends ProgrammingError {
   /// An error for [subject], which the project fills by calling [remedy] in
@@ -64,8 +64,8 @@ final class BindingError extends ProgrammingError {
   BindingError(String subject, String remedy)
     : super('$subject was never opened.\nCall $remedy in init, in main.dart.');
 
-  /// An error for [subject], which the generated server fills before `init`, and
-  /// which a test fills as [testing] says.
+  /// An error for [subject], which `Services.initialize()` fills before
+  /// `init`, and which a test fills as [testing] says.
   ///
   /// ```dart
   /// BindingError.byServer('the database', testing: 'call DatabaseCapability.open');
@@ -73,7 +73,7 @@ final class BindingError extends ProgrammingError {
   BindingError.byServer(String subject, {required String testing})
     : super(
         '$subject was never opened.\n'
-        'The generated server opens it before init; in a test, $testing.',
+        'Services.initialize() opens it before init; in a test, $testing.',
       );
 }
 

@@ -62,8 +62,8 @@ const Logger _log = Logger('sms');
 /// number outside its prefixes, so a test never texts a stranger.
 ///
 /// A project writes none of the opening: when `SMS_URL` is set, the
-/// generated server opens it, gives [queue] to `QueueCapability.open`,
-/// which then requires `QUEUE_URL`, and `closeOnSignal` calls [close].
+/// `Services.initialize()` opens it, gives [queue] to `QueueCapability.open`,
+/// which then requires `QUEUE_URL`, and `Services.close()` calls [close].
 /// A project sends its messages through the templates it declares,
 /// each an `SmsClient` that pushes here; `auth` sends its codes
 /// through [send], which no project calls.
@@ -344,7 +344,7 @@ abstract final class SmsCapability {
 
   /// Closes the connections of the provider; nothing before [open].
   ///
-  /// `closeOnSignal` calls it once the queues stopped, since their last
+  /// `Services.close()` calls it once the queues stopped, since their last
   /// jobs may still send a message.
   static void close() => _state.sender?.close();
 

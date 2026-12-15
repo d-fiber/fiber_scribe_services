@@ -35,6 +35,15 @@
 /// - The generated `Services.register<T>()` puts a fake in place of the
 ///   service read as `T`, so the code under test reads it through the same
 ///   getter as the server.
+/// - The doubles of the capabilities keep in memory what a service sends:
+///   `MemoryMailer` and `MailOutbox` the mail, `SmsOutbox` the SMS,
+///   `MemoryBroker` and `PushedJobs` the jobs, `MemoryObjectStore` the files,
+///   `MemoryCacheStore` the cache and `MemoryRateLimiter` the rate limits.
+/// - `TestDatabase` gives a test its own schema of Postgres, `FixedClock` a
+///   time that moves only when the test says, and `LogRecorder` the lines
+///   the code logged.
+/// - `brokerConformity`, `cacheStoreConformity` and `objectStoreConformity`
+///   check that a driver behaves like the others.
 ///
 /// ```dart
 /// import 'package:fiber_scribe_services/testing.dart';
@@ -53,4 +62,19 @@ library;
 
 export 'package:test/test.dart';
 
+export 'src/capabilities/messages/sms/testing/sms_outbox.dart' show SentSms, SmsOutbox;
+export 'src/capabilities/messages/smtp/testing/mail_outbox.dart' show MailOutbox, SentMail;
+export 'src/capabilities/messages/smtp/testing/memory_mailer.dart' show MemoryMailer;
+export 'src/capabilities/messages/smtp/testing/memory_suppression_list.dart' show MemorySuppressionList;
+export 'src/capabilities/primitives/queue/testing/broker_conformity.dart' show brokerConformity;
+export 'src/capabilities/primitives/queue/testing/memory_broker.dart' show MemoryBroker;
+export 'src/capabilities/primitives/queue/testing/pushed_jobs.dart' show PushedJob, PushedJobs;
+export 'src/capabilities/primitives/rate_limit/drivers/memory_rate_limiter.dart' show MemoryRateLimiter;
+export 'src/capabilities/storage/bucket/testing/memory_object_store.dart' show MemoryObjectStore;
+export 'src/capabilities/storage/bucket/testing/object_store_conformity.dart' show objectStoreConformity;
+export 'src/capabilities/storage/cache/testing/cache_store_conformity.dart' show cacheStoreConformity;
+export 'src/capabilities/storage/cache/testing/memory_cache_store.dart' show MemoryCacheStore;
+export 'src/testing/database/test_database.dart' show TestDatabase;
+export 'src/testing/doubles/fixed_clock.dart' show FixedClock;
+export 'src/testing/doubles/log_recorder.dart' show LogRecorder;
 export 'src/testing/start_services_for_test.dart';

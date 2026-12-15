@@ -1,0 +1,73 @@
+name: fiber-scribe-services-dev
+
+services:
+  db:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_USER: backend
+      POSTGRES_PASSWORD: backend
+      POSTGRES_DB: backend
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./postgres/app-role.sql:/docker-entrypoint-initdb.d/app-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U backend -d backend"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:8.1.10-alpine
+    command: ["valkey-server", "--requirepass", "backend", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "backend", "--no-auth-warning", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  sqs:
+    image: softwaremill/elasticmq-native:1.6.14
+    ports:
+      - "127.0.0.1:59400:9324"
+
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:587.0.0-emulators
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=fiber-test"]
+    ports:
+      - "127.0.0.1:59401:8085"
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-volume.max=64", "-master.volumeSizeLimitMB=256"]
+    ports:
+      - "127.0.0.1:59402:8333"
+    volumes:
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+
+  seaweedfs-buckets:
+    image: chrislusf/seaweedfs:4.48
+    depends_on: [seaweedfs]
+    restart: "no"
+    entrypoint: ["sh", "-c", "until echo s3.bucket.list | weed shell -master=seaweedfs:9333 >/dev/null 2>&1; do sleep 1; done; for name in fiber-dev-public fiber-dev-private; do echo s3.bucket.list | weed shell -master=seaweedfs:9333 2>/dev/null | grep -q \"$$name\" || echo \"s3.bucket.create -name $$name\" | weed shell -master=seaweedfs:9333; done"]
+
+  gcs:
+    image: fsouza/fake-gcs-server:1.56
+    command: ["-scheme", "http", "-port", "4443", "-public-host", "127.0.0.1:59403"]
+    ports:
+      - "127.0.0.1:59403:4443"
+
+  mailpit:
+    image: axllent/mailpit:v1.31.3
+    command: ["--smtp-tls-cert", "sans:localhost", "--smtp-tls-key", "sans:localhost", "--smtp-auth-accept-any", "--smtp-auth-allow-insecure", "--smtp-allowed-recipients", "@example\\.com$"]
+    ports:
+      - "127.0.0.1:59425:1025"
+      - "127.0.0.1:59426:8025"
+
+volumes:
+  db-data:
+  seaweedfs-data:

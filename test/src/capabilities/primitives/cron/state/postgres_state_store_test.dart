@@ -27,11 +27,10 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/cron/state/cache_state_store.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/cron/state/state_store.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/cron/state/cache_state_store.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/cron/state/state_store.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../../../../support/clients.dart';
 import '../support/cron_harness.dart';

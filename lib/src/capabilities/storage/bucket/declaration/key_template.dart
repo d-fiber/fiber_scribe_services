@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
+
 import '../index/stored_object.dart';
 
 /// A path of literal segments and `{parameters}`, such as

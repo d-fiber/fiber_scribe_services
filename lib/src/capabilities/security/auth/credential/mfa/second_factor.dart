@@ -29,8 +29,8 @@
 
 import 'dart:convert';
 
-import '../../../../../http/rate_limit/rate_decision.dart';
-import '../../../../../http/rate_limit/rate_limiter.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
+import '../../../../primitives/rate_limit/rate_limiter.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../device/device_proof.dart';

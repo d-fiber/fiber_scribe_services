@@ -75,7 +75,7 @@ part 'auth_client_builder.dart';
 /// kebab case names the role: the generator of `scribe_cli` writes
 /// `Auth.user` in `lib/gen/capabilities/auth.dart`, an
 /// [AuthClientBuilder] given its settings by cascade and typed as this
-/// class, and the generated server gives every role to
+/// class, and `Services.initialize()` gives every role to
 /// `AuthCapability.open`, which turns `auth` on.
 ///
 /// ```dart

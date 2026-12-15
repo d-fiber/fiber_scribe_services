@@ -32,11 +32,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/storage/bucket/object_store.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/storage/bucket/object_store.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
 import '../../../support/clients.dart';
 import 'support/images.dart';
 import 'support/part_uploads.dart';

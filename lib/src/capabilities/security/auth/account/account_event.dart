@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../../../types/models/json_model.dart';
 
 /// What happened to an account, as the callbacks of `AuthCapability` hear

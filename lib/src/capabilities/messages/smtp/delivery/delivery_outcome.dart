@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../message/email.dart';
 import '../transport/mailer.dart';
 

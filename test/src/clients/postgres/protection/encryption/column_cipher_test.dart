@@ -29,7 +29,7 @@
 
 import 'dart:convert';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 import 'package:test/test.dart';
 
 String _key(int byte, [int length = 32]) => base64.encode(List.filled(length, byte));

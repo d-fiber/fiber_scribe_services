@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../realtime_event.dart';
 
 /// What a transport tells the bus that built it: each event that arrives,

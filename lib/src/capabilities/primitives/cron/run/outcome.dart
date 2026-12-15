@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import 'cron_status.dart';
 
 /// How a try of a cron ended, with when it started and ended.

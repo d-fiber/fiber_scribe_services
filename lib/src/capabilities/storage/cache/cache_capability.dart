@@ -41,7 +41,7 @@ import 'drivers/valkey_cache_store.dart';
 /// entry when the cache does not say, and how long a computation holds the
 /// lock of its key.
 ///
-/// A project calls none of it: the generated server calls [open] right
+/// A project calls none of it: `Services.initialize()` calls [open] right
 /// after `Valkey.open`, and a test that runs without Valkey gives a
 /// `MemoryCacheStore` to [CacheStore.use].
 ///
@@ -56,7 +56,7 @@ abstract final class CacheCapability {
   ///
   /// Two projects on one Valkey database each give their own [prefix], so
   /// that neither reads, clears nor locks a key of the other; the queues
-  /// take theirs from `QUEUE_URL`, in the same shape. The generated server
+  /// take theirs from `QUEUE_URL`, in the same shape. `Services.initialize()`
   /// calls it right after `Valkey.open`, as it calls `RateLimiter.open`.
   /// Valkey does not do it itself, so that the client knows nothing of the
   /// cache built on it. A test that wants the real store opens Valkey, then

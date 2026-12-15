@@ -39,14 +39,13 @@
 /// exports it whole.
 ///
 /// ```dart
-/// import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
+/// import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 ///
 /// final done = await Database.todos.where((t) => t.done.eq(true)).count();
 /// ```
 library;
 
 export 'package:decimal/decimal.dart' show Decimal;
-
 export 'package:engine/kit.dart'
     show
         ColumnSchema,
@@ -65,11 +64,12 @@ export 'package:engine/kit.dart'
         SoftCascade,
         TableSchema,
         ViewSchema;
-export 'package:fiber_scribe_backend/src/capabilities/storage/database/database_capability.dart'
+export 'package:fiber_scribe_services/src/capabilities/storage/database/database_capability.dart'
     show DatabaseCapability;
-export 'package:fiber_scribe_backend/src/capabilities/storage/database/realtime/table_realtime.dart' show TableRealtime;
-export 'package:fiber_scribe_backend/src/capabilities/storage/database/realtime/table_topic.dart' show TableTopic;
-export 'package:fiber_scribe_backend/src/clients/postgres/codec/column_limits.dart'
+export 'package:fiber_scribe_services/src/capabilities/storage/database/realtime/table_realtime.dart'
+    show TableRealtime;
+export 'package:fiber_scribe_services/src/capabilities/storage/database/realtime/table_topic.dart' show TableTopic;
+export 'package:fiber_scribe_services/src/clients/postgres/codec/column_limits.dart'
     show
         pgCheckLength,
         pgCheckMatches,
@@ -81,7 +81,7 @@ export 'package:fiber_scribe_backend/src/clients/postgres/codec/column_limits.da
         pgLimitInt,
         pgLimitLength,
         pgLimitNumeric;
-export 'package:fiber_scribe_backend/src/clients/postgres/codec/json_codec.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/codec/json_codec.dart'
     show
         PgPoint,
         pgDecodeBytea,
@@ -100,9 +100,9 @@ export 'package:fiber_scribe_backend/src/clients/postgres/codec/json_codec.dart'
         pgEncodeTime,
         pgEncodeTimestamp,
         pgEncodeTimestamptz;
-export 'package:fiber_scribe_backend/src/clients/postgres/codec/network.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/codec/network.dart'
     show MacAddress, PgCidr, pgDecodeCidr, pgDecodeInet, pgDecodeMacaddr, pgEncodeCidr, pgEncodeInet;
-export 'package:fiber_scribe_backend/src/clients/postgres/codec/pg_range.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/codec/pg_range.dart'
     show
         PgRange,
         pgDecodeDateRange,
@@ -115,27 +115,27 @@ export 'package:fiber_scribe_backend/src/clients/postgres/codec/pg_range.dart'
         pgEncodeNumericRange,
         pgEncodeTimestampRange,
         pgEncodeTimestamptzRange;
-export 'package:fiber_scribe_backend/src/clients/postgres/errors/migration_error.dart' show MigrationError;
-export 'package:fiber_scribe_backend/src/clients/postgres/errors/schema_mismatch_error.dart' show SchemaMismatchError;
-export 'package:fiber_scribe_backend/src/clients/postgres/errors/unsafe_query_error.dart' show UnsafeQueryError;
-export 'package:fiber_scribe_backend/src/clients/postgres/errors/unscoped_access_error.dart' show UnscopedAccessError;
-export 'package:fiber_scribe_backend/src/clients/postgres/evolution/migrations/migration.dart' show Migration;
-export 'package:fiber_scribe_backend/src/clients/postgres/evolution/migrations/migration_draft.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/errors/migration_error.dart' show MigrationError;
+export 'package:fiber_scribe_services/src/clients/postgres/errors/schema_mismatch_error.dart' show SchemaMismatchError;
+export 'package:fiber_scribe_services/src/clients/postgres/errors/unsafe_query_error.dart' show UnsafeQueryError;
+export 'package:fiber_scribe_services/src/clients/postgres/errors/unscoped_access_error.dart' show UnscopedAccessError;
+export 'package:fiber_scribe_services/src/clients/postgres/evolution/migrations/migration.dart' show Migration;
+export 'package:fiber_scribe_services/src/clients/postgres/evolution/migrations/migration_draft.dart'
     show MigrationDraft;
-export 'package:fiber_scribe_backend/src/clients/postgres/evolution/migrations/migrations.dart' show Migrations;
-export 'package:fiber_scribe_backend/src/clients/postgres/protection/audit/audit_entry.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/evolution/migrations/migrations.dart' show Migrations;
+export 'package:fiber_scribe_services/src/clients/postgres/protection/audit/audit_entry.dart'
     show AuditEntry, AuditOperation;
-export 'package:fiber_scribe_backend/src/clients/postgres/protection/encryption/column_keys.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/protection/encryption/column_keys.dart'
     show ColumnKeys, pgDecrypt, pgEncrypt;
-export 'package:fiber_scribe_backend/src/clients/postgres/protection/encryption/search_key.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/protection/encryption/search_key.dart'
     show SearchKey, pgBlindIndex;
-export 'package:fiber_scribe_backend/src/clients/postgres/reaction/change_backlog.dart' show ChangeBacklog;
-export 'package:fiber_scribe_backend/src/clients/postgres/reaction/row_change.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/reaction/change_backlog.dart' show ChangeBacklog;
+export 'package:fiber_scribe_services/src/clients/postgres/reaction/row_change.dart'
     show CreatedRow, DeletedRow, RowChange, UpdatedRow;
-export 'package:fiber_scribe_backend/src/clients/postgres/sql/raw/column.dart' show Column;
-export 'package:fiber_scribe_backend/src/clients/postgres/sql/raw/row.dart' show Row;
-export 'package:fiber_scribe_backend/src/clients/postgres/sql/sql_identifier.dart' show SqlIdentifier;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/condition/condition.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/sql/raw/column.dart' show Column;
+export 'package:fiber_scribe_services/src/clients/postgres/sql/raw/row.dart' show Row;
+export 'package:fiber_scribe_services/src/clients/postgres/sql/sql_identifier.dart' show SqlIdentifier;
+export 'package:fiber_scribe_services/src/clients/postgres/table/condition/condition.dart'
     show
         Comparison,
         ComparisonOperator,
@@ -146,7 +146,7 @@ export 'package:fiber_scribe_backend/src/clients/postgres/table/condition/condit
         Membership,
         NullCheck,
         Prefix;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/field/field.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/table/field/field.dart'
     show
         ArrayField,
         BlindField,
@@ -164,7 +164,7 @@ export 'package:fiber_scribe_backend/src/clients/postgres/table/field/field.dart
         OrderedField,
         TextField,
         Where;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/query/query.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/table/query/query.dart'
     show
         BelongsTo,
         BelongsToAnd,
@@ -192,8 +192,8 @@ export 'package:fiber_scribe_backend/src/clients/postgres/table/query/query.dart
         SortedQuery,
         Through,
         TimeUnit;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/session/table_session.dart' show TableSession;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/table.dart' show TableClient;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/updates.dart' show Updates;
-export 'package:fiber_scribe_backend/src/clients/postgres/table/write/write_result.dart'
+export 'package:fiber_scribe_services/src/clients/postgres/table/session/table_session.dart' show TableSession;
+export 'package:fiber_scribe_services/src/clients/postgres/table/table.dart' show TableClient;
+export 'package:fiber_scribe_services/src/clients/postgres/table/updates.dart' show Updates;
+export 'package:fiber_scribe_services/src/clients/postgres/table/write/write_result.dart'
     show Rejected, WriteResult, Written;

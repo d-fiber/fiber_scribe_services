@@ -31,11 +31,11 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-import '../../../http/rate_limit/rate_limit.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../../types/values/identifier.dart';
 import '../../shared/declaration_seal.dart';
+import '../rate_limit/rate_limit.dart';
 import 'brokers/broker.dart';
 import 'consumer/worker.dart';
 import 'dead/dead_letters.dart';
@@ -66,7 +66,7 @@ import 'sending/outgoing_job.dart';
 /// may run, a gate that keeps jobs unique or debounces them, and a rate limit.
 /// [push] and [pushAll] add jobs and answer their identifiers, [cancel] removes
 /// one that still waits, and [deadLetters] works the jobs that died. A job is a
-/// model registered in `Models`, by the generated server or by the package that
+/// model registered in `Models`, by `Services.initialize()` or by the package that
 /// declares it: the queue reads it back by its type, and `QueueCapability.open`
 /// refuses a queue whose model is not registered, or that has no handler. A
 /// message may be delivered twice, so a handler must be safe to run twice for
@@ -78,7 +78,7 @@ import 'sending/outgoing_job.dart';
 /// kebab case names the queue: the generator of `scribe_cli` writes
 /// `Queue.welcomeEmails` in `lib/gen/capabilities/queue.dart`, a
 /// [QueueClientBuilder] given its settings by cascade and typed as this
-/// class, and the generated server opens and consumes it.
+/// class, and `Services.initialize()` opens it and consumes it.
 ///
 /// ```dart
 /// final welcomeEmails = QueueClientBuilder<WelcomeEmail>('welcome-emails')

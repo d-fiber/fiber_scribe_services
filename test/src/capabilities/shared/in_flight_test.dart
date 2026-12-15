@@ -29,7 +29,7 @@
 
 import 'dart:async';
 
-import 'package:fiber_scribe_backend/src/capabilities/shared/in_flight.dart';
+import 'package:fiber_scribe_services/src/capabilities/shared/in_flight.dart';
 import 'package:test/test.dart';
 
 void main() {

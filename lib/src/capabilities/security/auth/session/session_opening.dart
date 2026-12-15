@@ -29,8 +29,8 @@
 
 import 'dart:convert';
 
-import '../../../../http/rate_limit/rate_decision.dart';
-import '../../../../http/rate_limit/rate_limiter.dart';
+import '../../../primitives/rate_limit/rate_decision.dart';
+import '../../../primitives/rate_limit/rate_limiter.dart';
 import '../account/admission.dart';
 import '../account/lifecycle/account_bans.dart';
 import '../account/lifecycle/account_claim.dart';

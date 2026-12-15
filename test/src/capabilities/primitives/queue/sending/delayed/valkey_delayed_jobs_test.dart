@@ -29,13 +29,12 @@
 
 import 'dart:convert';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/addressing/queue_keys.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/job/envelope.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/delayed/valkey_delayed_jobs.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/connection/valkey_url.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/addressing/queue_keys.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/job/envelope.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/valkey_delayed_jobs.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../../../../../support/clients.dart';
 import '../../support/environment.dart';

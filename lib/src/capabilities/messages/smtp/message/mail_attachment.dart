@@ -31,6 +31,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+
 import '../../../storage/bucket/bucket_capability.dart';
 import '../../../storage/bucket/bucket_client.dart';
 import '../../../storage/bucket/index/stored_object.dart';

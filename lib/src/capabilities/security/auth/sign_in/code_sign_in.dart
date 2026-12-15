@@ -30,9 +30,9 @@
 import 'dart:convert';
 
 import '../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../http/rate_limit/rate_decision.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
+import '../../../primitives/rate_limit/rate_decision.dart';
 import '../account/admission.dart';
 import '../account/lifecycle/account_claim.dart';
 import '../account/lifecycle/account_creation.dart';

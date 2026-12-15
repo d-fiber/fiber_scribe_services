@@ -70,9 +70,9 @@ const Logger _log = Logger('mail');
 /// [fake] catches the emails of a test in an outbox.
 ///
 /// A project writes none of the opening: when `MAIL_URL` is set, the
-/// generated server opens it with `MAIL_FROM` and, on a staging server,
+/// `Services.initialize()` opens it with `MAIL_FROM` and, on a staging server,
 /// `MAIL_ALLOW`, gives [queue] to `QueueCapability.open`, which then
-/// requires `QUEUE_URL`, and `closeOnSignal` calls [close]. The project
+/// requires `QUEUE_URL`, and `Services.close()` calls [close]. The project
 /// sends through the templates it declares, and reaches the members it
 /// calls at run time, [unsuppress], through the class `Smtp` of its
 /// `lib/gen/capabilities/smtp.dart`.
@@ -246,7 +246,7 @@ abstract final class SmtpCapability {
 
   /// Closes the connections of the mailer; nothing before [open].
   ///
-  /// `closeOnSignal` calls it once the queues stopped, since their last
+  /// `Services.close()` calls it once the queues stopped, since their last
   /// jobs may still send an email.
   static Future<void> close() async => _state.delivery?.mailer.close();
 

@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart';
 import 'package:meta/meta.dart';
+
 import '../logging/logger.dart';
 
 /// The metrics of this process: counters, gauges and histograms, by name,
@@ -91,7 +92,8 @@ abstract final class Metrics {
 
   /// The text written after the metrics of the process, such as those of
   /// the engine that serves it, or null for none.
-  @internal
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
   static String Function()? appended;
 
   /// The metrics this isolate reached, by the handle of the kit, so that a

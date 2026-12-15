@@ -40,7 +40,7 @@ import 'pubsub/valkey_subscriber.dart';
 /// the number of routes. Valkey is the same protocol on a VPS container, on
 /// Memorystore and on ElastiCache, so only the URL changes between targets.
 ///
-/// The generated server calls [open] with `VALKEY_URL` before `init`, and
+/// `Services.initialize()` calls [open] with `VALKEY_URL` before `init`, and
 /// checks that Valkey answers, so a server whose Valkey is unreachable
 /// stops at start-up. [client] is the pool routes send their commands
 /// through, and every `RealtimeClient` family publishes through it; [subscribe]

@@ -29,8 +29,8 @@
 
 import 'dart:convert';
 
-import 'package:fiber_scribe_backend/process.dart';
-import 'package:fiber_scribe_backend/types.dart';
+import 'package:fiber_scribe_services/process.dart';
+import 'package:fiber_scribe_services/types.dart';
 import 'package:test/test.dart';
 
 final class _Target {

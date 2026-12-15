@@ -29,6 +29,7 @@
 
 import 'package:decimal/decimal.dart';
 import 'package:meta/meta.dart';
+
 import 'json_codec.dart';
 
 /// A value of a range column: the values from [lower] to [upper].

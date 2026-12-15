@@ -28,9 +28,9 @@
 // in legal action.
 
 import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../http/rate_limit/rate_decision.dart';
-import '../../../../../http/rate_limit/rate_limiter.dart';
 import '../../../../../types/values/clock.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
+import '../../../../primitives/rate_limit/rate_limiter.dart';
 import '../../auth_capability.dart';
 import '../../limits/auth_limits.dart';
 import '../../tables/gen/database.dart';

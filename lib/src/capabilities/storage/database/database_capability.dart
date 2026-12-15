@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show TableSchema;
+
 import '../../../clients/postgres/database/database.dart';
 import '../../../clients/postgres/protection/audit/audit_entry.dart';
 import '../../../clients/postgres/reaction/change_backlog.dart';
@@ -61,7 +62,7 @@ import '../../../types/scope/system.dart';
 abstract final class DatabaseCapability {
   /// Opens the pool to the database at [url], and checks that it answers.
   ///
-  /// The generated server calls it with `DATABASE_URL` and the variables
+  /// `Services.initialize()` calls it with `DATABASE_URL` and the variables
   /// that go with it, [certificateAuthority] from `DATABASE_CA_CERT`,
   /// [encryptionKeys] from `DATABASE_ENCRYPTION_KEYS`, [searchKey] from
   /// `DATABASE_SEARCH_KEY`, [readUrl] from `DATABASE_READ_URL` and
@@ -102,7 +103,7 @@ abstract final class DatabaseCapability {
   static Future<void> migrate() => Postgres.migrate();
 
   /// Starts the delivery of the reactions to the changes of the tables,
-  /// once the migrations ran; the generated server calls it.
+  /// once the migrations ran; `Services.initialize()` calls it.
   static void start() => Postgres.start();
 
   /// Stops the reactions and closes the pools; nothing before [open].

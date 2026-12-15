@@ -29,10 +29,10 @@
 
 import 'dart:async';
 
-import 'package:fiber_scribe_backend/capabilities.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/cron/run/cron_retry.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/cron/scheduler/running_lease.dart';
-import 'package:fiber_scribe_backend/types.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/cron/run/cron_retry.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/running_lease.dart';
+import 'package:fiber_scribe_services/types.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';

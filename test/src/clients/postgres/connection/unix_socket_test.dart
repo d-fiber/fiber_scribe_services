@@ -29,8 +29,8 @@
 
 import 'dart:io';
 
-import 'package:fiber_scribe_backend/src/clients/postgres/connection/database_session.dart';
-import 'package:fiber_scribe_backend/src/clients/postgres/connection/database_url.dart';
+import 'package:fiber_scribe_services/src/clients/postgres/connection/database_session.dart';
+import 'package:fiber_scribe_services/src/clients/postgres/connection/database_url.dart';
 import 'package:test/test.dart';
 
 import '../support/postgres_relay.dart';

@@ -29,9 +29,9 @@
 
 import 'dart:convert';
 
-import '../../../../../http/rate_limit/rate_decision.dart';
 import '../../../../../types/scope/caller.dart';
 import '../../../../../types/values/identifier.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
 import '../../account/caller_account.dart';
 import '../../account/change/account_change.dart';
 import '../../auth_capability.dart';

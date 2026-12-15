@@ -30,10 +30,9 @@
 import 'dart:io';
 
 import 'package:engine/services.dart';
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/clients/postgres/database/database.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/clients/postgres/database/database.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../models/gen/capabilities/database.dart';
 import '../support/postgres_relay.dart';

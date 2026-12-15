@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../../../types/values/backoff.dart';
 
 /// The wait before a job that failed [attempt] with [error] is tried

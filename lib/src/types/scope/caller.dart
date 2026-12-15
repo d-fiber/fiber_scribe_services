@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../errors/refusal.dart';
 import 'system.dart';
 
@@ -45,7 +46,7 @@ import 'system.dart';
 ///
 /// A route asks a caller what it proves with [account], [requireRole] and
 /// [requireService], which `RequestContext` and the context double of
-/// `package:fiber_scribe_backend/testing.dart` both forward to, so a route meets the same
+/// `package:fiber_scribe_services/testing.dart` both forward to, so a route meets the same
 /// rules in a test as on the server.
 ///
 /// ```dart

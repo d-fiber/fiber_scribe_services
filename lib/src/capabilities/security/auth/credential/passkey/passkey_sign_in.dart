@@ -31,8 +31,8 @@ import 'dart:convert';
 
 import 'package:engine/kit.dart' as kit;
 
-import '../../../../../http/rate_limit/rate_decision.dart';
 import '../../../../../process/logging/logger.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../crypto/encoding/base64_url.dart';

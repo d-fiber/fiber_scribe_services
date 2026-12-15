@@ -53,12 +53,23 @@
 /// Services.billing.invoice.issue(order);
 /// ```
 ///
+/// The capabilities a service reads come with it: the tables of Postgres,
+/// the mail, the SMS, the queues, the crons, the cache, the stored files, the
+/// realtime families and the accounts (`capabilities.dart`), the process,
+/// `Environment`, `Logger` and `Metrics` (`process.dart`), and the values
+/// every family shares, such as `Refusal` and `Clock` (`types.dart`).
+/// `Services.initialize()` opens the capabilities the environment
+/// configures before it creates the first service.
+///
 /// The observables (`Observable`, `ObservableBoolean`...) come with it, for
 /// the state a service shares, such as `Services.isInitialized`.
 library;
 
 export 'package:fiber_observable/fiber_observable.dart';
 
+export 'capabilities.dart';
+export 'process.dart';
 export 'src/service/errors/service_setup_error.dart';
 export 'src/service/service.dart';
 export 'src/service/service_impl.dart';
+export 'types.dart';

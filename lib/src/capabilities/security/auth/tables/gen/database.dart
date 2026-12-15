@@ -29,7 +29,7 @@
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
-import '../../../../../../fiber_scribe_backend.dart';
+import '../../../../../../fiber_scribe_services.dart';
 
 /// The identifier of a row of [Account].
 extension type const AccountId(String value) implements String {}

@@ -27,10 +27,10 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../http/rate_limit/rate_decision.dart';
-import '../../../../../http/rate_limit/rate_limiter.dart';
 import '../../../../../process/logging/logger.dart';
 import '../../../../../types/values/clock.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
+import '../../../../primitives/rate_limit/rate_limiter.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../contact/contact.dart';

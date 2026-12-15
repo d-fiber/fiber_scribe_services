@@ -29,7 +29,7 @@
 
 import 'dart:convert';
 
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/crypto/key/es256_key.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/crypto/key/es256_key.dart';
 import 'package:test/test.dart';
 
 import '../../support/fake_apple.dart';

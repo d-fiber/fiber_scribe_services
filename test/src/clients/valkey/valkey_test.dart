@@ -31,9 +31,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fiber_scribe_backend/src/clients/valkey/connection/valkey_url.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/pubsub/valkey_subscriber.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/pubsub/valkey_subscriber.dart';
 import 'package:test/test.dart';
+
 import '../../support/clients.dart';
 
 String get _valkeyUrl => Platform.environment['VALKEY_TEST_URL'] ?? (throw StateError('VALKEY_TEST_URL is not set'));

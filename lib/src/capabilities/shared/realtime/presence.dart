@@ -33,6 +33,7 @@ library;
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
+
 import 'topic.dart';
 
 /// The presence a socket of a `Subscription` holds on a [topic] while it is

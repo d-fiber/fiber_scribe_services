@@ -30,12 +30,11 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/credential/provider/identity_provider.dart';
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/credential/provider/verification/id_token_verifier.dart';
-import 'package:fiber_scribe_backend/src/capabilities/security/auth/crypto/encoding/base64_url.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/provider/identity_provider.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/provider/verification/id_token_verifier.dart';
+import 'package:fiber_scribe_services/src/capabilities/security/auth/crypto/encoding/base64_url.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../../../support/fake_open_id.dart';
 import '../../../support/test_rsa.dart';

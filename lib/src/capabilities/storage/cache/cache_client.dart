@@ -82,7 +82,7 @@ final RegExp _namespaceShape = RegExp(r'^[a-z0-9][a-z0-9:_-]{0,99}$');
 ///   ([refreshesEarly]).
 ///
 /// A value is a [JsonModel]: it is stored as its `toJson()` and read back
-/// by `Models.read`, which the generated server fills with every model of
+/// by `Models.read`, which `Services.initialize()` fills with every model of
 /// `lib/`, so a cache needs no code to encode or decode. A list or a count
 /// is kept in a model that wraps it. An entry its model can no longer read,
 /// written before a deploy that changed the model, is a miss.

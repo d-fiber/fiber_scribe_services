@@ -29,10 +29,10 @@
 
 import '../../../../../clients/cloud/http/cloud_exception.dart';
 import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../http/rate_limit/rate_decision.dart';
-import '../../../../../http/rate_limit/rate_limiter.dart';
 import '../../../../../types/values/clock.dart';
 import '../../../../../types/values/identifier.dart';
+import '../../../../primitives/rate_limit/rate_decision.dart';
+import '../../../../primitives/rate_limit/rate_limiter.dart';
 import '../../account/admission.dart';
 import '../../account/lifecycle/account_creation.dart';
 import '../../auth_capability.dart';

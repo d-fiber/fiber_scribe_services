@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../../../types/models/json_model.dart';
 
 /// How a try to deliver an email ended, as its callbacks hear it: which

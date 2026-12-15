@@ -31,11 +31,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/shared/realtime/realtime_bus.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/connection/valkey_url.dart';
-import 'package:fiber_scribe_backend/src/clients/valkey/pubsub/valkey_subscriber.dart';
-import 'package:fiber_scribe_backend/src/http/rate_limit/drivers/valkey_rate_limiter.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/rate_limit/drivers/valkey_rate_limiter.dart';
+import 'package:fiber_scribe_services/src/capabilities/shared/realtime/realtime_bus.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
+import 'package:fiber_scribe_services/src/clients/valkey/pubsub/valkey_subscriber.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 

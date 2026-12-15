@@ -34,6 +34,7 @@ library;
 import 'dart:async';
 
 import 'package:meta/meta.dart';
+
 import '../../../../clients/postgres/database/database.dart';
 import '../../../../types/scope/caller.dart';
 import '../../../../types/scope/request_scope.dart';

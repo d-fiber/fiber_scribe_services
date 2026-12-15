@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:meta/meta.dart';
+
 import '../../../types/models/json_model.dart';
 import '../../../types/scope/system.dart';
 

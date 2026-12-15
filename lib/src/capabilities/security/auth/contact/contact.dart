@@ -30,8 +30,8 @@
 import 'package:engine/kit.dart' as kit;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../http/rate_limit/rate_limit.dart';
 import '../../../messages/sms/address/phone_number.dart';
+import '../../../primitives/rate_limit/rate_limit.dart';
 import '../auth_client.dart';
 import '../limits/auth_limits.dart';
 import '../message/auth_messages.dart';

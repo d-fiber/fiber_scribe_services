@@ -27,16 +27,15 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/fiber_scribe_backend.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/addressing/queue_keys.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/job/envelope.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/delayed/postgres_delayed_jobs.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/departure.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/gate/job_gate.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/outbox/queue_outbox.dart';
-import 'package:fiber_scribe_backend/src/capabilities/primitives/queue/sending/outgoing_job.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/addressing/queue_keys.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/job/envelope.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/postgres_delayed_jobs.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/departure.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/gate/job_gate.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/outbox/queue_outbox.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/outgoing_job.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../../../../../support/clients.dart';
 import '../../support/environment.dart';

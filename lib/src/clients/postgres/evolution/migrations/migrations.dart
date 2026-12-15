@@ -31,6 +31,7 @@ import 'dart:io';
 
 import 'package:engine/kit.dart' show TableSchema;
 import 'package:path/path.dart' as p;
+
 import '../../errors/migration_error.dart';
 import 'migration.dart';
 

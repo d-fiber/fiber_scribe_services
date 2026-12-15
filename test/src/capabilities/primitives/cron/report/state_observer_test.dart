@@ -29,7 +29,7 @@
 
 import 'dart:async';
 
-import 'package:fiber_scribe_backend/capabilities.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';

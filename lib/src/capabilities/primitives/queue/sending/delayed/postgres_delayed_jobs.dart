@@ -72,7 +72,7 @@ import 'delayed_jobs.dart';
 /// hands together, exactly once.
 ///
 /// `QueueRuntime.open` builds one when the queues open with a database,
-/// which the generated server always has.
+/// which `Services.initialize()` always opens.
 ///
 /// ```dart
 /// final delayed = PostgresDelayedJobs(broker);

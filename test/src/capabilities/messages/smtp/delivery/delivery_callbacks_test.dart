@@ -27,9 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_backend/capabilities.dart';
-import 'package:fiber_scribe_backend/testing.dart';
-import 'package:test/test.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
+import 'package:fiber_scribe_services/testing.dart';
 
 import '../support/delivery_harness.dart';
 

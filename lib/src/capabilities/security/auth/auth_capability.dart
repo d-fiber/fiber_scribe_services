@@ -31,9 +31,6 @@ import 'package:meta/meta.dart';
 
 import '../../../clients/postgres/evolution/migrations/migrations.dart';
 import '../../../clients/postgres/table/write/write_result.dart';
-import '../../../http/auth/authentication.dart';
-import '../../../http/auth/credentials.dart';
-import '../../../http/routing/pipeline.dart';
 import '../../../process/logging/logger.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
@@ -70,17 +67,18 @@ const Logger _log = Logger('auth');
 ///
 /// The ways in hang on each role, an `AuthClient` the project declares;
 /// this class keeps what the roles share: opening, refreshing and
-/// closing sessions, bans, the proof of an email, the [authentication] that
+/// closing sessions, bans, the proof of an email, the [callerOf] that
 /// proves the caller of each request, the [sweep] of expired rows, and the
 /// callbacks that hear what happened to an account.
 ///
-/// A project writes none of the opening: once it declares a role, the
-/// generated server calls [open] with every role and the settings of the
-/// environment, before `init` and the migrations, which then create the
-/// tables; adds [sweep] to the crons; and puts [authentication] around the
-/// routes, so a route that sets `AllowedCaller.authenticated` admits the
-/// bearer of a valid access token. A project without a role reads none of
-/// the variables of `auth`.
+/// A project writes none of the opening: once it declares a role,
+/// `Services.initialize()` calls [open] with every role and the settings of
+/// the environment, before the migrations, which then create the tables, and
+/// adds [sweep] to the crons. The server of `fiber_scribe_backend` then puts
+/// its authentication, which reads [callerOf], around the routes, so a route
+/// that sets `AllowedCaller.authenticated` admits the bearer of a valid
+/// access token. A project without a role reads none of the variables of
+/// `auth`.
 ///
 /// ```dart
 /// final user = AuthClientBuilder('user');
@@ -95,6 +93,10 @@ const Logger _log = Logger('auth');
 abstract final class AuthCapability {
   /// What [open] built, or null before it runs and after [reset].
   static AuthRuntime? _runtime;
+
+  /// Whether [open] ran, so that the server puts its authentication around
+  /// the routes: a project that declares no role never opens `auth`.
+  static bool get isOpen => _runtime != null;
 
   /// The key pages that [useProviderKeys] set, by provider name.
   static final Map<String, Uri> _providerKeys = {};
@@ -196,29 +198,11 @@ abstract final class AuthCapability {
   /// every hour, named `auth-sweep`.
   ///
   /// None of it is needed for correctness, since an expired row is refused
-  /// on its date; it keeps the tables from growing. The generated server
+  /// on its date; it keeps the tables from growing. `Services.initialize()`
   /// adds it to the crons of the project once `auth` is open.
   static final CronClient sweep = CronClientBuilder('auth-sweep')
     ..schedule(Schedule.every(const Duration(hours: 1)))
     ..run((_) => _sweep());
-
-  /// The middleware that proves the caller of each request by its
-  /// `Authorization: Bearer` access token, which the generated server puts
-  /// around the routes once `auth` is open.
-  ///
-  /// A request without a bearer token passes as it came, anonymous, so a
-  /// route open to anyone still answers it, and a route that sets
-  /// `AllowedCaller.authenticated` refuses it with a 401. A token that
-  /// [callerOf] does not accept is answered 401 and charged to the address
-  /// as a failed proof; one it accepts records its `AuthenticatedCaller` in
-  /// the scope of the request, where the owner filter of the tables and
-  /// `context.caller` read it. The header belongs to `auth` from then on: a
-  /// middleware of the project that reads another bearer token would never
-  /// see it.
-  static Middleware authentication() => bearerAuthentication<AuthenticatedCaller>(
-    authenticator: (context, token) => callerOf(token),
-    applies: (context) async => BearerToken.of(context.request) != null,
-  );
 
   /// The caller the access token [token] proves, or null when it proves
   /// nothing.
@@ -438,7 +422,7 @@ abstract final class AuthCapability {
   /// Closes the HTTP clients that fetch the keys of Google and Apple and
   /// check leaked passwords; nothing before [open].
   ///
-  /// `closeOnSignal` calls it with the other services.
+  /// `Services.close()` calls it with the other services.
   static void close() => _runtime?.close();
 
   /// Forgets everything opened, the callbacks, the key pages of

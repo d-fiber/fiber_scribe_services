@@ -27,18 +27,18 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../http/rate_limit/rate_bucket.dart';
-import '../../../../http/rate_limit/rate_decision.dart';
-import '../../../../http/rate_limit/rate_limit.dart';
-import '../../../../http/rate_limit/rate_limiter.dart';
 import '../../../../types/scope/request_scope.dart';
+import '../../../primitives/rate_limit/rate_bucket.dart';
+import '../../../primitives/rate_limit/rate_decision.dart';
+import '../../../primitives/rate_limit/rate_limit.dart';
+import '../../../primitives/rate_limit/rate_limiter.dart';
 import '../crypto/digests.dart';
 
 /// The limits of the authentication flows, all closed when Valkey cannot
 /// measure them: without a measure, no password is tried.
 ///
 /// They are counted through `RateLimiter.port`, in Valkey once the
-/// generated server opened the limiter, in the memory of the process
+/// `Services.initialize()` opened the limiter, in the memory of the process
 /// otherwise. A limit of failures only counts each attempt before it is
 /// checked, and `RateLimiter.refundPort` gives the call back once it
 /// succeeded: a peek before the check would let every attempt sent at once

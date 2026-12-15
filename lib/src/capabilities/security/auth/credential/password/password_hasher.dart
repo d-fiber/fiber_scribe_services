@@ -32,6 +32,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:engine/kit.dart' as kit;
+
 import '../../../../../types/errors/refusal.dart';
 
 /// Hashes and checks passwords with Argon2id, away from the event loop.
