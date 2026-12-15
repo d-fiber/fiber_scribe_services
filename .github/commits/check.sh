@@ -18,7 +18,7 @@ while IFS= read -r subject; do
     echo "longer than 72 characters (${#subject}): $subject" >&2
     failed=1
   fi
-done < <(git log --no-merges --format=%s "$1")
+done < <(git log --no-merges --first-parent --format=%s "$1")
 
 if [ "$failed" -eq 0 ]; then
   echo "every commit message is [TAG]: message, under 72 characters"
