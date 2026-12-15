@@ -145,9 +145,10 @@ abstract final class Migrations {
   /// text. A name that starts with a dot, such as
   /// `.DS_Store`, is left out.
   ///
-  /// [folder] is read from the working directory: the project root under
-  /// `scribe dev` and `scribe db`, and `/` in the image `scribe build`
-  /// writes, which copies the folder to `/migrations/`.
+  /// [folder] is read from the working directory: `backend/` under
+  /// `scribe dev` and `scribe db`, which give `../services/migrations`, and
+  /// `/` in the image `scribe build` writes, which copies the folder to
+  /// `/services/migrations/`, so that the same path names it.
   ///
   /// Throws a [MigrationError] when [folder] does not exist, holds
   /// something else than version folders, skips a number, or when a
@@ -156,9 +157,9 @@ abstract final class Migrations {
   /// refused too, so what runs is what the project holds.
   ///
   /// ```dart
-  /// // migrations/v1/create_todos.sql
-  /// // migrations/v2/add_todo_note.sql
-  /// Migrations.read('migrations').map((migration) => migration.name);
+  /// // services/migrations/v1/create_todos.sql
+  /// // services/migrations/v2/add_todo_note.sql
+  /// Migrations.read('../services/migrations').map((migration) => migration.name);
   /// // (v1, v2)
   /// ```
   static List<Migration> read(String folder) {
