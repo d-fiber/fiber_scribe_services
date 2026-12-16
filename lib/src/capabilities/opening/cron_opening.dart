@@ -40,7 +40,7 @@ import 'capability.dart';
 /// starts last, once the database has migrated.
 ///
 /// ```dart
-/// await const CronOpening().open(opening); // false without a cron
+/// await const CronOpening().open(opening); // once the plan opens the crons
 /// ```
 @internal
 final class CronOpening implements Capability {
@@ -51,11 +51,8 @@ final class CronOpening implements Capability {
   String get name => 'cron';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
-    final crons = opening.crons;
-    if (crons.isEmpty) return false;
-    CronCapability.open(crons: crons, durable: true);
-    return true;
+  Future<void> open(CapabilityOpening opening) async {
+    CronCapability.open(crons: opening.crons, durable: true);
   }
 
   @override

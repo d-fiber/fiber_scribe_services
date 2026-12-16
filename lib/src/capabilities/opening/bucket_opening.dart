@@ -38,7 +38,7 @@ import 'capability.dart';
 /// Its public objects are read from `PUBLIC_BUCKET_URL` when given.
 ///
 /// ```dart
-/// await const BucketOpening().open(opening); // false without BUCKET_URL
+/// await const BucketOpening().open(opening); // once the plan opens the storage
 /// ```
 @internal
 final class BucketOpening implements Capability {
@@ -49,16 +49,14 @@ final class BucketOpening implements Capability {
   String get name => 'bucket';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
+  Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
-    final url = environment.get<String?>('BUCKET_URL');
-    if (url == null) return false;
+    final url = environment.get<String>('BUCKET_URL');
     await BucketCapability.open(
       url,
       publicUrl: environment.get<String?>('PUBLIC_BUCKET_URL'),
     );
     opening.addCron(BucketCapability.reconciliation);
-    return true;
   }
 
   @override

@@ -39,7 +39,7 @@ import 'capability.dart';
 /// `auth` sends none of its codes that way.
 ///
 /// ```dart
-/// await const SmsOpening().open(opening); // false without SMS_URL
+/// await const SmsOpening().open(opening); // once the plan opens the SMS
 /// ```
 @internal
 final class SmsOpening implements Capability {
@@ -50,10 +50,9 @@ final class SmsOpening implements Capability {
   String get name => 'sms';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
+  Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
-    final url = environment.get<String?>('SMS_URL');
-    if (url == null) return false;
+    final url = environment.get<String>('SMS_URL');
     final allow = [
       for (final prefix in environment.get<List<String>>(
         'SMS_ALLOW',
@@ -63,7 +62,6 @@ final class SmsOpening implements Capability {
     ];
     SmsCapability.open(url, allow: allow.isEmpty ? null : allow);
     opening.addQueue(SmsCapability.queue);
-    return true;
   }
 
   @override

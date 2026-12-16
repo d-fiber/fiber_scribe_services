@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.4
+
+- The engine at `engine-v1.7.0`, which decides the life cycle of a server: which
+  capabilities open from the environment and the project, in what order, which tables
+  register, the order their work starts and they close (`CapabilitiesStartup`), and how
+  overlapping calls to `Services.initialize()` and `Services.close()` (`ServicesStartup`)
+  and to a registry (`ServiceScope`) are joined, waited for or undone. Their behaviour is
+  unchanged; Dart keeps the services, the futures and the callbacks and runs each step.
+
 ## 3.2.3
 
 - The engine at `engine-v1.6.0`, which runs the transactions of Postgres itself:

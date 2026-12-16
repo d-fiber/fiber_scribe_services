@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show OpeningCapability;
 import 'package:meta/meta.dart';
 
 import '../security/auth/auth_client.dart';
@@ -40,57 +41,29 @@ import 'queue_opening.dart';
 import 'sms_opening.dart';
 import 'valkey_opening.dart';
 
-/// The capabilities a server opens before the `init` of the project, in
-/// the order they open: Valkey, the database, the mail, the SMS, the
-/// storage, then `auth` for the [roles] of the project.
+/// Every capability of a server, one for each [OpeningCapability] and at
+/// its index: Valkey, the database, the mail, the SMS, the storage, `auth`
+/// for the [roles] of the project, the queues and the crons.
 ///
-/// Valkey and the database come first, since the others lean on them, and
-/// `auth` after the mail, whose `MAIL_URL` it reads. `init` runs once they
-/// are open, so it may send an email or read a file.
-///
-/// ```dart
-/// for (final capability in serviceCapabilities(roles: server.roles)) {
-///   await capability.open(opening);
-/// }
-/// ```
-@internal
-List<Capability> serviceCapabilities({List<AuthClient> roles = const []}) => [
-  const ValkeyOpening(),
-  const DatabaseOpening(),
-  const MailOpening(),
-  const SmsOpening(),
-  const BucketOpening(),
-  AuthOpening(roles: roles),
-];
-
-/// The capabilities a server opens after the `init` of the project, in
-/// the order they open: the queues, then the crons.
-///
-/// They run the work the project and the capabilities before them
-/// declared, and `init` may give their callbacks before any of it runs.
+/// The engine decides which of them open, in what order, and the order
+/// their work starts and they close; the server reaches each one here by
+/// the capability the engine names.
 ///
 /// ```dart
-/// for (final capability in workerCapabilities()) {
-///   await capability.open(opening);
-/// }
+/// final capabilities = serverCapabilities(roles: server.roles);
+/// await capabilities[OpeningCapability.mail.index].open(opening);
 /// ```
 @internal
-List<Capability> workerCapabilities() => const [QueueOpening(), CronOpening()];
-
-/// Every capability of a server, in the order they open: the
-/// [serviceCapabilities], then the [workerCapabilities].
-///
-/// A server closes them in the reverse order, so each closes once what
-/// uses it has: the crons, then the queues, whose last jobs may still send
-/// an email or read a file, and Valkey last.
-///
-/// ```dart
-/// for (final capability in serverCapabilities().reversed) {
-///   await capability.close();
-/// }
-/// ```
-@internal
-List<Capability> serverCapabilities({List<AuthClient> roles = const []}) => [
-  ...serviceCapabilities(roles: roles),
-  ...workerCapabilities(),
-];
+List<Capability> serverCapabilities({List<AuthClient> roles = const []}) => List.unmodifiable(<Capability>[
+  for (final capability in OpeningCapability.values)
+    switch (capability) {
+      OpeningCapability.valkey => const ValkeyOpening(),
+      OpeningCapability.database => const DatabaseOpening(),
+      OpeningCapability.mail => const MailOpening(),
+      OpeningCapability.sms => const SmsOpening(),
+      OpeningCapability.bucket => const BucketOpening(),
+      OpeningCapability.auth => AuthOpening(roles: roles),
+      OpeningCapability.queue => const QueueOpening(),
+      OpeningCapability.cron => const CronOpening(),
+    },
+]);

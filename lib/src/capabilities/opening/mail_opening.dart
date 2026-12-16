@@ -40,7 +40,7 @@ import 'capability.dart';
 /// no `MAIL_FROM`.
 ///
 /// ```dart
-/// await const MailOpening().open(opening); // false without MAIL_URL
+/// await const MailOpening().open(opening); // once the plan opens the mail
 /// ```
 @internal
 final class MailOpening implements Capability {
@@ -51,10 +51,9 @@ final class MailOpening implements Capability {
   String get name => 'mail';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
+  Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
-    final url = environment.get<String?>('MAIL_URL');
-    if (url == null) return false;
+    final url = environment.get<String>('MAIL_URL');
     final allow = environment.get<String?>('MAIL_ALLOW');
     SmtpCapability.open(
       url,
@@ -62,7 +61,6 @@ final class MailOpening implements Capability {
       allow: allow == null ? null : AllowedDomains.parse(allow),
     );
     opening.addQueue(SmtpCapability.queue);
-    return true;
   }
 
   @override

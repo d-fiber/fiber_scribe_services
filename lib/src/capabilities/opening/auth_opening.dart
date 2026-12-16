@@ -57,14 +57,12 @@ final class AuthOpening implements Capability {
   String get name => 'auth';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
-    if (roles.isEmpty) return false;
+  Future<void> open(CapabilityOpening opening) async {
     AuthCapability.open(
       AuthSettings.from(opening.environment),
       roles: roles,
     );
     opening.addCron(AuthCapability.sweep);
-    return true;
   }
 
   @override

@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart'
+    show ServerStartup, StartupCloseAlone, StartupCloseJoin, StartupCloseRun, StartupJoin, StartupRun, StartupStep;
 import 'package:fiber_observable/fiber_observable.dart';
 
 import '../../capabilities/opening/capabilities_startup.dart';
@@ -43,13 +45,19 @@ import '../scope/lifecycle_callbacks.dart';
 /// capabilities the environment configures open before the first service
 /// is created, their work starts once the last one is, and they close after
 /// the services are released.
+///
+/// The engine decides each call as calls overlap (`ServerStartup`): what
+/// a start or a close runs, which future it joins and which it waits for.
+/// This class keeps the futures and the callbacks, and runs the steps.
 abstract final class ServicesStartup {
-  /// The [initialize] running or completed, `null` before it and once
-  /// [close] started.
-  static Future<void>? _initializing;
+  /// The decisions of the engine.
+  static final ServerStartup _startup = ServerStartup();
 
-  /// The [close] running, `null` when none is.
-  static Future<void>? _closing;
+  /// The last start, by its run.
+  static _Run? _started;
+
+  /// The last close, by its run.
+  static _Run? _closed;
 
   /// Releases the services [initialize] started, for [closeCurrent].
   static DisposeServices? _dispose;
@@ -81,31 +89,34 @@ abstract final class ServicesStartup {
     ProjectCapabilities? capabilities,
     int isolates = 1,
   }) {
-    if (_initializing case final running?) return running;
-    _dispose = disposeServices;
-    late final Future<void> started;
-    started =
-        _startAfterClose(
-          createServices,
-          capabilities: capabilities,
-          isolates: isolates,
-        ).catchError((Object error, StackTrace stackTrace) async {
-          if (identical(_initializing, started)) {
-            _initializing = null;
-          }
-          try {
-            await disposeServices();
-          } on Object {
-            // The error of the start explains more than one of the release.
-          }
-          try {
-            await CapabilitiesStartup.close();
-          } on Object {
-            // The error of the start explains more than one of the closing.
-          }
-          Error.throwWithStackTrace(error, stackTrace);
-        });
-    return _initializing = started;
+    switch (_startup.initialize(isWithCapabilities: capabilities != null)) {
+      case StartupJoin(:final run):
+        return _future(_started, run);
+      case StartupRun(:final run, :final after, :final steps):
+        _dispose = disposeServices;
+        late final Future<void> started;
+        started =
+            _start(
+              steps,
+              after: after == null ? null : _future(_closed, after),
+              createServices: createServices,
+              capabilities: capabilities,
+              isolates: isolates,
+            ).catchError((Object error, StackTrace stackTrace) async {
+              final failure = _startup.failed(run);
+              if (failure.isCurrent && identical(_started?.future, started)) _started = null;
+              for (final step in failure.steps) {
+                try {
+                  await _undo(step, disposeServices: disposeServices);
+                } on Object {
+                  // The error of the start explains more than one of its undoing.
+                }
+              }
+              Error.throwWithStackTrace(error, stackTrace);
+            });
+        _started = _Run(run: run, future: started);
+        return started;
+    }
   }
 
   /// Releases the services the last [initialize] started and closes the
@@ -113,11 +124,7 @@ abstract final class ServicesStartup {
   /// server of `fiber_scribe_backend` calls it once it stopped serving.
   ///
   /// It only closes the capabilities when [initialize] never ran.
-  static Future<void> closeCurrent() {
-    final dispose = _dispose;
-    if (dispose == null) return CapabilitiesStartup.close();
-    return close(dispose);
-  }
+  static Future<void> closeCurrent() => _close(isServer: true, disposeServices: _dispose);
 
   /// Releases the services with [disposeServices], which also releases the
   /// fakes a test registered, then closes the capabilities.
@@ -126,55 +133,126 @@ abstract final class ServicesStartup {
   /// while it runs gives the future of the first call. It waits for an
   /// [initialize] still running, and does nothing more when that one failed,
   /// since it released what it started itself.
-  static Future<void> close(DisposeServices disposeServices) {
-    final initializing = _initializing;
-    if (initializing == null) return _closing ?? disposeServices();
-    _initializing = null;
-    late final Future<void> closing;
-    closing = _closeAfter(initializing: initializing, disposeServices: disposeServices).whenComplete(() {
-      if (identical(_closing, closing)) {
-        _closing = null;
-      }
-    });
-    return _closing = closing;
+  static Future<void> close(DisposeServices disposeServices) =>
+      _close(isServer: false, disposeServices: disposeServices);
+
+  /// Closes as the engine decides, [isServer] for [closeCurrent].
+  static Future<void> _close({required bool isServer, required DisposeServices? disposeServices}) {
+    switch (_startup.close(isServer: isServer)) {
+      case StartupCloseJoin(:final run):
+        return _future(_closed, run);
+      case StartupCloseAlone(:final steps):
+        return _undo(steps.single, disposeServices: disposeServices);
+      case StartupCloseRun(:final run, :final after, :final steps):
+        late final Future<void> closing;
+        closing =
+            _closeRun(
+              steps,
+              after: after == null ? null : _future(_started, after),
+              disposeServices: disposeServices!,
+            ).whenComplete(() {
+              if (_startup.closed(run) && identical(_closed?.future, closing)) _closed = null;
+            });
+        _closed = _Run(run: run, future: closing);
+        return closing;
+    }
   }
 
-  /// Waits for a [close] still running, opens [capabilities] unless it is
-  /// null, runs [createServices], then starts the work of the capabilities.
-  static Future<void> _startAfterClose(
-    CreateServices createServices, {
+  /// Runs the [steps] of a start, after [after] when a close runs.
+  static Future<void> _start(
+    List<StartupStep> steps, {
+    required Future<void>? after,
+    required CreateServices createServices,
     required ProjectCapabilities? capabilities,
     required int isolates,
   }) async {
-    if (_closing case final closing?) {
-      await closing.then<void>((_) {}, onError: (Object _) {});
-    }
-    if (capabilities != null) {
-      await CapabilitiesStartup.open(capabilities, isolates: isolates);
-    }
-    await createServices();
-    if (capabilities != null) CapabilitiesStartup.start();
-    _isInitialized.setTrue();
-  }
-
-  /// Waits for [initializing] when it has not completed, then releases the
-  /// services with [disposeServices]; does nothing when it failed.
-  static Future<void> _closeAfter({
-    required Future<void> initializing,
-    required DisposeServices disposeServices,
-  }) async {
-    if (!_isInitialized.value) {
-      try {
-        await initializing;
-      } on Object {
-        return;
+    for (final step in steps) {
+      switch (step) {
+        case StartupStep.wait:
+          await after?.then<void>((_) {}, onError: (Object _) {});
+        case StartupStep.open:
+          await CapabilitiesStartup.open(capabilities!, isolates: isolates);
+        case StartupStep.create:
+          await createServices();
+        case StartupStep.start:
+          CapabilitiesStartup.start();
+        case StartupStep.ready:
+          _mark(isReady: true);
+        case StartupStep.unready || StartupStep.dispose || StartupStep.close:
+          throw StateError('$step is not a step of a start');
       }
     }
-    _isInitialized.setFalse();
-    try {
-      await disposeServices();
-    } finally {
-      await CapabilitiesStartup.close();
+  }
+
+  /// Runs the [steps] of a close, after [after] when the start is not
+  /// ready yet; the capabilities close even when the release throws.
+  static Future<void> _closeRun(
+    List<StartupStep> steps, {
+    required Future<void>? after,
+    required DisposeServices disposeServices,
+  }) async {
+    Object? failure;
+    StackTrace? failureTrace;
+    for (final step in steps) {
+      switch (step) {
+        case StartupStep.wait:
+          try {
+            await after;
+          } on Object {
+            return;
+          }
+        case StartupStep.unready:
+          _mark(isReady: false);
+        case StartupStep.dispose:
+          try {
+            await disposeServices();
+          } on Object catch (error, stackTrace) {
+            failure = error;
+            failureTrace = stackTrace;
+          }
+        case StartupStep.close:
+          await CapabilitiesStartup.close();
+        case StartupStep.open || StartupStep.create || StartupStep.start || StartupStep.ready:
+          throw StateError('$step is not a step of a close');
+      }
+    }
+    if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
+  }
+
+  /// Runs [step], the release of the services or the closing of the
+  /// capabilities.
+  static Future<void> _undo(StartupStep step, {required DisposeServices? disposeServices}) => switch (step) {
+    StartupStep.dispose => disposeServices!(),
+    StartupStep.close => CapabilitiesStartup.close(),
+    _ => throw StateError('$step does not undo a start'),
+  };
+
+  /// Records whether the services are ready, in the engine and in
+  /// [isInitialized].
+  static void _mark({required bool isReady}) {
+    _startup.mark(isReady: isReady);
+    if (isReady) {
+      _isInitialized.setTrue();
+    } else {
+      _isInitialized.setFalse();
     }
   }
+
+  /// The future of [run], which [last] holds.
+  static Future<void> _future(_Run? last, int run) {
+    if (last == null || last.run != run) throw StateError('no future is kept for the run $run');
+    return last.future;
+  }
+}
+
+/// A start or a close, by the run the engine gave it.
+final class _Run {
+  /// The [future] of [run].
+  const _Run({required this.run, required this.future});
+
+  /// The number of the run.
+  final int run;
+
+  /// What the run completes with.
+  final Future<void> future;
 }

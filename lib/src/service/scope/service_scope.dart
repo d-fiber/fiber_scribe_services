@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show ScopeJoin, ScopeLifecycle, ScopeRefused, ScopeRun, ScopeSettled;
 import 'package:fiber_observable/fiber_observable.dart';
 
 import '../errors/service_setup_error.dart';
@@ -40,12 +41,16 @@ import 'service_slot.dart';
 /// The generated `Services` holds one scope and takes a slot from it for
 /// each service. The scope releases the services in the reverse order of
 /// their creation.
+///
+/// The engine decides each start and release (`ScopeLifecycle`) from the
+/// slots, numbered as they are taken; the scope keeps the services.
 final class ServiceScope {
-  /// Every slot taken from this scope.
-  final List<ServiceSlot<Object>> _slots = [];
+  /// The decisions of the engine.
+  final ScopeLifecycle _lifecycle = ScopeLifecycle();
 
-  /// The slots whose service was created, the first created first.
-  final List<ServiceSlot<Object>> _created = [];
+  /// Every slot taken from this scope, at the number the engine knows it
+  /// by.
+  final List<ServiceSlot<Object>> _slots = [];
 
   /// The [initialize] still running, `null` when none is.
   Future<void>? _initializing;
@@ -75,11 +80,16 @@ final class ServiceScope {
   /// Throws a [ServiceAlreadyRegisteredError], before [create] runs, when a
   /// slot is already filled.
   Future<void> initialize(CreateServices create) async {
-    if (_initializing case final running?) return running;
-    for (final slot in _slots) {
-      slot.checkEmpty();
+    switch (_lifecycle.initialize(isFilled: _slots.any((slot) => slot.isFilled))) {
+      case ScopeJoin():
+        return _initializing;
+      case ScopeRefused():
+        for (final slot in _slots) {
+          slot.checkEmpty();
+        }
+      case ScopeRun(:final run):
+        return _initializing = _initialize(create, run: run);
     }
-    return _initializing = _initialize(create);
   }
 
   /// Empties every slot, then releases the services that were created, the
@@ -91,39 +101,43 @@ final class ServiceScope {
   /// while it releases, the others are still released, and the first error
   /// is thrown once they all are.
   Future<void> dispose() async {
-    if (_initializing case final running?) {
-      await running.then<void>((_) {}, onError: (Object _) {});
+    if (_lifecycle.dispose() != null) {
+      await _initializing?.then<void>((_) {}, onError: (Object _) {});
     }
     await _release();
   }
 
   /// Records that [slot] now holds its service, so that [dispose] releases it
   /// before the services created earlier.
-  void _didCreate(ServiceSlot<Object> slot) => _created.add(slot);
+  void _didCreate(ServiceSlot<Object> slot) => _lifecycle.created(_slots.indexOf(slot));
 
-  /// Runs [create], and releases what it created when it throws.
-  Future<void> _initialize(CreateServices create) async {
+  /// Runs [create] as the start [run]: the services are ready when it
+  /// completes, and what it created is released when it throws, as the
+  /// engine decides.
+  Future<void> _initialize(CreateServices create, {required int run}) async {
     try {
       await create();
-      _isInitialized.setTrue();
+      if (ScopeLifecycle.settle(isFailed: false) == ScopeSettled.ready) _isInitialized.setTrue();
     } on Object {
-      try {
-        await _release();
-      } on Object {
-        // The error of the start explains more than one of the release.
+      if (ScopeLifecycle.settle(isFailed: true) == ScopeSettled.release) {
+        try {
+          await _release();
+        } on Object {
+          // The error of the start explains more than one of the release.
+        }
       }
       rethrow;
     } finally {
+      _lifecycle.done(run);
       _initializing = null;
     }
   }
 
   /// Empties every slot, then releases the services that were created, the
-  /// last created first.
+  /// last created first, as the engine orders them.
   Future<void> _release() {
     _isInitialized.setFalse();
-    final disposes = [for (final slot in _created.reversed) ?slot.disposer];
-    _created.clear();
+    final disposes = [for (final index in _lifecycle.release()) ?_slots[index].disposer];
     for (final slot in _slots) {
       slot.empty();
     }
