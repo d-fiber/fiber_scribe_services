@@ -54,7 +54,7 @@ final class ValkeyOpening implements Capability {
   String get name => 'valkey';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
+  Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
     await Valkey.open(
       environment.get<String>('VALKEY_URL'),
@@ -63,7 +63,6 @@ final class ValkeyOpening implements Capability {
     );
     RateLimiter.open();
     CacheCapability.open(prefix: Valkey.client.url.prefix);
-    return true;
   }
 
   @override

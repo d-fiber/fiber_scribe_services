@@ -27,6 +27,9 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show OpeningTables, capabilityTables;
+import 'package:meta/meta.dart';
+
 import '../messages/smtp/smtp_capability.dart';
 import '../primitives/cron/cron_capability.dart';
 import '../primitives/queue/queue_capability.dart';
@@ -36,8 +39,9 @@ import '../storage/bucket/bucket_capability.dart';
 /// The tables and the migrations a scribe server registers: the tables of
 /// each capability it opens, and the migrations of the project.
 ///
-/// The server registers them as it opens each capability, and the
-/// database program of `scribe_cli`, which shows and applies the migrations
+/// The engine decides the order (`capabilityTables`). The server registers
+/// them as it opens each capability, and the database program of
+/// `scribe_cli`, which shows and applies the migrations
 /// of a project without opening anything, registers the same ones: both go
 /// through [register], so the program never creates a table the server
 /// would not, and never misses one. The tables of scribe are no migration:
@@ -96,11 +100,32 @@ final class CapabilityMigrations {
   /// A capability that registered its tables when it opened is not
   /// registered twice.
   void register() {
-    if (mail) SmtpCapability.registerTables();
-    if (bucket) BucketCapability.registerTables();
-    if (auth) AuthCapability.registerTables();
-    app?.call();
-    if (queue) QueueCapability.registerTables();
-    if (cron) CronCapability.registerTables();
+    final order = capabilityTables(
+      isMail: mail,
+      isBucket: bucket,
+      isAuth: auth,
+      isApp: app != null,
+      isQueue: queue,
+      isCron: cron,
+    );
+    for (final tables in order) {
+      registerCapabilityTables(tables, app: app);
+    }
   }
 }
+
+/// Registers [tables], those of a capability, or the migrations of the
+/// project through [app].
+///
+/// ```dart
+/// registerCapabilityTables(OpeningTables.cron);
+/// ```
+@internal
+void registerCapabilityTables(OpeningTables tables, {void Function()? app}) => switch (tables) {
+  OpeningTables.mail => SmtpCapability.registerTables(),
+  OpeningTables.bucket => BucketCapability.registerTables(),
+  OpeningTables.auth => AuthCapability.registerTables(),
+  OpeningTables.app => app?.call(),
+  OpeningTables.queue => QueueCapability.registerTables(),
+  OpeningTables.cron => CronCapability.registerTables(),
+};

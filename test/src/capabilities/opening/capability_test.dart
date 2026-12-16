@@ -27,15 +27,10 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show OpenCapabilityStep, OpeningCapability, capabilitiesPlan;
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/auth_opening.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/bucket_opening.dart';
 import 'package:fiber_scribe_services/src/capabilities/opening/capability.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/cron_opening.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/mail_opening.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/queue_opening.dart';
 import 'package:fiber_scribe_services/src/capabilities/opening/server_capabilities.dart';
-import 'package:fiber_scribe_services/src/capabilities/opening/sms_opening.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -76,7 +71,7 @@ void main() {
   });
 
   group('serverCapabilities', () {
-    test('opens Valkey and the database first and the workers last', () {
+    test('holds each capability at the index of the one the engine names', () {
       // Arrange
       final names = <String>[];
 
@@ -86,43 +81,9 @@ void main() {
       }
 
       // Assert
-      expect(names, [
-        'valkey',
-        'database',
-        'mail',
-        'sms',
-        'bucket',
-        'auth',
-        'queue',
-        'cron',
-      ]);
+      expect(names, [for (final capability in OpeningCapability.values) capability.name]);
+      expect(names, ['valkey', 'database', 'mail', 'sms', 'bucket', 'auth', 'queue', 'cron']);
     });
-  });
-
-  group('a capability the project does not use', () {
-    final unused = <Capability>[
-      const MailOpening(),
-      const SmsOpening(),
-      const BucketOpening(),
-      const AuthOpening(),
-      const QueueOpening(),
-      const CronOpening(),
-    ];
-
-    for (final capability in unused) {
-      test('${capability.name} does not open and brings nothing', () async {
-        // Arrange
-        final opening = CapabilityOpening(Environment(const {}), isolates: 1);
-
-        // Act
-        final isOpened = await capability.open(opening);
-
-        // Assert
-        expect(isOpened, isFalse);
-        expect(opening.queues, isEmpty);
-        expect(opening.crons, isEmpty);
-      });
-    }
 
     test('closes without having opened', () async {
       // Arrange
@@ -135,6 +96,32 @@ void main() {
 
       // Assert
       await expectLater(closing, completes);
+    });
+  });
+
+  group('the plan of a server', () {
+    test('opens the queues for the SMS and the crons for the storage, without their projects', () {
+      // Arrange
+      const isOn = true;
+
+      // Act
+      final steps = capabilitiesPlan(isSmsOn: isOn, isBucketOn: isOn);
+
+      // Assert
+      expect(
+        [
+          for (final step in steps)
+            if (step case OpenCapabilityStep(:final capability)) capability,
+        ],
+        [
+          OpeningCapability.valkey,
+          OpeningCapability.database,
+          OpeningCapability.sms,
+          OpeningCapability.bucket,
+          OpeningCapability.queue,
+          OpeningCapability.cron,
+        ],
+      );
     });
   });
 }

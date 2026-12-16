@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart'
+    show MigrateStep, OpenCapabilityStep, OpenedCapabilities, RegisterModelsStep, RegisterTablesStep, capabilitiesPlan;
 import 'package:meta/meta.dart';
 
 import '../../process/config/environment.dart';
@@ -45,6 +47,11 @@ import 'server_capabilities.dart';
 /// and `Services.close()` run them through `ServicesStartup`; a server or a
 /// test never calls them alone.
 ///
+/// The engine decides the opening from what the environment turns on and
+/// what the project declares (`capabilitiesPlan`), and keeps what opened
+/// (`OpenedCapabilities`), so that their work starts in the order they
+/// opened and they close in the reverse one; this class runs each step.
+///
 /// ```dart
 /// await CapabilitiesStartup.open(const ProjectCapabilities(), isolates: 1);
 /// // create the services
@@ -54,8 +61,12 @@ import 'server_capabilities.dart';
 /// ```
 @internal
 abstract final class CapabilitiesStartup {
-  /// The capabilities [open] opened, in the order they opened.
-  static final List<Capability> _opened = [];
+  /// What [open] opened, kept by the engine.
+  static final OpenedCapabilities _opened = OpenedCapabilities();
+
+  /// The capabilities [open] opened from, by the capability the engine
+  /// names.
+  static List<Capability> _capabilities = serverCapabilities();
 
   /// Opens the capabilities the environment configures, with what [project]
   /// declares, for a process of [isolates] isolates that share the pools.
@@ -73,37 +84,45 @@ abstract final class CapabilitiesStartup {
   /// a capability needs is missing or unusable.
   static Future<void> open(ProjectCapabilities project, {required int isolates}) async {
     if (!Environment.isOpen) Environment.current = Environment.withFile(const {});
+    final environment = Environment.current;
     final opening = CapabilityOpening(
-      Environment.current,
+      environment,
       isolates: isolates,
       queues: project.queues,
       crons: project.crons,
     );
-    for (final capability in serviceCapabilities(roles: project.roles)) {
-      if (await capability.open(opening)) _opened.add(capability);
+    final capabilities = _capabilities = serverCapabilities(roles: project.roles);
+    final steps = capabilitiesPlan(
+      isMailOn: environment.get<String?>('MAIL_URL') != null,
+      isSmsOn: environment.get<String?>('SMS_URL') != null,
+      isBucketOn: environment.get<String?>('BUCKET_URL') != null,
+      hasRoles: project.roles.isNotEmpty,
+      hasQueues: project.queues.isNotEmpty,
+      hasCrons: project.crons.isNotEmpty,
+      hasModels: project.registerModels != null,
+      hasMigrations: project.registerMigrations != null,
+    );
+    for (final step in steps) {
+      switch (step) {
+        case OpenCapabilityStep(:final capability):
+          await capabilities[capability.index].open(opening);
+          _opened.record(capability);
+        case RegisterModelsStep():
+          project.registerModels?.call();
+        case RegisterTablesStep(:final tables):
+          registerCapabilityTables(tables, app: project.registerMigrations);
+        case MigrateStep():
+          await DatabaseCapability.migrate();
+      }
     }
-    project.registerModels?.call();
-    bool isOpened(String name) => _opened.any((each) => each.name == name);
-    CapabilityMigrations(
-      mail: isOpened('mail'),
-      bucket: isOpened('bucket'),
-      auth: isOpened('auth'),
-      app: project.registerMigrations,
-      queue: opening.queues.isNotEmpty,
-      cron: opening.crons.isNotEmpty,
-    ).register();
-    for (final capability in workerCapabilities()) {
-      if (await capability.open(opening)) _opened.add(capability);
-    }
-    await DatabaseCapability.migrate();
   }
 
   /// Starts the work of each capability [open] opened, in the order they
   /// opened: the listening of the database, the consumers of the queues
   /// and the crons.
   static void start() {
-    for (final capability in _opened) {
-      capability.start();
+    for (final capability in _opened.starts()) {
+      _capabilities[capability.index].start();
     }
   }
 
@@ -114,10 +133,8 @@ abstract final class CapabilitiesStartup {
   /// A capability a test opened by hand stays open; nothing happens when
   /// [open] opened nothing.
   static Future<void> close() async {
-    final opened = [..._opened.reversed];
-    _opened.clear();
-    for (final capability in opened) {
-      await capability.close();
+    for (final capability in _opened.closes()) {
+      await _capabilities[capability.index].close();
     }
   }
 }

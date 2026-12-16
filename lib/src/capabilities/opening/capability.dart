@@ -40,9 +40,9 @@ import '../primitives/queue/queue_client.dart';
 /// Every capability goes through the same steps in a server: it opens when
 /// the variable that turns it on is set, its work starts once the database
 /// has migrated, and it closes on the way down, after what still uses it.
-/// The server holds them in one list, in the order they open, so it opens
-/// and starts them in that order and closes them in the reverse one, rather
-/// than writing each step by hand for each capability.
+/// The engine decides which open, in what order, and the order their work
+/// starts and they close (`capabilitiesPlan`, `OpenedCapabilities`); a
+/// capability only does each step when it is told to.
 ///
 /// A capability that brings work of its own, such as the queue of the mail
 /// or the sweep of `auth`, adds it to the [CapabilityOpening] it opens
@@ -50,9 +50,8 @@ import '../primitives/queue/queue_client.dart';
 ///
 /// ```dart
 /// final opening = CapabilityOpening(environment, isolates: 1);
-/// if (await const SmsOpening().open(opening)) {
-///   // SMS_URL is set, and the queue of the SMS is in opening.queues.
-/// }
+/// await const SmsOpening().open(opening);
+/// // the queue of the SMS is in opening.queues.
 /// ```
 @internal
 abstract interface class Capability {
@@ -60,16 +59,16 @@ abstract interface class Capability {
   /// such as `mail`.
   String get name;
 
-  /// Opens the capability from what [opening] holds, and returns whether
-  /// it opened: false when the project does not use it, such as a server
-  /// without `SMS_URL`.
+  /// Opens the capability from what [opening] holds, once the plan of the
+  /// engine opens it, such as the SMS on a server with `SMS_URL`.
   ///
   /// Throws a `ConfigurationError` that names the variable when a variable
   /// it needs is missing or unusable.
-  Future<bool> open(CapabilityOpening opening);
+  Future<void> open(CapabilityOpening opening);
 
   /// Starts the work the capability runs in the background, once the
-  /// database has migrated; does nothing for one that runs none.
+  /// database has migrated; does nothing for one that runs none, which the
+  /// engine never starts.
   void start();
 
   /// Closes what the capability opened, once what uses it has stopped;

@@ -52,7 +52,7 @@ final class DatabaseOpening implements Capability {
   String get name => 'database';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
+  Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
     await DatabaseCapability.open(
       environment.get<String>('DATABASE_URL'),
@@ -63,7 +63,6 @@ final class DatabaseOpening implements Capability {
       directUrl: environment.get<String?>('DATABASE_DIRECT_URL'),
       sharedBy: opening.isolates,
     );
-    return true;
   }
 
   @override

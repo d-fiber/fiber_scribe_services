@@ -41,7 +41,7 @@ import 'capability.dart';
 /// migrated.
 ///
 /// ```dart
-/// await const QueueOpening().open(opening); // false without a queue
+/// await const QueueOpening().open(opening); // once the plan opens the queues
 /// ```
 @internal
 final class QueueOpening implements Capability {
@@ -52,14 +52,11 @@ final class QueueOpening implements Capability {
   String get name => 'queue';
 
   @override
-  Future<bool> open(CapabilityOpening opening) async {
-    final queues = opening.queues;
-    if (queues.isEmpty) return false;
+  Future<void> open(CapabilityOpening opening) async {
     await QueueCapability.open(
       opening.environment.get<String>('QUEUE_URL'),
-      queues: queues,
+      queues: opening.queues,
     );
-    return true;
   }
 
   @override
