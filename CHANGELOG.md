@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.1.0
+
+- The engine at `engine-v1.3.0`, which counts the rate limits whole: `ValkeyRateLimiter`,
+  the limiter of a process that never opened Valkey and `MemoryRateLimiter` each count on a
+  `RateCounter` of the engine, which checks the limit and the bucket, remembers the blocks
+  Valkey answered, leaves Valkey alone for a second after a failure then probes it with a
+  single call, and meanwhile counts a limit that fails open in memory and refuses one that
+  fails closed as unavailable. `RateLimit.check` asks the engine too.
+- `UnprovenQuota` applies the quota of failed proofs through the engine, which holds it.
+- `RateLimiter.counter`, the counter the server of `fiber_scribe_backend` admits each call
+  on, and `RateLimiter.useLimiter`, for a test that counts on a Valkey it controls. A port
+  a test sets by hand reaches the checks of the services, not the admission of a call.
+- `ValkeyRateLimiter.maxBucketLength` and `ValkeyRateLimiter.outagePause` are read from
+  the engine, and `UnprovenQuota.limit` is gone, the engine holding the quota; all three
+  are exported by `backend.dart` only, the library the server reads.
+
 ## 3.0.0
 
 - The engine at `engine-v1.1.0`, which holds the rules of policy: the waits, tries, leases

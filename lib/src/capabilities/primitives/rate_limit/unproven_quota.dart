@@ -27,9 +27,9 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'rate_bucket.dart';
+import 'package:engine/services.dart' show AdmissionRefused, UnprovenQuotaStep, unprovenQuota;
+
 import 'rate_decision.dart';
-import 'rate_limit.dart';
 import 'rate_limiter.dart';
 
 /// The quota of failed proofs of one address, which every check of a proof
@@ -51,8 +51,8 @@ import 'rate_limiter.dart';
 /// shares one address.
 ///
 /// The limit fails closed: while Valkey cannot be reached, every proof is
-/// refused with `503` and `Retry-After` of [RateLimit.penalty], a valid
-/// one too, and a route open to anyone keeps serving. The `503` rather
+/// refused with `503` and the `Retry-After` of the penalty, a valid one
+/// too, and a route open to anyone keeps serving. The `503` rather
 /// than a `429` tells the client, and the metrics, that the server cannot
 /// count, not that the address guessed too often. Counting on each
 /// instance, as a limit that fails open does, would give a guesser the
@@ -64,37 +64,26 @@ import 'rate_limiter.dart';
 /// The authentication middlewares and `Endpoints` share it, so a failed
 /// token and a failed secret count against the same address.
 ///
+/// The engine holds the quota, 20 failed proofs a minute, then a block of
+/// one minute that doubles at each repeat within an hour, up to fifteen
+/// minutes, and counts it on the counter of [RateLimiter.counter].
+///
 /// ```dart
 /// final block = await UnprovenQuota.blockOf(scope.ip); // null, or Limited
 /// if (!proven) await UnprovenQuota.charge(scope.ip);
 /// ```
 abstract final class UnprovenQuota {
-  /// The limit on failed proofs: 20 a minute, then a block of one minute
-  /// that doubles at each repeat within an hour, up to fifteen minutes,
-  /// and a refusal of one minute while Valkey cannot be reached.
-  static const RateLimit limit = RateLimit(
-    key: 'unproven',
-    limit: 20,
-    window: Duration(minutes: 1),
-    maxPenalty: Duration(minutes: 15),
-    strikeMemory: Duration(hours: 1),
-    failOpen: false,
-  );
-
   /// The refusal that keeps a proof of [ip] from being checked, with how
-  /// long to wait, or null while it is under [limit], asked without
+  /// long to wait, or null while it is under its quota, asked without
   /// counting anything.
   ///
   /// The refusal is [Limited.unavailable] while Valkey cannot count. It
   /// costs one call to the limiter, so it is asked only where a proof can
   /// fail.
-  static Future<Limited?> blockOf(String? ip) async {
-    final decision = await RateLimiter.peekPort(limit, RateBucket.address(ip));
-    return decision is Limited ? decision : null;
-  }
+  static Future<Limited?> blockOf(String? ip) => _apply(UnprovenQuotaStep.block, ip);
 
   /// The refusal that keeps a proof of [ip] from being checked, or null
-  /// once that proof is counted against [limit] ahead of its check.
+  /// once that proof is counted against its quota ahead of its check.
   ///
   /// [blockOf] reads the quota and [charge] counts after the check, so a
   /// burst of proofs sent at once is checked in full before the first
@@ -108,19 +97,26 @@ abstract final class UnprovenQuota {
   /// if (await UnprovenQuota.reserve(scope.ip) case final block?) refuse(block);
   /// if (proven) await UnprovenQuota.release(scope.ip);
   /// ```
-  static Future<Limited?> reserve(String? ip) async {
-    final decision = await RateLimiter.port(limit, RateBucket.address(ip));
-    return decision is Limited ? decision : null;
-  }
+  static Future<Limited?> reserve(String? ip) => _apply(UnprovenQuotaStep.reserve, ip);
 
   /// Gives back the proof of [ip] that [reserve] counted, once it held.
-  static Future<void> release(String? ip) => RateLimiter.refundPort(limit, RateBucket.address(ip));
+  static Future<void> release(String? ip) => _apply(UnprovenQuotaStep.release, ip);
 
-  /// Charges one failed proof to [ip], against [limit].
+  /// Charges one failed proof to [ip], against its quota.
   ///
   /// The decision is not read: the request is already refused, and the
   /// next one from the address is answered by [blockOf].
-  static Future<void> charge(String? ip) async {
-    await RateLimiter.port(limit, RateBucket.address(ip));
-  }
+  static Future<void> charge(String? ip) => _apply(UnprovenQuotaStep.charge, ip);
+
+  /// The refusal the engine answers when it applies [step] to the quota of
+  /// [ip], or null.
+  static Future<Limited?> _apply(UnprovenQuotaStep step, String? ip) async => switch (await unprovenQuota(
+    RateLimiter.counter,
+    step,
+    ip,
+  )) {
+    AdmissionRefused(:final unavailable, :final retryAfter) =>
+      unavailable ? Limited.unavailable(retryAfter) : Limited(retryAfter),
+    _ => null,
+  };
 }

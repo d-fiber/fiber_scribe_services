@@ -29,6 +29,8 @@
 
 import 'dart:async';
 
+import 'package:engine/services.dart' show RateCounter;
+
 import '../rate_decision.dart';
 import '../rate_limit.dart';
 
@@ -39,8 +41,9 @@ import '../rate_limit.dart';
 /// counts, the port that peeks and the port that gives a call back always
 /// read the same counts: a test that counts in memory never peeks at
 /// Valkey. The three drivers, `ValkeyRateLimiter`, `LocalRateLimiter` and
-/// `MemoryRateLimiter`, answer the same three calls, and a driver is chosen
-/// once, never per call.
+/// `MemoryRateLimiter`, answer the same three calls, each from a
+/// [RateCounter] of the engine, which the admission of a call counts on
+/// too, and a driver is chosen once, never per call.
 ///
 /// ```dart
 /// final RateLimitDriver driver = MemoryRateLimiter();
@@ -50,6 +53,9 @@ import '../rate_limit.dart';
 /// await driver.peek(limit, 'ip:203.0.113.7'); // Allowed(limit.limit)
 /// ```
 abstract interface class RateLimitDriver {
+  /// The counter of the engine this driver counts on.
+  RateCounter get counter;
+
   /// Counts one call of [bucket] against [limit], and says whether it
   /// passes.
   FutureOr<RateDecision> hit(RateLimit limit, String bucket);
