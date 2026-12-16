@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show watchValkeyHealth;
+
 import '../../types/errors/programming_error.dart';
 import 'connection/valkey_client.dart';
 import 'connection/valkey_url.dart';
@@ -74,6 +76,9 @@ abstract final class Valkey {
   /// which the `pool` of [url] is divided (`ValkeyUrl.parse`); a
   /// production server of several isolates passes its number of isolates.
   ///
+  /// The client opened is the one the readiness probe of the engine
+  /// checks with `PING`.
+  ///
   /// Throws a [ConfigurationError] when [url] is not usable, and a
   /// [StateError] with the reason when Valkey does not answer the first
   /// `PING`.
@@ -96,6 +101,7 @@ abstract final class Valkey {
     }
     await close();
     _client = client;
+    watchValkeyHealth(client);
   }
 
   /// A subscriber to the channels matching [pattern], on a connection of

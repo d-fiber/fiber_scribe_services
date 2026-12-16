@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0
+
+- The engine at `engine-v1.4.0`, which answers the readiness probe of a server itself:
+  `Postgres.open` hands its main pool, and `Valkey.open` its client, to the probe, which
+  checks them with `SELECT 1` and `PING`. A pool or a client that closes is forgotten, so a
+  reopen leaves the new one checked.
+
 ## 3.1.0
 
 - The engine at `engine-v1.3.0`, which counts the rate limits whole: `ValkeyRateLimiter`,
