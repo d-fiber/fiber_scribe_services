@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show watchDatabaseHealth;
+
 import 'database_session.dart';
 import 'database_url.dart';
 
@@ -68,6 +70,8 @@ final class DatabasePools {
   ///
   /// When one does not answer, those already opened are closed and a
   /// [StateError] names the hosts of the address that did not answer.
+  /// The main pool is the one the readiness probe of the engine checks
+  /// with `SELECT 1` once it opened.
   static Future<DatabasePools> open(
     DatabaseUrl address, {
     DatabaseUrl? direct,
@@ -84,6 +88,7 @@ final class DatabasePools {
       }
       rethrow;
     }
+    watchDatabaseHealth(opened.first.engine);
     return DatabasePools._(
       main: opened.first,
       direct: direct == null ? null : opened[1],
