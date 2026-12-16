@@ -100,6 +100,6 @@ dependency_overrides:
 ## Comments and documentation
 
 Every declaration carries a `///` comment that says why to use it, what it does and how
-to call it, in prose; a test file carries none. The public guide is the page [Services](https://docs.page/d-fiber/backend/services) of the site of
-scribe, in `docs/services.mdx` of `d-fiber/backend`; a change that alters what a project
+to call it, in prose; a test file carries none. The guide is the page Services of the documentation of
+scribe, in `docs/services.mdx` of `d-fiber/fiber_scribe`; a change that alters what a project
 sees updates it there.

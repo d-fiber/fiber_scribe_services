@@ -39,7 +39,7 @@ import '../transport/mime_message.dart';
 
 /// A [Mailer] on an SMTP server, which every provider offers.
 ///
-/// The dialogue runs in Rust (`scribe/core/services`, « Le courriel par
+/// The dialogue runs in Rust (the services of the engine, « Le courriel par
 /// SMTP »), the same for every language. Opening a session costs the
 /// greeting, `EHLO`, the TLS handshake of `STARTTLS`, a second `EHLO` and
 /// `AUTH`, several round trips before the first byte of the email, and

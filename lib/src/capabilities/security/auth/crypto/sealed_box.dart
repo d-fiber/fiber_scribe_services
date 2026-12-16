@@ -39,7 +39,7 @@ import 'package:engine/kit.dart';
 /// row of another account does not open, and a copy of the table without
 /// `TOKEN_SECRET` gives nothing. The key comes from `TOKEN_SECRET`, which
 /// already travels with the data, so no key is added to the environment.
-/// The kit of `scribe/core` derives the key and seals.
+/// The kit of the engine derives the key and seals.
 ///
 /// ```dart
 /// final box = SealedBox(settings.tokenSecret, 'totp v1');

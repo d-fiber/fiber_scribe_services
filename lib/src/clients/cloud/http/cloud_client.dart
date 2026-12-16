@@ -133,7 +133,7 @@ final class CloudClient {
   /// The largest answer a call reads, in bytes, unless it passes its own.
   final int maxResponseBytes;
 
-  /// The client in Rust (`scribe/core/services`) that holds the connections
+  /// The client in Rust (the services of the engine) that holds the connections
   /// of [send], capped per host, and those of [poll], uncapped: each held
   /// call needs a connection of its own, and how many there are is bounded
   /// by the readers the code declares, not by the traffic.

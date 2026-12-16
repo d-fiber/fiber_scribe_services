@@ -47,7 +47,7 @@ import 'file_type.dart';
 /// picture, the video or the sound stay the same, and the work stays a walk
 /// over the blocks.
 ///
-/// The kit of `scribe/core` picks the cleaner by the first bytes of the
+/// The kit of the engine picks the cleaner by the first bytes of the
 /// file, whatever its extension, so that a photo uploaded as `binary` is
 /// cleaned like any photo:
 ///
@@ -100,7 +100,7 @@ const int offLoopStripBytes = 2 * 1024 * 1024;
 bool carriesMetadata(FileType type) => type != FileType.text && type != FileType.csv;
 
 /// The work of [withoutMetadata], on the calling isolate, done by the kit
-/// of `scribe/core` (`stripFileMetadata`).
+/// of the engine (`stripFileMetadata`).
 ///
 /// The file is copied once into the kit and the cleaned file once out of
 /// it; a type that carries no metadata comes back as it came, without a

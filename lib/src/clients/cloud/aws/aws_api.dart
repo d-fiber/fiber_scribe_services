@@ -41,7 +41,7 @@ import 'aws_credential_chain.dart';
 /// headers with the credentials of the moment, send. This class holds the
 /// signer, the credentials and the client, so a driver only builds its
 /// requests. The signature, the hash of the body and the call run in Rust
-/// (`scribe/core/services`), off the event loop and the same for every
+/// (the services of the engine), off the event loop and the same for every
 /// language. S3 differs in two ways, which [AwsApi.s3] sets: it encodes the
 /// path once, and it wants the hash of the body in a signed
 /// `x-amz-content-sha256` header.

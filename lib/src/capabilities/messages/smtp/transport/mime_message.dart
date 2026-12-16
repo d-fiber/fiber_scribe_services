@@ -37,7 +37,7 @@ import '../message/email.dart';
 import '../message/mail_attachment.dart';
 
 /// [email], whose sender is set, as the kit and the SMTP mailer of
-/// `scribe/core` take it, its `Date` saying [at], or now.
+/// the engine take it, its `Date` saying [at], or now.
 ///
 /// The kit writes the text of the message, so that the same email always
 /// gives the same message. The bodies are UTF-8 in base64, cut in lines of 76 characters: no line is

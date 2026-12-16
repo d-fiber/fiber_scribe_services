@@ -42,7 +42,7 @@ import 'package:meta/meta.dart';
 /// does not get to serve a stale value. An entry of another generation is
 /// a miss too, which is how a clear of a whole namespace takes effect
 /// without touching its entries. The text of an entry and when it is
-/// served are written by the kit of `scribe/core` (`CacheText`,
+/// served are written by the kit of the engine (`CacheText`,
 /// `cacheServedUntil`), the same for every instance reading the same
 /// store.
 @immutable

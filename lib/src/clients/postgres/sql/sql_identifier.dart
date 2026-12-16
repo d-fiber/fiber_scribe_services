@@ -94,6 +94,6 @@ abstract final class SqlIdentifier {
   /// and two triggers or indexes whose names differ only past that point
   /// would collide. A cut name is its first 54 characters, an underscore and
   /// 8 hexadecimal digits of the hash, the same on every run and in every
-  /// language, since the kit of `scribe/core` computes it.
+  /// language, since the kit of the engine computes it.
   static String bounded(String full) => boundedName(full);
 }

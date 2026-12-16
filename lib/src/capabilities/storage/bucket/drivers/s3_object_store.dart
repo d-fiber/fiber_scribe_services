@@ -48,7 +48,7 @@ import 'service_resumable.dart';
 /// the keys of the address, or with the role of the container. The S3
 /// protocol, its addresses, its listings, its uploads in parts and its
 /// resumable uploads ([ServiceResumable]), runs in
-/// Rust (`scribe/core/services`), the same for every language.
+/// Rust (the services of the engine), the same for every language.
 ///
 /// `BucketCapability.open` builds one for an `s3://` address.
 ///

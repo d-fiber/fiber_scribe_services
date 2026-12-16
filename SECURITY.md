@@ -37,7 +37,7 @@ the stop of the services, the registry the generated code reads, the doubles of
 `testing.dart`, and the workflows of `.github/`.
 
 Out of scope: the generator of the registry, which `scribe generate` runs and whose
-reports go to `d-fiber/backend`; a flaw of a dependency that this package does not make
+reports go to the maintainers of the `scribe` command; a flaw of a dependency that this package does not make
 reachable; a service of a project that misuses what it is given.
 
 ## Supported versions

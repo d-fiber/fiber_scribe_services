@@ -43,7 +43,7 @@ import 'rate_limit_driver.dart';
 /// still a limit where letting every call through would be none.
 ///
 /// The arithmetic and the buckets are those of [RateBuckets], in the kit of
-/// `scribe/core`, the arithmetic of the Valkey limiter too, so that a limit
+/// the engine, the arithmetic of the Valkey limiter too, so that a limit
 /// decides the same while Valkey is out of reach; this class reads the clock and translates a [RateLimit]
 /// and the verdicts.
 ///

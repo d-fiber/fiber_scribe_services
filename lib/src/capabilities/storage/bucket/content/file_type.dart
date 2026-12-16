@@ -42,7 +42,7 @@ import 'package:engine/kit.dart' as kit;
 /// runs or renders them: sent to a client that accepts [binary], they are
 /// served as `application/octet-stream`, to be downloaded.
 ///
-/// The checks run in the kit of `scribe/core`, which names each kind as
+/// The checks run in the kit of the engine, which names each kind as
 /// this enum names its values, `png`, `jpeg`, `heic`: a value renamed here
 /// must be renamed there.
 enum FileType {
@@ -208,7 +208,7 @@ enum FileType {
 
   /// Whether [bytes] start the way this type does.
   ///
-  /// The check is the one of the kit of `scribe/core` (`fileMatches`): only
+  /// The check is the one of the kit of the engine (`fileMatches`): only
   /// the first 12 bytes are
   /// read, except for [text] and [csv], whose every byte must be UTF-8
   /// without a NUL byte. An [mp4] is any ISO media file whose brand no

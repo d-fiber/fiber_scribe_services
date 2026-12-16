@@ -47,7 +47,7 @@ import 'service_resumable.dart';
 /// signed addresses are signed by that same account through IAM: no key
 /// file anywhere. The protocol of Cloud Storage, its addresses, its
 /// listings, its resumable uploads and its signed addresses, runs in Rust
-/// (`scribe/core/services`), the same for every language. Against an emulator, calls
+/// (the services of the engine), the same for every language. Against an emulator, calls
 /// carry no token, and a signed address is the plain download address,
 /// since the emulator checks no signature.
 ///

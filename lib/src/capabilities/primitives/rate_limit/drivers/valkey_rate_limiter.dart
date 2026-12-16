@@ -59,7 +59,7 @@ const Logger _log = Logger('rate_limit');
 /// its SHA-1 (`EVALSHA`), and sent whole only the first time Valkey does not
 /// know it, so a call costs a few dozen bytes on the wire. The scripts, the
 /// key and the reading of their reply are written once in Rust by the
-/// services of `scribe/core` (`ValkeyRateLimits`), and each count is one
+/// services of the engine (`ValkeyRateLimits`), and each count is one
 /// call of the services.
 ///
 /// A bucket Valkey has blocked is refused by this instance until the block

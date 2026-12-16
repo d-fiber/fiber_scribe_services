@@ -39,7 +39,7 @@ import '../object_store.dart';
 import '../visibility.dart';
 
 /// The resumable uploads and the ranges of a store of
-/// `scribe/core/services`, which the drivers of S3 and Cloud Storage share,
+/// the services of the engine, which the drivers of S3 and Cloud Storage share,
 /// since both reach the same handle of Rust.
 ///
 /// The SHA-256 of each part is computed only for a store that signs it

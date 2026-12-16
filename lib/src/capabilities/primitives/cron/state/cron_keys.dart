@@ -47,7 +47,7 @@ import 'package:engine/kit.dart' show CronKeyNames;
 /// | `cron:paused:<name>` | the pause, [paused] |
 ///
 /// The locks of the scheduler and the state store build their keys here,
-/// and the names come from the kit of `scribe/core` (`CronKeyNames`), the
+/// and the names come from the kit of the engine (`CronKeyNames`), the
 /// same for every instance of the fleet.
 ///
 /// ```dart

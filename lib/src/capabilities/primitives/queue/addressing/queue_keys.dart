@@ -82,7 +82,7 @@ final class QueueKeys {
   /// The stream of [queue] on the Valkey broker.
   String stream(String queue) => _names.stream(queue);
 
-  /// The names as the services of `scribe/core` write them, the same for
+  /// The names as the services of the engine write them, the same for
   /// every binding, so that every instance reaches the keys this one
   /// writes.
   ValkeyQueueKeys get _names => ValkeyQueueKeys(prefix);
