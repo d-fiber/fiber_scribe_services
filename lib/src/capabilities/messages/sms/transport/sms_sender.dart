@@ -28,6 +28,7 @@
 // in legal action.
 
 import '../../../../clients/cloud/http/cloud_exception.dart';
+import '../../../../process/policy/policy.dart';
 import '../message/sms_message.dart';
 
 /// A provider that takes an SMS and delivers it: Twilio, Amazon SNS,
@@ -68,4 +69,4 @@ abstract interface class SmsSender {
 /// ```dart
 /// CloudClient(timeout: providerTimeout);
 /// ```
-const Duration providerTimeout = Duration(seconds: 10);
+Duration get providerTimeout => Policy.duration('sms.provider_timeout_ms');

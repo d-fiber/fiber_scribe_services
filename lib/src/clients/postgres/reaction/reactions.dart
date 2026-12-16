@@ -33,6 +33,7 @@ import 'package:engine/kit.dart' show OnChange, TableSchema;
 import 'package:meta/meta.dart';
 
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../../../types/values/backoff.dart';
 import '../connection/transaction.dart';
 import '../database/database.dart';
@@ -106,34 +107,34 @@ abstract final class Reactions {
   /// and nothing woke it: the delay of a change written outside the
   /// server, since a write of the server wakes the delivery at its commit
   /// ([written]).
-  static const Duration interval = Duration(milliseconds: 500);
+  static Duration get interval => Policy.duration('reactions.interval_ms');
 
   /// The longest the delivery waits after it failed several turns in a
   /// row, the wait doubling from [interval] at each failure.
-  static const Duration maxInterval = Duration(seconds: 30);
+  static Duration get maxInterval => Policy.duration('reactions.max_interval_ms');
 
   /// How many changes one turn claims; a full batch makes the delivery
   /// take the next one at once.
-  static const int batchSize = 50;
+  static int get batchSize => Policy.count('reactions.batch_size');
 
   /// How long a claimed change is held by the instance that claimed it.
-  static const Duration claimLease = Duration(minutes: 15);
+  static Duration get claimLease => Policy.duration('reactions.claim_lease_ms');
 
   /// How many times a reaction runs before its change is marked failed.
-  static const int maxAttempts = 6;
+  static int get maxAttempts => Policy.count('reactions.max_attempts');
 
   /// The wait after the first failed attempt.
-  static const Duration firstRetry = Duration(seconds: 10);
+  static Duration get firstRetry => Policy.duration('reactions.first_retry_ms');
 
   /// The longest wait between two attempts.
-  static const Duration maxRetry = Duration(minutes: 10);
+  static Duration get maxRetry => Policy.duration('reactions.max_retry_ms');
 
   /// The wait after each failed attempt of a reaction, from [firstRetry] up
   /// to [maxRetry].
-  static const Backoff _retryBackoff = Backoff(firstRetry, max: maxRetry);
+  static final Backoff _retryBackoff = Backoff(firstRetry, max: maxRetry);
 
   /// The count past which [backlog] stops counting.
-  static const int backlogCountLimit = 100000;
+  static int get backlogCountLimit => Policy.count('reactions.backlog_count_limit');
 
   /// The reactions of the table [table], whose [schema] it reads and
   /// whose rows [read] reads, declared at its first reaction or watcher; a

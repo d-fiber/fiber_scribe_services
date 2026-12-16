@@ -30,6 +30,7 @@
 import 'package:engine/services.dart';
 
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../connection/database_session.dart';
 import '../../errors/migration_error.dart';
 import 'migration.dart';
@@ -99,7 +100,7 @@ final class Migrator {
   final DatabasePool _pool;
 
   /// How long an instance waits for another to finish migrating.
-  static const Duration lockWait = Duration(minutes: 30);
+  static Duration get lockWait => Policy.duration('migrations.lock_wait_ms');
 
   /// Creates the tables of each owner of [own], in order, then applies
   /// every migration of [migrations] not yet applied.

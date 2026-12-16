@@ -30,6 +30,7 @@
 import 'package:meta/meta.dart';
 
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/models/json_model.dart';
 import '../brokers/broker.dart';
 import '../job/envelope.dart';
@@ -74,22 +75,24 @@ final class DeadLetters<T extends JsonModel> {
   final QueueClient<T> _queue;
 
   /// The most jobs one call to [take] hands out, what SQS returns at once.
-  static const int maxTake = 10;
+  static int get maxTake => Policy.count('queue.dead_max_take');
 
-  /// Up to [max] dead jobs, hidden from other readers for [hold].
+  /// Up to [max] dead jobs, [maxTake] when not given, hidden from other
+  /// readers for [hold].
   ///
   /// Answers an empty list when none is visible. Throws an [ArgumentError]
   /// for a [max] outside 1 to [maxTake].
   Future<List<DeadJob<T>>> take({
-    int max = maxTake,
+    int? max,
     Duration hold = const Duration(minutes: 1),
   }) async {
-    if (max < 1 || max > maxTake) {
-      throw ArgumentError.value(max, 'max', 'must be from 1 to $maxTake');
+    final count = max ?? maxTake;
+    if (count < 1 || count > maxTake) {
+      throw ArgumentError.value(count, 'max', 'must be from 1 to $maxTake');
     }
     final messages = await QueueCapability.broker.receive(
       _queue.deadLetterName,
-      max: max,
+      max: count,
       visibility: hold,
       wait: Duration.zero,
     );

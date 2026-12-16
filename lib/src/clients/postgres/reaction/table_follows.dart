@@ -67,16 +67,18 @@ part of 'reactions.dart';
 final class _TableFollows {
   /// The follows of an instance that holds none yet, each [lease] ahead,
   /// extended every [renewal].
-  _TableFollows({this.lease = defaultLease, this.renewal = defaultRenewal});
+  _TableFollows({Duration? lease, Duration? renewal})
+    : lease = lease ?? defaultLease,
+      renewal = renewal ?? defaultRenewal;
 
   /// How far ahead of now a follow keeps the moment of its table, two
   /// minutes.
-  static const Duration defaultLease = Duration(minutes: 2);
+  static Duration get defaultLease => Policy.duration('follows.lease_ms');
 
   /// How often the follows are extended while some client follows their
   /// table, every thirty seconds, so that three extensions may fail before
   /// a lease ends.
-  static const Duration defaultRenewal = Duration(seconds: 30);
+  static Duration get defaultRenewal => Policy.duration('follows.renewal_ms');
 
   /// How far ahead of now this instance keeps the moment of a table it
   /// follows, [defaultLease] outside a test; whole seconds.
@@ -88,10 +90,10 @@ final class _TableFollows {
 
   /// The longest [follow] waits for the writes in flight when a table
   /// starts being followed, five seconds.
-  static const Duration settleLimit = Duration(seconds: 5);
+  static Duration get settleLimit => Policy.duration('follows.settle_limit_ms');
 
   /// The pause between two checks of the writes in flight.
-  static const Duration _settlePause = Duration(milliseconds: 10);
+  static Duration get _settlePause => Policy.duration('follows.settle_pause_ms');
 
   /// The follow of each table this instance holds, by table.
   final Map<String, _Follow> _held = {};

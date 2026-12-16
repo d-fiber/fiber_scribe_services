@@ -60,7 +60,7 @@ enum _Claim {
 extension _Fill<T extends JsonModel> on CacheClient<T> {
   /// How long a caller that did not get the lock waits between two looks at
   /// the store.
-  static const Duration _pollEvery = Duration(milliseconds: 50);
+  static Duration get _pollEvery => Policy.duration('cache.fill_poll_ms');
 
   /// How often a holder extends its lock while it computes, twice per
   /// [CacheCapability.lockHold], so that a computation longer than the hold
@@ -76,7 +76,7 @@ extension _Fill<T extends JsonModel> on CacheClient<T> {
   /// write nothing, and the key would never be cached again. Past this
   /// span, the next caller takes the lock, and the value the late holder
   /// answers is not written, since its lock is no longer its own.
-  static const Duration _longestHold = Duration(minutes: 1);
+  static Duration get _longestHold => Policy.duration('cache.fill_longest_hold_ms');
 
   /// The value under [id], computed by this instance only when no other one
   /// is computing it.

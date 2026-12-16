@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/logging/logger.dart';
 import '../../../../types/models/json_model.dart';
 import '../../../shared/job_seal.dart';
@@ -48,14 +50,16 @@ const Logger _log = Logger('queue');
 /// its handler throws.
 ///
 /// The consumer runs a loop, fills its slots and keeps leases, and none of
-/// that depends on why a job is retried, parked or buried. Kept here, the
-/// decisions read as one table and are tried without a broker, and the
-/// consumer only applies what they answer.
+/// that depends on why a job is retried, parked or buried. The engine takes
+/// each decision whole, with the line it is logged with; this runs the code
+/// of the project it needs, the model and the `retryWhen`, and the consumer
+/// only applies what it answers.
 ///
 /// [read] decodes a delivery, or answers `null` for one to bury as
 /// unreadable; [unopened] answers the end of one sealed under a key this
-/// instance does not hold yet; [throttled] answers the parking of a job over
-/// its rate limit, and whether the whole queue waits with it; [failed] answers the end of a job whose handler threw, retried,
+/// instance does not hold yet; [throttled] answers the parking of a job
+/// over its rate limit, and whether the whole queue waits with it;
+/// [failed] answers the end of a job whose handler threw, retried,
 /// snoozed, discarded or out of attempts, and logs it.
 ///
 /// `Worker` builds one for its queue.
@@ -69,15 +73,6 @@ final class JobJudge<T extends JsonModel> {
   /// The rules of [queue], whose retry policy is read once the queue is
   /// sealed.
   JobJudge(this.queue) : _retry = queue.retryPolicy;
-
-  /// How long a job waits when the rate limit of its queue cannot be read,
-  /// ten seconds, before it asks again at the same attempt.
-  static const Duration limitUnreadable = Duration(seconds: 10);
-
-  /// The shortest wait before a job sealed under a key this instance does
-  /// not hold is tried again, one minute, so that its attempts last as long
-  /// as a rolling deployment that adds the key.
-  static const Duration sealKeyAwaited = Duration(minutes: 1);
 
   /// The queue whose messages are judged.
   final QueueClient<T> queue;
@@ -113,24 +108,16 @@ final class JobJudge<T extends JsonModel> {
   /// The settlement of [delivery], whose job [read] refused with [error]
   /// since it is sealed under a key this instance does not hold, logged.
   ///
-  /// The job is parked at the next attempt for its retry wait, one
-  /// [sealKeyAwaited] at least, so that an instance started before a new
-  /// key leaves the job to one that holds it; once its attempts are spent,
-  /// the key is not coming and the job is buried.
+  /// The engine parks the job at the next attempt for a wait long enough
+  /// for a rolling deployment to add the key, and buries it once its
+  /// attempts are spent: the key is not coming.
   Settlement unopened(ReceivedMessage delivery, UnknownSealKey error) {
     final attempt = Envelope.decode(delivery.body).attempt + delivery.redeliveries;
-    final fields = {'queue': queue.name, 'attempt': attempt};
-    if (_retry.exhausted(attempt)) {
-      _log.error('job sealed under a key not held, buried', fields: fields);
-      return const Buried('sealed under an unknown key');
-    }
-    final wait = _waitAfter(error, attempt);
-    final delay = wait > sealKeyAwaited ? wait : sealKeyAwaited;
-    _log.warning(
-      'job sealed under a key not held, tried again later',
-      fields: {...fields, 'retry_in_ms': delay.inMilliseconds},
-    );
-    return Parked(attempt + 1, delay);
+    return _settled(
+      kit.JobUnopenedCase(chosen: _chosen(error, attempt)),
+      attempt,
+      {'queue': queue.name, 'attempt': attempt},
+    ).settlement;
   }
 
   /// The holding back of [message] when it is over the rate limit of the
@@ -138,37 +125,32 @@ final class JobJudge<T extends JsonModel> {
   ///
   /// A queue without a limit answers without a call to Valkey. A limit
   /// that cannot be read, Valkey out of reach for instance, parks the job
-  /// at the same attempt for [limitUnreadable], with a warning: the job
-  /// did not run, so an outage of the limiter must not burn its attempts
-  /// and bury it, nor let it run past a limit nobody could count.
+  /// at the same attempt and holds the whole queue, with a warning: the
+  /// job did not run, so an outage of the limiter must not burn its
+  /// attempts and bury it, nor let it run past a limit nobody could count.
   ///
-  /// The whole queue waits with the job when the limit could not be read,
-  /// or when every job counts in one bucket: the next job received would be
-  /// held back the same way, and parking each one in turn would write the
-  /// whole backlog to the delayed jobs, again at each window.
+  /// The whole queue also waits with the job when every job counts in one
+  /// bucket: the next job received would be held back the same way.
   Future<Throttle?> throttled(QueueMessage<T> message) async {
+    final fields = {'queue': queue.name, 'job': message.id.value};
     final Duration? wait;
     try {
       wait = await queue.rateLimitOf?.waitFor(message.data);
     } on Object catch (error) {
-      _log.warning(
-        'rate limit not read, job parked at the same attempt',
-        fields: {
-          'queue': queue.name,
-          'job': message.id.value,
-          'reason': '${error.runtimeType}',
-        },
+      final ended = _settled(
+        const kit.JobLimitUnreadableCase(),
+        message.attempt,
+        {...fields, 'reason': '${error.runtimeType}'},
       );
-      return Throttle(
-        Parked(message.attempt, limitUnreadable),
-        holdsQueue: true,
-      );
+      return Throttle(ended.settlement as Parked, holdsQueue: ended.isHoldingQueue);
     }
     if (wait == null) return null;
-    return Throttle(
-      Parked(message.attempt, wait),
-      holdsQueue: queue.rateLimitOf!.sharesOneBucket,
+    final ended = _settled(
+      kit.JobThrottledCase(wait, isOneBucket: queue.rateLimitOf!.sharesOneBucket),
+      message.attempt,
+      fields,
     );
+    return Throttle(ended.settlement as Parked, holdsQueue: ended.isHoldingQueue);
   }
 
   /// The settlement of [message] after its handler threw [error], logged.
@@ -186,45 +168,69 @@ final class JobJudge<T extends JsonModel> {
       'job': message.id.value,
       'attempt': message.attempt,
     };
-    if (error is JobInterruption) {
-      return switch (error) {
-        JobDiscarded(:final reason) => _discarded(fields, reason),
-        JobSnoozed(:final delay) => Parked(message.attempt, delay),
-      };
-    }
-    if (_retry.exhausted(message.attempt)) {
-      _log.error(
-        'job out of attempts',
-        fields: fields,
+    return switch (error) {
+      JobDiscarded(:final reason) => _settled(
+        const kit.JobDiscardedCase(),
+        message.attempt,
+        {...fields, 'reason': reason},
+      ).settlement,
+      JobSnoozed(:final delay) => _settled(kit.JobSnoozedCase(delay), message.attempt, fields).settlement,
+      _ => _settled(
+        kit.JobFailedCase(chosen: _chosen(error, message.attempt)),
+        message.attempt,
+        {...fields, 'reason': '${error.runtimeType}'},
         error: error,
         stackTrace: stackTrace,
-      );
-      return const Buried('out of attempts');
-    }
-    final delay = _waitAfter(error, message.attempt);
-    _log.warning(
-      'job failed, tried again later',
-      fields: {
-        ...fields,
-        'retry_in_ms': delay.inMilliseconds,
-        'reason': '${error.runtimeType}',
-      },
-    );
-    return Parked(message.attempt + 1, delay);
+      ).settlement,
+    };
   }
 
-  /// The wait before a job that failed [attempt] with [error] is tried
-  /// again, as the [JobRetry] of the queue chooses it.
+  /// The verdict of the engine on a job in [jobCase] at [attempt], logged
+  /// with [fields] as the engine says, and [error] with [stackTrace] on a
+  /// line of error.
+  _Ended _settled(
+    kit.JobCase jobCase,
+    int attempt,
+    Map<String, Object?> fields, {
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    final verdict = kit.jobVerdict(
+      jobCase,
+      attempt: attempt,
+      retries: _retry.retries,
+      first: _retry.first,
+      max: _retry.max,
+    );
+    final settlement = verdict.isParked ? Parked(verdict.attempt, verdict.delay) : Buried(verdict.reason);
+    if (verdict.line case final line?) {
+      final logged = {...fields, if (line.isWithWait) 'retry_in_ms': verdict.delay.inMilliseconds};
+      if (line.severity == 'error') {
+        final isFailure = jobCase is kit.JobFailedCase;
+        _log.error(
+          line.message,
+          fields: isFailure ? (Map.of(logged)..remove('reason')) : logged,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      } else {
+        _log.warning(line.message, fields: logged);
+      }
+    }
+    return _Ended(settlement, isHoldingQueue: verdict.isHoldingQueue);
+  }
+
+  /// The wait the `retryWhen` of the project chooses before a job that
+  /// failed [attempt] with [error] is tried again, or `null` for the
+  /// doubled wait of the engine.
   ///
-  /// The `retryWhen` of the project runs here, on the loop of the queue:
-  /// one that throws would leave the error unhandled, which ends the
-  /// isolate and with it the server, and the message would only come back
-  /// once its lease ran out. Its error is logged instead, and the doubled
-  /// wait applies.
-  Duration _waitAfter(Object error, int attempt) {
-    Duration? chosen;
+  /// The `retryWhen` runs here, on the loop of the queue: one that throws
+  /// would leave the error unhandled, which ends the isolate and with it
+  /// the server, and the message would only come back once its lease ran
+  /// out. Its error is logged instead, and the doubled wait applies.
+  Duration? _chosen(Object error, int attempt) {
     try {
-      chosen = _retry.chosenAfter(error, attempt);
+      return _retry.chosenAfter(error, attempt);
     } on Object catch (failure, stackTrace) {
       _log.error(
         'retry wait failed, the doubled wait is kept',
@@ -232,16 +238,22 @@ final class JobJudge<T extends JsonModel> {
         error: failure,
         stackTrace: stackTrace,
       );
+      return null;
     }
-    return chosen ?? _retry.delayFor(attempt);
   }
+}
 
-  /// The burial of a job its handler discarded for [reason], logged with
-  /// [fields] as an error.
-  Settlement _discarded(Map<String, Object?> fields, String reason) {
-    _log.error('job discarded', fields: {...fields, 'reason': reason});
-    return const Buried('discarded');
-  }
+/// A settlement and whether the queue waits with it, as `JobJudge` reads
+/// a verdict of the engine.
+final class _Ended {
+  /// The [settlement], the queue waiting with it when [isHoldingQueue].
+  const _Ended(this.settlement, {required this.isHoldingQueue});
+
+  /// How the job is settled.
+  final Settlement settlement;
+
+  /// Whether the queue receives nothing more until the parking is over.
+  final bool isHoldingQueue;
 }
 
 /// A job its rate limit holds back: how it is settled, and whether the

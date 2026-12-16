@@ -31,6 +31,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../../types/values/clock.dart';
@@ -126,7 +127,7 @@ final class CacheClient<T extends JsonModel> {
   /// first. A generation lost anyway makes every entry of its namespace a
   /// miss, never a stale hit, so a shorter life would only empty the
   /// namespace at once each time it ran out.
-  static const Duration _generationLife = Duration(days: 3650);
+  static Duration get _generationLife => Policy.duration('cache.generation_life_ms');
 
   /// The namespace of every key of this cache.
   final String key;

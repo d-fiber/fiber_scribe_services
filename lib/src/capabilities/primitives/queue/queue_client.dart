@@ -31,6 +31,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../../../process/policy/policy.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../../types/values/identifier.dart';
@@ -204,9 +205,9 @@ final class QueueClient<T extends JsonModel> {
   /// How the jobs of this queue are tried again after a failure.
   @internal
   JobRetry get retryPolicy => JobRetry(
-    retries: _retries ?? 5,
-    first: _backoff?.$1 ?? const Duration(seconds: 1),
-    max: _backoff?.$2 ?? const Duration(minutes: 5),
+    retries: _retries ?? Policy.count('queue.retries'),
+    first: _backoff?.$1 ?? Policy.duration('queue.first_retry_ms'),
+    max: _backoff?.$2 ?? Policy.duration('queue.max_retry_ms'),
     wait: _retryWait,
   );
 

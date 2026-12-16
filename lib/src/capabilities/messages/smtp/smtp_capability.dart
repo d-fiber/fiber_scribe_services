@@ -31,6 +31,7 @@ import 'package:meta/meta.dart';
 
 import '../../../clients/postgres/evolution/migrations/migrations.dart';
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../primitives/queue/queue_client.dart';
@@ -152,8 +153,8 @@ abstract final class SmtpCapability {
     QueueClientBuilder<Email>('mail')
       ..handle((message) => deliver(message.data))
       ..concurrency(4)
-      ..backoff(const Duration(seconds: 10), max: const Duration(minutes: 10))
-      ..timeout(const Duration(minutes: 2)),
+      ..backoff(Policy.duration('smtp.first_retry_ms'), max: Policy.duration('smtp.max_retry_ms'))
+      ..timeout(Policy.duration('smtp.timeout_ms')),
   );
 
   /// [queue], once [Email] is registered with `Models`.

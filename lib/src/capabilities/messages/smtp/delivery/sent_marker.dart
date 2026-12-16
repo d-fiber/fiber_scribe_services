@@ -28,6 +28,7 @@
 // in legal action.
 
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../storage/cache/cache_store.dart';
 import '../message/email.dart';
 import 'delivery_outcome.dart';
@@ -60,7 +61,7 @@ final class SentMarker {
 
   /// How long a marker is kept: a day, far longer than a queue takes to
   /// deliver a message again after an instance died.
-  static const Duration lifetime = Duration(days: 1);
+  static Duration get lifetime => Policy.duration('smtp.sent_lifetime_ms');
 
   /// [email], or null when its marker says it was already sent.
   ///

@@ -31,6 +31,7 @@ import 'package:meta/meta.dart';
 
 import '../../../clients/cloud/http/cloud_exception.dart';
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../primitives/queue/queue_client.dart';
@@ -89,12 +90,12 @@ abstract final class SmsCapability {
   /// reads before its first message included; a provider that still holds
   /// a call past it is reported as a `CloudTimeout`, which the queue tries
   /// again.
-  static const Duration limit = Duration(seconds: 25);
+  static Duration get limit => Policy.duration('sms.limit_ms');
 
   /// How long the mark of a message the provider took is kept, a day, far
   /// longer than a queue takes to deliver a message again after an
   /// instance died.
-  static const Duration sentLifetime = Duration(days: 1);
+  static Duration get sentLifetime => Policy.duration('sms.sent_lifetime_ms');
 
   /// The queue the messages wait in, consumed by every instance.
   ///
@@ -115,8 +116,8 @@ abstract final class SmsCapability {
       ..handle((message) => deliver(message.data))
       ..concurrency(4)
       ..retries(3)
-      ..backoff(const Duration(seconds: 5), max: const Duration(minutes: 1))
-      ..timeout(const Duration(seconds: 30)),
+      ..backoff(Policy.duration('sms.first_retry_ms'), max: Policy.duration('sms.max_retry_ms'))
+      ..timeout(Policy.duration('sms.timeout_ms')),
   );
 
   /// [queue], once [SmsMessage] is registered with `Models`.
@@ -170,11 +171,11 @@ abstract final class SmsCapability {
     SmsSender sender, {
     List<String>? allow,
     JobSeal? seal,
-    @visibleForTesting Duration maxWait = limit,
+    @visibleForTesting Duration? maxWait,
   }) {
     _state.sender?.close();
     _state.sender = sender;
-    _state.limit = maxWait;
+    _state.limit = maxWait ?? limit;
     _state.seal = seal ?? JobSeal.ephemeral();
     _state.allowed = allow;
     _log.info('opened', fields: {'allow': ?allow});

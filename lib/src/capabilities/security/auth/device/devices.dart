@@ -31,6 +31,7 @@ import 'dart:math';
 
 import '../../../../clients/postgres/table/write/write_result.dart';
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
 import '../crypto/digests.dart';
@@ -84,10 +85,10 @@ final class ImpersonatedDevice extends DeviceStanding {
 /// ```
 final class Devices {
   /// How long a device stays trusted without signing in.
-  static const Duration trustWindow = Duration(days: 7);
+  static Duration get trustWindow => Policy.duration('devices.trust_window_ms');
 
   /// The most devices [of] answers for one account.
-  static const int listed = 100;
+  static int get listed => Policy.count('devices.listed');
 
   /// The source of the trust tokens, drawn from the system.
   static final Random _random = Random.secure();

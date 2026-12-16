@@ -45,6 +45,7 @@ import 'package:engine/kit.dart'
 
 import '../../../../clients/postgres/table/write/write_result.dart';
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/errors/refusal.dart';
 import '../../../../types/values/clock.dart';
 import '../bucket_capability.dart';
@@ -104,12 +105,12 @@ final class PendingUploads {
   /// How long an upload lives after its last request, a day: long enough
   /// for a phone that lost its network to come back, short enough that the
   /// parts of an upload given up are not billed for long.
-  static const Duration lifetime = Duration(days: 1);
+  static Duration get lifetime => Policy.duration('uploads.lifetime_ms');
 
   /// How many expired uploads one [start] sweeps, ten: enough to keep up
   /// with a server that starts uploads, few enough that a start stays
   /// quick.
-  static const int _sweptPerStart = 10;
+  static int get _sweptPerStart => Policy.count('uploads.swept_per_start');
 
   /// The source of the tokens.
   static final Random _random = Random.secure();

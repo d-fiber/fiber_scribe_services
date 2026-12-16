@@ -55,7 +55,7 @@ final class _DeliveryLoop {
 
   /// The wait after each failed turn, from `Reactions.interval` up to
   /// `Reactions.maxInterval`.
-  static const Backoff _failedTurn = Backoff(
+  static final Backoff _failedTurn = Backoff(
     Reactions.interval,
     max: Reactions.maxInterval,
   );

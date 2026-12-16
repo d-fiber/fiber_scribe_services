@@ -28,6 +28,7 @@
 // in legal action.
 
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../database/database.dart';
 import '../sql/raw/column.dart';
 import '../sql/raw/row.dart';
@@ -47,7 +48,7 @@ const Logger _log = Logger('trigger:install');
 /// Creating a Postgres trigger locks its table against writes, and a lock
 /// that waits behind a long transaction makes every write after it wait
 /// too: failing the start is cheaper than stalling the table.
-const Duration installLockTimeout = Duration(seconds: 10);
+Duration get installLockTimeout => Policy.duration('captures.install_lock_timeout_ms');
 
 /// How long a table and an operation stay captured after the last instance
 /// that reacts to them said so, a day.
@@ -62,11 +63,11 @@ const Duration installLockTimeout = Duration(seconds: 10);
 /// outage of the delivery, at the cost of a removed reaction capturing
 /// its changes for a day after its last instance stopped, until the next
 /// start-up.
-const Duration declarationLease = Duration(days: 1);
+Duration get declarationLease => Policy.duration('captures.declaration_lease_ms');
 
 /// How often a delivering instance records again the reactions it
 /// declares, five minutes, well within [declarationLease].
-const Duration declarationRefresh = Duration(minutes: 5);
+Duration get declarationRefresh => Policy.duration('captures.declaration_refresh_ms');
 
 /// Brings the functions and the Postgres triggers of the current schema in
 /// line with the reactions declared, by this instance in [declared] and by

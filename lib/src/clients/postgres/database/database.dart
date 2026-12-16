@@ -28,9 +28,8 @@
 // in legal action.
 
 import 'dart:async';
-import 'dart:math';
 
-import 'package:engine/kit.dart' show TableSchema, sqlVerb;
+import 'package:engine/kit.dart' show TableSchema, serializableRetry, sqlVerb;
 import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
@@ -41,7 +40,6 @@ import '../connection/database_pools.dart';
 import '../connection/database_session.dart';
 import '../connection/transaction.dart';
 import '../errors/schema_mismatch_error.dart';
-import '../errors/sql_state.dart';
 import '../evolution/migrations/migrations.dart';
 import '../evolution/migrations/migrator.dart';
 import '../evolution/verification/verification.dart';
@@ -436,7 +434,7 @@ abstract final class Postgres {
   /// after the other: two that each count the seats and each book the last
   /// one cannot both commit. The one it refuses, a serialization failure
   /// (`40001`) or a deadlock (`40P01`), runs again from the start, up to
-  /// [serializableAttempts] times with a short random wait. [body] may thus
+  /// five times in all with a short random wait, as the engine decides. [body] may thus
   /// run more than once, and does nothing outside the database: a message
   /// to send goes in a queue job pushed after the transaction.
   ///
@@ -462,34 +460,16 @@ abstract final class Postgres {
           serializable: true,
         );
       } on PostgresServerError catch (error) {
-        if (!_retried.contains(SqlState.of(error)) || attempt >= serializableAttempts) {
-          rethrow;
-        }
+        final wait = serializableRetry(error.code, attempt);
+        if (wait == null) rethrow;
         _log.info(
           'serializable transaction run again',
           fields: {'attempt': attempt, 'code': error.code},
         );
-        await Future<void>.delayed(
-          Duration(milliseconds: 5 + _jitter.nextInt(20 * attempt)),
-        );
+        await Future<void>.delayed(wait);
       }
     }
   }
-
-  /// How many times [serializable] runs a transaction that Postgres keeps
-  /// refusing, before it lets the failure through.
-  static const int serializableAttempts = 5;
-
-  /// The errors [serializable] runs a transaction again for: a
-  /// serialization failure and a deadlock.
-  static const Set<SqlState> _retried = {
-    SqlState.serializationFailure,
-    SqlState.deadlockDetected,
-  };
-
-  /// The source of the random wait before [serializable] runs a transaction
-  /// again, so that two refused transactions do not collide a second time.
-  static final Random _jitter = Random();
 
   /// Every row that the account [ownerId] owns, table by table, for the
   /// right of a person to the data held about them.

@@ -37,6 +37,7 @@ import 'package:engine/kit.dart' show presenceField, presenceJoin, presenceLeave
 import 'package:meta/meta.dart';
 
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import 'presence.dart';
 import 'transport/realtime_transport.dart';
 
@@ -73,15 +74,15 @@ final class PresenceBoard {
   PresenceBoard(this._transport);
 
   /// How long a presence lasts unless held again, forty-five seconds.
-  static const Duration lease = Duration(seconds: 45);
+  static Duration get lease => Policy.duration('presence.lease_ms');
 
   /// How often this instance holds its presences again and looks for the
   /// lapsed ones, fifteen seconds.
-  static const Duration renewal = Duration(seconds: 15);
+  static Duration get renewal => Policy.duration('presence.renewal_ms');
 
   /// How long the hash of a topic lasts once nobody holds a presence on
   /// it, a minute.
-  static const Duration _keep = Duration(minutes: 1);
+  static Duration get _keep => Policy.duration('presence.keep_ms');
 
   /// The largest change of presence read from Valkey, past which it is
   /// dropped: a state and what goes around it.
@@ -103,7 +104,7 @@ final class PresenceBoard {
   Future<void>? _renewal;
 
   /// How many topics one renewal holds again at once, 32.
-  static const int _renewedAtOnce = 32;
+  static int get _renewedAtOnce => Policy.count('presence.renewed_at_once');
 
   /// Holds [presence] for the socket [ref], tells its arrival, and answers
   /// who is on its topic now, this socket included, by reference.

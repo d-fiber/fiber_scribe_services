@@ -34,6 +34,7 @@ import '../../../../../clients/postgres/database/database.dart';
 import '../../../../../clients/postgres/sql/raw/column.dart';
 import '../../../../../clients/postgres/sql/raw/row.dart';
 import '../../../../../process/logging/logger.dart';
+import '../../../../../process/policy/policy.dart';
 import '../../../../../types/values/backoff.dart';
 import '../../declaration/queue_name.dart';
 import '../../job/envelope.dart';
@@ -76,11 +77,11 @@ final class QueueOutbox {
   QueueOutbox(this._departure, {this.turnTimeout = defaultTurnTimeout});
 
   /// The most rows one turn of the relay takes.
-  static const int turnSize = 100;
+  static int get turnSize => Policy.count('queue.outbox_turn_size');
 
   /// How many jobs of a turn leave at once: enough to hide the round trips
   /// to the broker, few enough not to open a connection per job.
-  static const int sendConcurrency = 16;
+  static int get sendConcurrency => Policy.count('queue.outbox_send_concurrency');
 
   /// The wait after a turn that found less than [turnSize] rows.
   ///
@@ -97,7 +98,7 @@ final class QueueOutbox {
   ///
   /// With [retryWait] between two tries, the failure that buries a job
   /// comes about thirteen minutes after its first.
-  static const int maxFailures = 10;
+  static int get maxFailures => Policy.count('queue.outbox_max_failures');
 
   /// The wait before a job that failed to leave is tried again: one second
   /// after the first failure, doubled at each one that follows up to five

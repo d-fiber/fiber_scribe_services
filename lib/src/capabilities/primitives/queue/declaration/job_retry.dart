@@ -52,8 +52,7 @@ typedef RetryWait = Duration? Function(Object error, int attempt);
 /// failure.
 ///
 /// ```dart
-/// final policy = JobRetry(retries: 3);
-/// policy.exhausted(4); // true: the fourth try was the last
+/// const policy = JobRetry(retries: 3, first: Duration(seconds: 1), max: Duration(minutes: 5));
 /// policy.chosenAfter(StateError('busy'), 2); // null: no wait chosen
 /// policy.delayFor(2); // between 1 and 2 seconds
 /// ```
@@ -61,10 +60,13 @@ typedef RetryWait = Duration? Function(Object error, int attempt);
 final class JobRetry {
   /// A policy of [retries] more tries, waiting from [first] up to [max],
   /// or what [wait] chooses.
+  ///
+  /// The queue fills what its declaration leaves out from the policy of
+  /// the engine.
   const JobRetry({
-    this.retries = 5,
-    this.first = const Duration(seconds: 1),
-    this.max = const Duration(minutes: 5),
+    required this.retries,
+    required this.first,
+    required this.max,
     this.wait,
   });
 
@@ -81,9 +83,6 @@ final class JobRetry {
   /// The wait chosen by the project for an error, or `null` when the
   /// doubling wait always applies.
   final RetryWait? wait;
-
-  /// Whether a job that failed [attempt] has no try left.
-  bool exhausted(int attempt) => attempt > retries;
 
   /// The wait [wait] chooses before a job that failed [attempt] with
   /// [error] is tried again, or `null` when there is no [wait] or it
