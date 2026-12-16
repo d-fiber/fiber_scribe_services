@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2
+
+- The engine at `engine-v1.0.3`, which wakes an isolate through a native port: an isolate
+  that ends with a Valkey subscriber it never closed no longer crashes the process at the
+  next event of the subscription, and the engine stops the subscription itself.
+
 ## 2.0.0
 
 - The capabilities come here from `fiber_scribe_backend`, which keeps the HTTP server: the
