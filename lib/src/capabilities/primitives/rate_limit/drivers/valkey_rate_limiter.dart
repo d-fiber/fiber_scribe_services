@@ -27,19 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/services.dart' show ValkeyRateLimits, ValkeyRateVerdict;
+import 'package:engine/services.dart' show RateCounter;
 
 import '../../../../clients/valkey/connection/valkey_client.dart';
-import '../../../../clients/valkey/valkey_exception.dart';
-import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../rate_decision.dart';
 import '../rate_limit.dart';
-import 'block_cache.dart';
-import 'local_rate_limiter.dart';
+import 'counted.dart';
 import 'rate_limit_driver.dart';
-
-/// Writes when Valkey stops and starts counting again.
-const Logger _log = Logger('rate_limit');
 
 /// Counts calls against limits in Valkey, shared by every instance.
 ///
@@ -57,16 +52,16 @@ const Logger _log = Logger('rate_limit');
 /// gives, an account, an address, a digest of an email, so the decision of
 /// what is counted stays with the code that knows. The script is sent by
 /// its SHA-1 (`EVALSHA`), and sent whole only the first time Valkey does not
-/// know it, so a call costs a few dozen bytes on the wire. The scripts, the
-/// key and the reading of their reply are written once in Rust by the
-/// services of the engine (`ValkeyRateLimits`), and each count is one
-/// call of the services.
+/// know it, so a call costs a few dozen bytes on the wire. The engine
+/// decides each call whole, a [RateCounter] of its services, so each count
+/// is one call of the services.
 ///
 /// A bucket Valkey has blocked is refused by this instance until the block
 /// ends, without asking Valkey again. When Valkey fails, it is left alone for
 /// [outagePause], then a single call probes it while the others keep being
 /// answered without it: a limit that fails open counts on this instance
-/// meanwhile, and one that fails closed refuses for its penalty.
+/// meanwhile, and one that fails closed refuses for its penalty. The log of
+/// `rate_limit` says when Valkey stops and starts counting again.
 ///
 /// A caller counts with [hit] and reads the decision, and gives the call
 /// back with [refund] when only a failure should stay counted; [peek] says
@@ -85,185 +80,35 @@ const Logger _log = Logger('rate_limit');
 final class ValkeyRateLimiter implements RateLimitDriver {
   /// A limiter that counts on the given Valkey client, under the `prefix`
   /// of its address.
-  ValkeyRateLimiter(ValkeyClient client) : _prefix = client.url.prefix, _scripts = ValkeyRateLimits(client);
+  ValkeyRateLimiter(ValkeyClient client) : counter = RateCounter.valkey(client, onEvent: logRateEvent);
 
   /// The longest bucket accepted, so that a caller cannot grow keys at will.
-  static const int maxBucketLength = 200;
+  static int get maxBucketLength => Policy.count('rate_limit.max_bucket_length');
 
   /// How long Valkey is left alone after a failure, before one call tries it
   /// again.
-  static const Duration outagePause = Duration(seconds: 1);
+  static Duration get outagePause => Policy.duration('rate_limit.outage_pause_ms');
 
-  /// The scripts of the limits, run by the services on the client this
-  /// limiter was made with.
-  final ValkeyRateLimits _scripts;
-
-  /// What every key of this limiter starts with, the `prefix` of
-  /// `VALKEY_URL`, so that two projects or two environments that share a
-  /// Valkey database never share a bucket.
-  final String _prefix;
-
-  /// The buckets Valkey has blocked, refused here until their block ends.
-  final BlockCache _blocks = BlockCache();
-
-  /// The counts kept on this instance while Valkey is out, for the limits
-  /// that fail open.
-  final LocalRateLimiter _local = LocalRateLimiter();
-
-  /// The monotonic clock [_pausedUntil] is read on.
-  final Stopwatch _clock = Stopwatch()..start();
-
-  /// When Valkey may be tried again, in microseconds on [_clock], or `null`
-  /// while it answers.
-  int? _pausedUntil;
-
-  /// Whether one call is already trying Valkey again after an outage.
-  bool _probing = false;
-
-  /// Counts one call of [bucket] against [limit].
-  ///
-  /// When Valkey cannot be reached, the call is counted on this instance if
-  /// [RateLimit.failOpen] says so, and refused for the penalty otherwise,
-  /// by a [Limited.unavailable].
-  /// Throws an [ArgumentError] when [bucket] is longer than
-  /// [maxBucketLength], or when [RateLimit.check] refuses [limit].
   @override
-  Future<RateDecision> hit(RateLimit limit, String bucket) async {
-    final key = _key(limit, bucket);
-    if (_blocks.remaining(key) case final left?) return Limited(left);
-    final reply = await _ask(
-      () => _scripts.hit(
-        prefix: _prefix,
-        limitKey: limit.key,
-        bucket: bucket,
-        limit: limit.limit,
-        window: limit.window,
-        penalty: limit.penalty,
-        maxPenalty: limit.maxPenalty,
-        strikeMemory: limit.strikeMemory,
-      ),
-    );
-    if (reply == null) {
-      return limit.failOpen ? _local.hit(limit, bucket) : Limited.unavailable(limit.penalty);
-    }
-    if (reply.allowed) return Allowed(reply.remaining);
-    _blocks.block(key, reply.wait);
-    return Limited(reply.wait);
-  }
+  final RateCounter counter;
+
+  /// Counts one call of [bucket] against [limit], and says whether it
+  /// passes.
+  ///
+  /// Throws an [ArgumentError] for a bucket longer than [maxBucketLength]
+  /// or a limit that cannot count ([RateLimit.check]).
+  @override
+  Future<RateDecision> hit(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.hit(limit.counted, bucket));
 
   /// The decision the next call of [bucket] under [limit] would meet,
   /// without counting it.
-  ///
-  /// A bucket is refused while blocked, and also once its allowance is
-  /// spent: the next [hit] would be refused. A peek decides nothing that
-  /// a concurrent call could change: requests sent at once all read the
-  /// same allowance, so a limit that must hold counts with [hit] first, and
-  /// gives back with [refund]. Throws as [hit] does.
   @override
-  Future<RateDecision> peek(RateLimit limit, String bucket) async {
-    final key = _key(limit, bucket);
-    if (_blocks.remaining(key) case final left?) return Limited(left);
-    final reply = await _ask(
-      () => _scripts.peek(
-        prefix: _prefix,
-        limitKey: limit.key,
-        bucket: bucket,
-        limit: limit.limit,
-        window: limit.window,
-      ),
-    );
-    if (reply == null) {
-      return limit.failOpen ? _local.peek(limit, bucket) : Limited.unavailable(limit.penalty);
-    }
-    return reply.allowed ? Allowed(reply.remaining) : Limited(reply.wait);
-  }
+  Future<RateDecision> peek(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.peek(limit.counted, bucket));
 
-  /// Gives back one call [hit] let through on [bucket] under [limit].
-  ///
-  /// When Valkey cannot be reached, a limit that fails open gives it back
-  /// on this instance, and one that fails closed keeps it counted: losing a
-  /// refund costs the caller one call, where losing a count would give an
-  /// attacker one. Throws as [hit] does.
+  /// Gives back one call that [hit] let through on [bucket] under [limit];
+  /// a bucket blocked stays blocked.
   @override
-  Future<void> refund(RateLimit limit, String bucket) async {
-    final key = _key(limit, bucket);
-    if (_blocks.remaining(key) != null) return;
-    final reply = await _ask(
-      () => _scripts.refund(
-        prefix: _prefix,
-        limitKey: limit.key,
-        bucket: bucket,
-        limit: limit.limit,
-        window: limit.window,
-      ),
-    );
-    if (reply == null && limit.failOpen) _local.refund(limit, bucket);
-  }
-
-  /// The key of [bucket] under [limit], `<prefix>rl:<key>:<bucket>`, the
-  /// one hash the scripts read and the key of its block on this instance,
-  /// once both are checked, the limit by [RateLimit.check]; the services
-  /// write the same key from the same parts.
-  String _key(RateLimit limit, String bucket) {
-    if (bucket.length > maxBucketLength) {
-      throw ArgumentError.value(bucket.length, 'bucket', 'is too long');
-    }
-    limit.check();
-    return '${_prefix}rl:${limit.key}:$bucket';
-  }
-
-  /// The verdict [ask] gets from Valkey, or `null` when Valkey is paused
-  /// after an outage or fails now.
-  ///
-  /// Valkey is asked always while it answers, and after an outage only once
-  /// [outagePause] is over, by a single call at a time, the probe. Only the
-  /// probe ends the probing: a call sent before the outage that ends while
-  /// the probe waits leaves it alone, or a second probe would start beside
-  /// the first once the pause it renews is over.
-  ///
-  /// Any failure counts as an outage, a [ValkeyException] as much as a reply
-  /// the services cannot read, so that a call is always answered and the
-  /// probe after an outage always ends: a probe left open would keep every
-  /// later call from asking Valkey again.
-  Future<ValkeyRateVerdict?> _ask(
-    Future<ValkeyRateVerdict> Function() ask,
-  ) async {
-    final pausedUntil = _pausedUntil;
-    final probe = pausedUntil != null;
-    if (probe && (_probing || _clock.elapsedMicroseconds < pausedUntil)) {
-      return null;
-    }
-    if (probe) _probing = true;
-    try {
-      final verdict = await ask();
-      _recovered();
-      return verdict;
-    } on Object catch (error) {
-      _failed(error);
-      return null;
-    } finally {
-      if (probe) _probing = false;
-    }
-  }
-
-  /// Pauses Valkey for [outagePause], because of [error], saying so once
-  /// per outage.
-  void _failed(Object error) {
-    if (_pausedUntil == null) {
-      _log.warning(
-        'rate limits cannot reach Valkey, counting on this instance',
-        fields: {'reason': '$error'},
-      );
-    }
-    _pausedUntil = _clock.elapsedMicroseconds + outagePause.inMicroseconds;
-  }
-
-  /// Ends an outage, if one was under way, and forgets what this instance
-  /// counted meanwhile.
-  void _recovered() {
-    if (_pausedUntil == null) return;
-    _pausedUntil = null;
-    _local.clear();
-    _log.info('rate limits reach Valkey again');
-  }
+  Future<void> refund(RateLimit limit, String bucket) => counter.refund(limit.counted, bucket);
 }

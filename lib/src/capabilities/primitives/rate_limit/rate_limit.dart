@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show CountedRule;
 import 'package:meta/meta.dart';
 
 /// A rate limit: a name, a burst, and how fast the allowance comes back.
@@ -108,27 +109,23 @@ final class RateLimit {
   ///
   /// The server of `fiber_scribe_backend` reads it; a project does not.
   void check() {
-    if (limit < 1) {
-      throw ArgumentError.value(limit, 'limit', 'must allow at least one call');
-    }
-    if (window < _shortest || penalty < _shortest) {
-      throw ArgumentError.value(
-        key,
-        'limit',
-        'needs a window and a penalty of at least a millisecond',
-      );
-    }
-    if (maxPenalty < penalty || strikeMemory < Duration.zero) {
-      throw ArgumentError.value(
-        key,
-        'limit',
-        'needs a maxPenalty of at least its penalty and a strikeMemory of '
-            'zero or more',
-      );
-    }
+    if (counted.refusal case final refused?) throw refused;
   }
 
-  /// The shortest window or penalty, a millisecond, the unit Valkey counts
-  /// in.
-  static const _shortest = Duration(milliseconds: 1);
+  /// This limit as the engine counts it, a count below zero read as zero.
+  ///
+  /// The server of `fiber_scribe_backend` hands it to the admission of a
+  /// call; a project does not read it.
+  CountedRule get counted => CountedRule(
+    key: key,
+    limit: limit.clamp(0, _largestCount),
+    window: window,
+    penalty: penalty,
+    maxPenalty: maxPenalty,
+    strikeMemory: strikeMemory,
+    failOpen: failOpen,
+  );
+
+  /// The most calls the engine counts in a window.
+  static const _largestCount = 0xFFFFFFFF;
 }

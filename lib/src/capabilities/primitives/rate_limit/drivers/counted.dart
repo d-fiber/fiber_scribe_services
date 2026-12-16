@@ -26,26 +26,30 @@
 // Unauthorized copying or reproduction of this script, in whole or in part,
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
+import 'package:engine/services.dart'
+    show RateCount, RateCountAllowed, RateCountLimited, RateCountUnavailable, RateEvent, RateOutage, RateRecovered;
 
-import 'package:fiber_scribe_services/src/capabilities/primitives/rate_limit/drivers/block_cache.dart';
-import 'package:test/test.dart';
+import '../../../../process/logging/logger.dart';
+import '../rate_decision.dart';
 
-void main() {
-  test('refuses a bucket until its block ends', () async {
-    final cache = BlockCache()..block('bucket', const Duration(milliseconds: 100));
-    expect(cache.remaining('bucket'), isNotNull);
-    expect(cache.remaining('other'), isNull);
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    expect(cache.remaining('bucket'), isNull);
-  });
+/// Writes when Valkey stops and starts counting again.
+const Logger _log = Logger('rate_limit');
 
-  test('forgets the oldest bucket once full', () {
-    final cache = BlockCache();
-    for (var index = 0; index <= BlockCache.capacity; index++) {
-      cache.block('bucket $index', const Duration(minutes: 1));
-    }
-    expect(cache.remaining('bucket 0'), isNull);
-    expect(cache.remaining('bucket 1'), isNotNull);
-    expect(cache.remaining('bucket ${BlockCache.capacity}'), isNotNull);
-  });
+/// The decision of the rate limits for what a counter of the engine
+/// decided.
+RateDecision decisionOf(RateCount count) => switch (count) {
+  RateCountAllowed(:final remaining) => Allowed(remaining),
+  RateCountLimited(:final wait) => Limited(wait),
+  RateCountUnavailable(:final wait) => Limited.unavailable(wait),
+};
+
+/// Writes [event], a change of the reach of Valkey a counter saw, in the
+/// log of the rate limits.
+void logRateEvent(RateEvent event) {
+  switch (event) {
+    case RateOutage(:final reason):
+      _log.warning('rate limits cannot reach Valkey, counting on this instance', fields: {'reason': reason});
+    case RateRecovered():
+      _log.info('rate limits reach Valkey again');
+  }
 }
