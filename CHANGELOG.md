@@ -1,11 +1,12 @@
 # Changelog
 
-## 3.2.0
+## 3.2.1
 
 - The engine at `engine-v1.4.0`, which answers the readiness probe of a server itself:
   `Postgres.open` hands its main pool, and `Valkey.open` its client, to the probe, which
   checks them with `SELECT 1` and `PING`. A pool or a client that closes is forgotten, so a
   reopen leaves the new one checked.
+- The tag `v3.2.0` holds the code of 3.1.0, pushed by mistake: use `v3.2.1`.
 
 ## 3.1.0
 
