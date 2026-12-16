@@ -34,7 +34,7 @@ dependencies:
   fiber_scribe_services:
     git:
       url: https://github.com/d-fiber/fiber_scribe_services.git
-      ref: fiber_scribe_services-v3.2.1
+      ref: fiber_scribe_services-v3.2.2
 ```
 
 ## Quick start

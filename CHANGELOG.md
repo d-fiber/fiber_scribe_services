@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.2
+
+- The engine at `engine-v1.5.0`, which also decides the idempotency of a write for
+  `fiber_scribe_backend`. Nothing of this package changes; a project takes the backend and
+  the services on the same engine.
+
 ## 3.2.1
 
 - The engine at `engine-v1.4.0`, which answers the readiness probe of a server itself:
