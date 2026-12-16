@@ -131,8 +131,8 @@ abstract final class DatabaseCapability {
   static Future<T> transaction<T>(Future<T> Function() body) => Postgres.transaction(body);
 
   /// Runs [body] in a `SERIALIZABLE` transaction, run again when Postgres
-  /// refuses it for a conflict with another, up to
-  /// `serializableAttempts` times.
+  /// refuses it for a conflict with another, up to five times in all, as
+  /// the engine decides.
   ///
   /// [body] may run several times, so it must not act outside the
   /// database. Throws a [StateError] inside a transaction of another

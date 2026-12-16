@@ -47,6 +47,7 @@ T configuredAddress<T>(T Function() read) {
   try {
     return read();
   } on AddressRefusal catch (refusal) {
+    if (refusal.isMissing) throw ConfigurationError.missing(refusal.variable);
     throw refusal.unsupportedScheme
         ? ConfigurationError.unsupportedScheme(
             refusal.variable,

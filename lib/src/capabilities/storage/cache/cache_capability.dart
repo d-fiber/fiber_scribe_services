@@ -28,6 +28,7 @@
 // in legal action.
 
 import '../../../clients/valkey/valkey.dart';
+import '../../../process/policy/policy.dart';
 import 'cache_store.dart';
 import 'drivers/valkey_cache_store.dart';
 
@@ -74,9 +75,9 @@ abstract final class CacheCapability {
 
   /// The lifetime of an entry when the cache does not say: long, since a
   /// cache is correct at any lifetime and only its freshness changes.
-  static const Duration defaultTtl = Duration(days: 15);
+  static Duration get defaultTtl => Policy.duration('cache.default_ttl_ms');
 
   /// How long a computation holds the fleet-wide lock of its key, which is
   /// also the longest another instance waits for its value.
-  static const Duration lockHold = Duration(seconds: 5);
+  static Duration get lockHold => Policy.duration('cache.lock_hold_ms');
 }

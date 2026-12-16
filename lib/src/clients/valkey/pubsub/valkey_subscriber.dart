@@ -30,6 +30,7 @@
 import 'package:engine/services.dart' as engine;
 
 import '../../../process/logging/logger.dart';
+import '../../../process/policy/policy.dart';
 import '../valkey_exception.dart';
 
 /// The journal of the subscriber: broken subscriptions and failed
@@ -102,7 +103,7 @@ final class ValkeySubscriber {
 
   /// How often an idle subscription asks Valkey for a sign of life, so that a
   /// connection a network device dropped without a word is noticed.
-  static const Duration heartbeat = Duration(seconds: 30);
+  static Duration get heartbeat => Policy.duration('valkey.heartbeat_ms');
 
   /// The subscription in Rust.
   final engine.ValkeySubscriber _subscription;

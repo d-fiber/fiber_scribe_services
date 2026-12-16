@@ -34,6 +34,7 @@ import 'package:engine/kit.dart' as kit;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/scope/request_scope.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
@@ -80,13 +81,13 @@ final class Sessions {
   Sessions(this.keys);
 
   /// How long an access token is accepted.
-  static const Duration accessLifetime = Duration(minutes: 15);
+  static Duration get accessLifetime => Policy.duration('sessions.access_lifetime_ms');
 
   /// How long a refresh token is accepted after its last use.
-  static const Duration refreshLifetime = Duration(days: 30);
+  static Duration get refreshLifetime => Policy.duration('sessions.refresh_lifetime_ms');
 
   /// How long after a refresh the previous secret still answers the same.
-  static const Duration retryGrace = Duration(seconds: 15);
+  static Duration get retryGrace => Policy.duration('sessions.retry_grace_ms');
 
   /// How many turns back an old refresh secret is still recognised as one
   /// of its session, and revokes it.
@@ -94,17 +95,17 @@ final class Sessions {
   /// A client refreshes every quarter of an hour of use, so sixty-four
   /// turns cover two days of continuous use; following them costs
   /// sixty-four HMACs, a few tens of microseconds.
-  static const int reuseDepth = 64;
+  static int get reuseDepth => Policy.count('sessions.reuse_depth');
 
   /// How long this instance trusts that a session it checked still exists.
   ///
   /// It bounds the delay between a revocation and the moment this instance
   /// refuses the session's access tokens, in exchange for one query per
   /// session every ten seconds instead of one per call.
-  static const Duration checkLifetime = Duration(seconds: 10);
+  static Duration get checkLifetime => Policy.duration('sessions.check_lifetime_ms');
 
   /// The most sessions [of] answers for one account.
-  static const int listed = 100;
+  static int get listed => Policy.count('sessions.listed');
 
   /// How long after its owner last proved who they are a session may make
   /// a sensitive change, such as replacing the email or deleting the
@@ -113,11 +114,11 @@ final class Sessions {
   /// A session lives for weeks on a phone left unlocked on a table; a
   /// change that hands the account to someone else asks for a proof of the
   /// last minutes, a sign-in or a reauthentication.
-  static const Duration recentProof = Duration(minutes: 10);
+  static Duration get recentProof => Policy.duration('sessions.recent_proof_ms');
 
   /// The most sessions this instance remembers as alive before it forgets
   /// them all and starts over.
-  static const int _maxAlive = 100000;
+  static int get _maxAlive => Policy.count('sessions.max_alive');
 
   /// The source of the refresh secrets, drawn from the system.
   static final Random _random = Random.secure();

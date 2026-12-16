@@ -28,6 +28,7 @@
 // in legal action.
 
 import '../../../../../process/logging/logger.dart';
+import '../../../../../process/policy/policy.dart';
 import '../../brokers/broker.dart';
 import '../../declaration/queue_name.dart';
 
@@ -66,14 +67,14 @@ abstract interface class DelayedJobs {
   static const Duration lease = Duration(seconds: 30);
 
   /// How many due jobs one turn publishes before the next.
-  static const int turnSize = 100;
+  static int get turnSize => Policy.count('queue.delayed_turn_size');
 
   /// The wait between two turns that found nothing more to publish.
   static const Duration idle = Duration(milliseconds: 500);
 
   /// How many due jobs a turn publishes at once: enough to hide the round
   /// trips to the broker, few enough not to open a connection per job.
-  static const int publishConcurrency = 16;
+  static int get publishConcurrency => Policy.count('queue.delayed_publish_concurrency');
 
   /// Parks [body] for [queue], to be published after [delay].
   Future<void> park(String queue, String body, Duration delay);

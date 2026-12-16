@@ -32,6 +32,7 @@ import 'dart:async';
 import '../../../../clients/postgres/database/database.dart';
 import '../../../../clients/valkey/valkey.dart';
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/errors/programming_error.dart';
 import '../../../../types/models/json_model.dart';
 import '../addressing/queue_keys.dart';
@@ -137,7 +138,7 @@ final class QueueRuntime {
   /// How many jobs [send] hands to the broker at once outside a
   /// transaction: enough to hide the round trips of a `pushAll`, few enough
   /// not to open a connection per job.
-  static const int _sendConcurrency = 16;
+  static int get _sendConcurrency => Policy.count('queue.runtime_send_concurrency');
 
   /// The broker the queues run on.
   final Broker broker;

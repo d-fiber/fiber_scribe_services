@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.0
+
+- The engine at `engine-v1.1.0`, which holds the rules of policy: the waits, tries, leases
+  and batches of the reactions, the queues, the cache, the presence, the mail, the SMS, the
+  uploads and the sessions are read from it once per isolate, a failed job is settled as
+  it decides, a refused serializable transaction runs again when it says, and the three
+  database addresses are read in one call with the rule of the pooler.
+- Breaking: those values are no longer `const`, such as `Reactions.interval` or
+  `Sessions.accessLifetime`, so they cannot appear in a constant expression;
+  `Postgres.serializableAttempts` is gone; `DeadLetters.take` takes `max` as `int?`, the
+  most when not given.
+
 ## 2.0.2
 
 - The engine at `engine-v1.0.3`, which wakes an isolate through a native port: an isolate

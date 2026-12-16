@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart';
 import 'package:engine/services.dart';
+import 'package:meta/meta.dart';
 
 import '../../../process/config/kit_address.dart';
 import '../../../types/errors/programming_error.dart';
@@ -166,9 +167,28 @@ final class DatabaseUrl {
         sharedBy: sharedBy,
       ),
     );
-    if (certificateAuthority != null && !isPostgresAuthority(certificateAuthority)) {
-      throw ConfigurationError.invalid('DATABASE_CA_CERT', 'a PEM certificate');
-    }
+    checkAuthority(certificateAuthority);
+    return DatabaseUrl.of(
+      address,
+      certificateAuthority: certificateAuthority,
+      variable: variable,
+      application: application,
+    );
+  }
+
+  /// The address the engine read as [address] from [variable], trusting
+  /// only [certificateAuthority] when given, which [checkAuthority] already
+  /// accepted.
+  ///
+  /// `DatabaseAddresses` reads the three addresses of a project in one
+  /// call to the engine and builds each of them here.
+  @internal
+  factory DatabaseUrl.of(
+    DatabaseAddress address, {
+    required String? certificateAuthority,
+    required String variable,
+    required String application,
+  }) {
     return DatabaseUrl._(
       endpoints: List.unmodifiable([
         for (final host in address.hosts) (host: host.name, port: host.port, socket: host.socket),
@@ -196,6 +216,15 @@ final class DatabaseUrl {
       ]),
       hosts: address.hostsLabel,
     );
+  }
+
+  /// Throws a [ConfigurationError] naming `DATABASE_CA_CERT` when
+  /// [certificateAuthority] is given and is not a PEM certificate.
+  @internal
+  static void checkAuthority(String? certificateAuthority) {
+    if (certificateAuthority != null && !isPostgresAuthority(certificateAuthority)) {
+      throw ConfigurationError.invalid('DATABASE_CA_CERT', 'a PEM certificate');
+    }
   }
 
   /// A pool on this address, none of whose connections is opened yet.

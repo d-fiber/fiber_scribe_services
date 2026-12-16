@@ -32,6 +32,7 @@ import 'dart:convert';
 import '../../../../../clients/postgres/database/database.dart';
 import '../../../../../clients/postgres/sql/raw/column.dart';
 import '../../../../../clients/postgres/sql/raw/row.dart';
+import '../../../../../process/policy/policy.dart';
 import '../../../../../types/values/backoff.dart';
 import '../../brokers/broker.dart';
 import '../../job/envelope.dart';
@@ -90,7 +91,7 @@ final class PostgresDelayedJobs implements DelayedJobs {
   /// comes about four hours after its first, and an outage of the broker
   /// that long keeps the job anyway, since the dead-letter queue refuses it
   /// as well.
-  static const int maxFailures = 10;
+  static int get maxFailures => Policy.count('queue.delayed_max_failures');
 
   /// The wait before a job that failed to publish is tried again: the
   /// lease of thirty seconds after the first failure, doubled at each one

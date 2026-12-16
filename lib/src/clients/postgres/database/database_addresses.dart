@@ -27,8 +27,10 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show DatabaseAddress, readDatabaseAddresses;
 import 'package:meta/meta.dart';
 
+import '../../../process/config/kit_address.dart';
 import '../../../types/errors/programming_error.dart';
 import '../connection/database_url.dart';
 
@@ -38,7 +40,8 @@ import '../connection/database_url.dart';
 /// A pooler in transaction mode does not keep a session, which the
 /// migrations, the jobs that run once and the check of the schema hold:
 /// they go through the direct address, which must then be given and must
-/// name Postgres itself.
+/// name Postgres itself. The engine reads the three addresses and applies
+/// that rule in one call.
 ///
 /// ```dart
 /// final addresses = DatabaseAddresses.parse(
@@ -64,40 +67,29 @@ final class DatabaseAddresses {
     String? directUrl,
     int sharedBy = 1,
   }) {
-    final main = DatabaseUrl.parse(
-      url,
-      certificateAuthority: certificateAuthority,
-      sharedBy: sharedBy,
-    );
-    DatabaseUrl? direct;
-    if (main.transactionPooler) {
-      if (directUrl == null || directUrl.isEmpty) {
-        throw ConfigurationError.missing('DATABASE_DIRECT_URL');
-      }
-      direct = DatabaseUrl.parse(
-        directUrl,
-        certificateAuthority: certificateAuthority,
-        variable: 'DATABASE_DIRECT_URL',
-        application: 'backend-direct',
+    final read = configuredAddress(
+      () => readDatabaseAddresses(
+        url,
+        direct: directUrl,
+        read: readUrl,
+        certificateAuthority: certificateAuthority != null,
         sharedBy: sharedBy,
-      );
-      if (direct.transactionPooler) {
-        throw ConfigurationError.invalid(
-          'DATABASE_DIRECT_URL',
-          'an address of Postgres itself, not of a pooler',
-        );
-      }
-    }
-    final replica = readUrl == null || readUrl.isEmpty
+      ),
+    );
+    DatabaseUrl.checkAuthority(certificateAuthority);
+    DatabaseUrl? built(DatabaseAddress? address, String variable) => address == null
         ? null
-        : DatabaseUrl.parse(
-            readUrl,
+        : DatabaseUrl.of(
+            address,
             certificateAuthority: certificateAuthority,
-            variable: 'DATABASE_READ_URL',
-            application: 'backend-replica',
-            sharedBy: sharedBy,
+            variable: variable,
+            application: address.application!,
           );
-    return DatabaseAddresses._(main, direct: direct, replica: replica);
+    return DatabaseAddresses._(
+      built(read.main, 'DATABASE_URL')!,
+      direct: built(read.direct, 'DATABASE_DIRECT_URL'),
+      replica: built(read.replica, 'DATABASE_READ_URL'),
+    );
   }
 
   /// The addresses [main], [direct] and [replica].

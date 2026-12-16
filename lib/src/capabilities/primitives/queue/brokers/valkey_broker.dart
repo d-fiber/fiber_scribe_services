@@ -33,6 +33,7 @@ import 'package:engine/services.dart' show ValkeyBrokerHandle;
 
 import '../../../../clients/valkey/connection/valkey_url.dart';
 import '../../../../process/logging/logger.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/values/identifier.dart';
 import 'broker.dart';
 
@@ -102,7 +103,7 @@ final class ValkeyBroker implements Broker {
   ///
   /// Valkey keeps everything in memory, and a defect that buries every job
   /// would otherwise fill it. Each buried job is also logged.
-  static const int deadLetterCap = 10000;
+  static int get deadLetterCap => Policy.count('queue.dead_letter_cap');
 
   /// The broker in `engine-services`.
   final ValkeyBrokerHandle _broker;
