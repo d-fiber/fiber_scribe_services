@@ -33,9 +33,6 @@ import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
 import 'database_session.dart';
-import 'lease_session.dart';
-import 'local_settings.dart';
-import 'transaction_line.dart';
 
 /// A transaction in progress, or a transaction opened inside one, carried by
 /// the zone `Postgres.transaction` runs its body in.
@@ -44,13 +41,12 @@ import 'transaction_line.dart';
 /// finds it here, so a call inside the body cannot run outside the
 /// transaction by mistake.
 ///
-/// The transaction drives `BEGIN`, `COMMIT` and its savepoints itself on a
-/// connection the pool lends it, so that what carries no value travels with
-/// what follows. `BEGIN` waits
-/// for the first statement and leaves with its settings and its savepoint,
-/// in one exchange of the simple protocol; the release of a savepoint waits
-/// for the next exchange, or for `COMMIT`, which releases it anyway. A
-/// transaction whose body sent nothing sends nothing.
+/// The engine runs the transaction on a connection the pool lends it
+/// ([PostgresTransaction]); this zone holds only its handle and the frame
+/// of its body. The engine sends `BEGIN`, the settings and the savepoints
+/// with the statement after them, in one round trip, and runs the
+/// statements in the order they were started, each once the one before
+/// ended. A transaction whose body sent nothing sends nothing.
 ///
 /// Inside one, [nested] runs a body under a savepoint, rolled back to on its
 /// own when the body throws, and [guarded] runs a write under one, so that
@@ -64,39 +60,36 @@ import 'transaction_line.dart';
 ///
 /// ```dart
 /// await ZoneTransaction.open(pool, () async {
-///   await ZoneTransaction.current!.statement(
-///     scope.settings,
-///     (session) => session.execute(sql, parameters: parameters),
-///   );
+///   await ZoneTransaction.current!.statement(scope.settings, sql, parameters: parameters);
 /// });
 /// ```
 @internal
 final class ZoneTransaction {
-  /// The transaction of [_line] at [_depth], 0 for the outermost.
-  ZoneTransaction._(this._line, this._depth);
+  /// The [_frame] of [_transaction], whose committed callbacks are
+  /// [_committed].
+  ZoneTransaction._(this._transaction, this._frame, this._committed);
 
   /// The key of the zone value that holds the transaction; private, so no
   /// other code can set or replace it.
   static final Object _key = Object();
 
-  /// The key of the zone value that says which errors refuse a guarded
-  /// write, set by [guarded].
+  /// The key of the zone value that says whether a write is guarded, set
+  /// by [guarded].
   static final Object _guardKey = Object();
 
-  /// The connection and its state, shared with the transactions nested
-  /// inside this one.
-  final TransactionLine _line;
+  /// The transaction in the engine, shared with the frames nested in it.
+  final PostgresTransaction _transaction;
 
-  /// How deep this transaction is nested, 0 for the outermost; it names
-  /// its savepoint.
-  final int _depth;
+  /// The frame of the body this zone runs, [PostgresTransaction.root] for
+  /// the outermost.
+  final int _frame;
 
-  /// Whether the body of this transaction is still running; a statement
-  /// throws once it is false.
-  bool _open = true;
+  /// What runs once the outermost transaction commits, shared with the
+  /// frames nested in it.
+  final Set<void Function()> _committed;
 
   /// Whether the transaction runs `SERIALIZABLE`.
-  bool get serializable => _line.serializable;
+  bool get serializable => _transaction.isSerializable;
 
   /// The transaction of the current zone, or null outside any.
   static ZoneTransaction? get current => Zone.current[_key] as ZoneTransaction?;
@@ -117,92 +110,67 @@ final class ZoneTransaction {
     List<(String, String)> settings = const [],
     bool serializable = false,
   }) async {
+    final transaction = await PostgresTransaction.begin(
+      pool.engine,
+      settings: _settingsOf(settings),
+      isSerializable: serializable,
+    );
+    final zone = ZoneTransaction._(transaction, PostgresTransaction.root, {});
     late T value;
-    var committed = const <void Function()>{};
-    final lease = await pool.lease();
-    final line = TransactionLine(lease, settings, serializable: serializable);
-    final transaction = ZoneTransaction._(line, 0);
-    line.top = transaction;
-    (Object, StackTrace)? failure;
+    Object? failure;
+    StackTrace? trace;
     try {
-      value = await runZoned(
-        body,
-        zoneValues: {_key: transaction, _guardKey: null},
-      );
+      value = await runZoned(body, zoneValues: {_key: zone, _guardKey: false});
     } on Object catch (error, stackTrace) {
-      failure = (error, stackTrace);
+      failure = error;
+      trace = stackTrace;
     }
-    transaction._open = false;
     try {
-      await line.end(commit: failure == null);
+      await transaction.end(isCommitted: failure == null);
     } on Object catch (error, stackTrace) {
-      failure ??= (error, stackTrace);
+      if (failure == null) {
+        failure = error;
+        trace = stackTrace;
+      }
     }
-    if (failure == null) committed = line.committed;
-    await lease.release(discard: line.discarded);
-    if (failure case (final error, final stackTrace)) {
-      Error.throwWithStackTrace(error, stackTrace);
-    }
-    for (final callback in committed) {
+    if (failure != null) Error.throwWithStackTrace(failure, trace!);
+    for (final callback in zone._committed) {
       callback();
     }
     return value;
   }
 
-  /// Runs [run], a single statement, in a transaction of its own on a
-  /// connection of [pool], with [settings] set for it, in one round trip,
-  /// and answers what [run] answers.
+  /// What [sql] answers with [parameters], run with [settings] in a
+  /// transaction of its own on a connection of [pool], in one round trip.
   ///
   /// A statement on a table under row-level security needs its settings
   /// in a transaction, and [open] would send its `BEGIN` and the settings
   /// with the statement, then wait for its answer to send `COMMIT`: two
   /// round trips. Here `BEGIN` and the settings leave just before the
   /// statement and `COMMIT` just after it, without waiting
-  /// ([PostgresLease.execute]). A statement that fails ends its
-  /// transaction as `COMMIT` turns into `ROLLBACK`, so the connection goes
-  /// back to the pool out of any transaction; one whose state is not
-  /// known, a lost socket or a timeout, is closed.
+  /// ([PostgresPoolHandle.once]).
   ///
-  /// Answers null, sending nothing, when a value of [settings] holds a
-  /// character [setLocalSql] does not write into the text, so that the
+  /// Answers null, sending nothing, when [settings] are empty or a value of
+  /// them holds a character that is not written into the text, so that the
   /// caller goes through [open].
   ///
   /// ```dart
-  /// await ZoneTransaction.once(pool, scope.settings, (session) => session.execute(sql));
+  /// await ZoneTransaction.once(pool, scope.settings, sql);
   /// ```
-  static Future<R>? once<R>(
+  static Future<PostgresAnswer?> once(
     DatabasePool pool,
     List<(String, String)> settings,
-    Future<R> Function(DatabaseSession session) run,
-  ) {
-    if (settings.isEmpty) return null;
-    final literal = setLocalSql(settings);
-    if (literal == null) return null;
-    return _once(pool, literal, run);
-  }
-
-  /// Runs [run] as [once] says, with [literal] the `SELECT` of its
-  /// settings.
-  static Future<R> _once<R>(
-    DatabasePool pool,
-    String literal,
-    Future<R> Function(DatabaseSession session) run,
-  ) async {
-    final lease = await pool.lease();
-    var discard = false;
-    try {
-      return await run(
-        LeaseSession(lease, before: 'BEGIN; $literal', after: 'COMMIT'),
-      );
-    } on PostgresServerError {
-      rethrow;
-    } on Object {
-      discard = true;
-      rethrow;
-    } finally {
-      await lease.release(discard: discard);
-    }
-  }
+    String sql, {
+    List<Object?> parameters = const [],
+    List<int> types = const [],
+    bool describe = false,
+  }) => pool.engine.once(
+    sql,
+    settings: _settingsOf(settings),
+    parameters: parameters,
+    types: types,
+    describe: describe,
+  );
 
   /// Runs [callback] once the outermost transaction this one belongs to
   /// has committed, and never when it rolls back; a [callback] registered
@@ -221,62 +189,68 @@ final class ZoneTransaction {
   /// ```dart
   /// ZoneTransaction.current?.whenCommitted(Reactions.wake);
   /// ```
-  void whenCommitted(void Function() callback) => _line.committed.add(callback);
+  void whenCommitted(void Function() callback) => _committed.add(callback);
 
   /// Runs [write], a write on a table, so that inside a transaction each of
   /// its statements runs under a savepoint, rolled back to when Postgres
-  /// refuses it with an error [refuses] says the caller is answered.
+  /// refuses it with an error that refuses a write (`sqlStateVerdict`).
   ///
   /// Postgres aborts the whole transaction at the first error of a
   /// statement, and refuses every statement after until it ends: a write
   /// answered as refused, a duplicate address that answers `409`, would
   /// leave the transaction unable to go on and to commit. Under its
-  /// savepoint, only the refused write is undone. An error [refuses] says
-  /// no to, a bug or a serialization failure, aborts the transaction as it
-  /// would without a savepoint. Outside a transaction, the statement is a
-  /// transaction of its own and needs none.
+  /// savepoint, only the refused write is undone. Any other error, a bug or
+  /// a serialization failure, aborts the transaction as it would without a
+  /// savepoint. Outside a transaction, the statement is a transaction of its
+  /// own and needs none.
   ///
   /// The savepoint leaves with the settings of the statement, in the same
   /// exchange, and its release with the next exchange: a write that
   /// succeeds costs no round trip more.
-  static Future<R> guarded<R>(
-    Future<R> Function() write, {
-    required bool Function(PostgresServerError error) refuses,
-  }) => runZoned(write, zoneValues: {_guardKey: refuses});
+  static Future<R> guarded<R>(Future<R> Function() write) => runZoned(write, zoneValues: {_guardKey: true});
 
-  /// Runs [run] on the connection once [settings] are in force, after the
-  /// statement before it ends, and answers what [run] answers; null
+  /// What [sql] answers with [parameters] in this transaction, once
+  /// [settings] are in force and the statement before it ended; null
   /// [settings] leave those in force, for a statement that reads none.
   ///
   /// Two statements of the body started at once, under `Future.wait`, would
   /// otherwise each send their settings and then their statement, and the
-  /// driver would run them in that order: the first statement would read the
-  /// settings of the second, past the row-level security of its own caller.
-  /// Here each statement waits for the one before to end, so its settings
-  /// and its text reach Postgres one after the other. A statement whose
-  /// settings are those already in force sends none, which saves a round
-  /// trip on every statement after the first of a scope.
+  /// first statement could read the settings of the second, past the
+  /// row-level security of its own caller. The engine runs each statement
+  /// once the one before ended, and sends settings only when they differ
+  /// from those in force, which saves a round trip on every statement
+  /// after the first of a scope.
   ///
-  /// [trusted] says whether [run] leaves the settings as they were: raw SQL
-  /// may set them itself, so after it the next statement sets its own
-  /// again.
+  /// [trusted] says whether the statement leaves the settings as they
+  /// were: raw SQL may set them itself, so after it the next statement sets
+  /// its own again.
   ///
   /// Throws a [StateError] once this transaction has ended, or while a
   /// transaction nested in it runs: a statement left running after its
   /// transaction would fail on a connection back in the pool, or run
   /// outside without anyone knowing, and one run beside a nested
   /// transaction would be rolled back with its savepoint.
-  Future<R> statement<R>(
+  Future<PostgresAnswer> statement(
     List<(String, String)>? settings,
-    Future<R> Function(DatabaseSession session) run, {
+    String sql, {
+    List<Object?> parameters = const [],
+    List<int> types = const [],
+    bool simple = false,
+    bool describe = false,
+    Duration? timeout,
     bool trusted = true,
-  }) {
-    final refuses = Zone.current[_guardKey] as bool Function(PostgresServerError)?;
-    return _line.turn(() {
-      _checkTurn();
-      return _line.statement(settings, run, refuses: refuses, trusted: trusted);
-    });
-  }
+  }) => _transaction.execute(
+    _frame,
+    sql,
+    parameters: parameters,
+    types: types,
+    simple: simple,
+    describe: describe,
+    timeout: timeout,
+    settings: settings == null ? null : _settingsOf(settings),
+    isGuarded: Zone.current[_guardKey] == true,
+    isTrusted: trusted,
+  );
 
   /// Runs [body] in a transaction nested in this one, under a savepoint,
   /// and answers what [body] answers.
@@ -291,34 +265,20 @@ final class ZoneTransaction {
   /// [body] does, or another nested one is opened beside it: the savepoint
   /// would take it along.
   Future<T> nested<T>(Future<T> Function() body) async {
-    final name = 'scribe_t${_depth + 1}';
-    final child = ZoneTransaction._(_line, _depth + 1);
-    var healthy = true;
-    final savepoint = await _line.turn(() {
-      _checkTurn();
-      healthy = _line.aborted == null;
-      _line.top = child;
-      return _line.open(name);
-    });
+    final frame = await _transaction.savepoint(_frame);
+    final child = ZoneTransaction._(_transaction, frame, _committed);
     late T value;
-    (Object, StackTrace)? failure;
+    Object? failure;
+    StackTrace? trace;
     try {
-      value = await runZoned(body, zoneValues: {_key: child, _guardKey: null});
+      value = await runZoned(body, zoneValues: {_key: child, _guardKey: false});
     } on Object catch (error, stackTrace) {
-      failure = (error, stackTrace);
+      failure = error;
+      trace = stackTrace;
     }
-    child._open = false;
-    await _line.turn(() async {
-      _line.top = this;
-      final aborted = _line.aborted;
-      if (failure == null && healthy && aborted != null) {
-        failure = (aborted, StackTrace.current);
-      }
-      await _line.close(savepoint, name, rollback: failure != null);
-    });
-    if (failure case (final error, final stackTrace)) {
-      Error.throwWithStackTrace(error, stackTrace);
-    }
+    final aborted = await _transaction.release(frame, isFailed: failure != null);
+    if (failure != null) Error.throwWithStackTrace(failure, trace!);
+    if (aborted != null) Error.throwWithStackTrace(aborted, StackTrace.current);
     return value;
   }
 
@@ -328,22 +288,10 @@ final class ZoneTransaction {
   /// Throws a [StateError] from a statement once the transaction has ended.
   DatabaseSession get session => _FrameSession(this);
 
-  /// Throws a [StateError] when this transaction has ended, or when a
-  /// transaction nested in it runs.
-  void _checkTurn() {
-    if (!_open) {
-      throw StateError(
-        'A query ran after the transaction it was started in had ended. '
-        'Await it inside Postgres.transaction, or start it outside.',
-      );
-    }
-    if (!identical(_line.top, this)) {
-      throw StateError(
-        'A query ran while a transaction nested in its own did: await the '
-        'nested Postgres.transaction before anything else of the outer one.',
-      );
-    }
-  }
+  /// [settings] as the engine takes them.
+  static List<PostgresSetting> _settingsOf(List<(String, String)> settings) => [
+    for (final (name, value) in settings) PostgresSetting(name, value),
+  ];
 }
 
 /// The session [ZoneTransaction.session] answers, whose statements run
@@ -365,14 +313,12 @@ final class _FrameSession implements DatabaseSession {
     Duration? timeout,
   }) => _transaction.statement(
     null,
-    (session) => session.execute(
-      sql,
-      parameters: parameters,
-      types: types,
-      simple: simple,
-      describe: describe,
-      timeout: timeout,
-    ),
+    sql,
+    parameters: parameters,
+    types: types,
+    simple: simple,
+    describe: describe,
+    timeout: timeout,
     trusted: false,
   );
 }
