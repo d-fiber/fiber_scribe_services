@@ -26,83 +26,42 @@
 // Unauthorized copying or reproduction of this script, in whole or in part,
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
-
-import 'package:engine/kit.dart';
+import 'package:engine/services.dart' show RateCounter;
 
 import '../rate_decision.dart';
 import '../rate_limit.dart';
+import 'counted.dart';
 import 'rate_limit_driver.dart';
 
-/// The limits counted in the memory of this instance, while Valkey cannot
-/// be reached.
+/// The limits counted in the memory of this instance, by a process that
+/// never opened Valkey.
 ///
-/// It runs the algorithm of the Valkey script, on a monotonic clock: a burst
-/// of [RateLimit.limit] calls refilled over the window, and a block that
-/// doubles at each repeat offence. Each instance counts on its own, so the
-/// limit a caller meets is multiplied by the number of instances, which is
-/// still a limit where letting every call through would be none.
-///
-/// The arithmetic and the buckets are those of [RateBuckets], in the kit of
-/// the engine, the arithmetic of the Valkey limiter too, so that a limit
-/// decides the same while Valkey is out of reach; this class reads the clock and translates a [RateLimit]
-/// and the verdicts.
+/// The engine counts them with the algorithm of the Valkey script, on a
+/// monotonic clock: a burst of [RateLimit.limit] calls refilled over the
+/// window, and a block that doubles at each repeat offence. Each instance
+/// counts on its own, so the limit a caller meets is multiplied by the
+/// number of instances, which is still a limit where letting every call
+/// through would be none.
 ///
 /// Each limit counts its buckets apart, as on Valkey: a caller who spends
-/// the quota of one route keeps the quota of the others.
-///
-/// It remembers at most [capacity] buckets, the least recently used going
-/// first, so a flood of distinct callers during an outage cannot grow it.
+/// the quota of one route keeps the quota of the others. The engine keeps
+/// at most ten thousand buckets, the least recently used going first, so a
+/// flood of distinct callers cannot grow it.
 final class LocalRateLimiter implements RateLimitDriver {
-  /// The most buckets remembered at once.
-  static const int capacity = 10000;
-
-  /// The monotonic clock every bucket is read on, started with this limiter.
-  final Stopwatch _clock = Stopwatch()..start();
-
-  /// The buckets counted so far, kept by the kit.
-  final RateBuckets _buckets = RateBuckets(capacity);
-
-  /// Counts one call of [bucket] against [limit], at once.
   @override
-  RateDecision hit(RateLimit limit, String bucket) =>
-      _decision(_buckets.hit(_keyOf(limit, bucket), _ruleOf(limit), _now));
+  final RateCounter counter = RateCounter.local(onEvent: logRateEvent);
 
-  /// The decision the next call of [bucket] under [limit] would meet,
-  /// without counting it.
-  ///
-  /// A bucket never counted is [Allowed] its whole [RateLimit.limit].
   @override
-  RateDecision peek(RateLimit limit, String bucket) =>
-      _decision(_buckets.peek(_keyOf(limit, bucket), _ruleOf(limit), _now));
+  Future<RateDecision> hit(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.hit(limit.counted, bucket));
 
-  /// Gives back one call counted on [bucket] under [limit], one emission
-  /// interval taken off its arrival time.
   @override
-  void refund(RateLimit limit, String bucket) => _buckets.refund(_keyOf(limit, bucket), _ruleOf(limit), _now);
+  Future<RateDecision> peek(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.peek(limit.counted, bucket));
 
-  /// Forgets every bucket, once Valkey counts again.
-  void clear() => _buckets.clear();
+  @override
+  Future<void> refund(RateLimit limit, String bucket) => counter.refund(limit.counted, bucket);
 
-  /// The current time, in microseconds on [_clock].
-  int get _now => _clock.elapsedMicroseconds;
-
-  /// The key [bucket] is counted under for [limit]: the key of the limit,
-  /// then the bucket, as `ValkeyRateLimiter` and `MemoryRateLimiter` count
-  /// it.
-  static String _keyOf(RateLimit limit, String bucket) => '${limit.key}:$bucket';
-
-  /// [limit] as the kit counts it.
-  static RateRule _ruleOf(RateLimit limit) => RateRule(
-    limit: limit.limit,
-    window: limit.window,
-    penalty: limit.penalty,
-    maxPenalty: limit.maxPenalty,
-    strikeMemory: limit.strikeMemory,
-  );
-
-  /// The decision of scribe that the [verdict] of the kit gives.
-  static RateDecision _decision(RateVerdict verdict) => switch (verdict) {
-    RateAllowed(:final remaining) => Allowed(remaining),
-    RateLimited(:final retryAfter) => Limited(retryAfter),
-  };
+  /// Forgets every bucket.
+  void clear() => counter.clear();
 }

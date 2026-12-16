@@ -27,9 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show RateCounter;
+
 import '../rate_decision.dart';
 import '../rate_limit.dart';
 import '../rate_limiter.dart';
+import 'counted.dart';
 import 'rate_limit_driver.dart';
 
 /// A rate limiter that counts calls in memory and never refills, for tests.
@@ -37,60 +40,33 @@ import 'rate_limit_driver.dart';
 /// The limiter of the server is `ValkeyRateLimiter`, on Valkey, with a
 /// window that refills; this one only lets a test check that a route counts
 /// its calls and answers `429`. A call past the limit is answered [Limited]
-/// for the penalty of the limit, and every later call too.
+/// for the penalty of the limit, and every later call too. The engine
+/// counts it, so the admission of a call counts on it too once
+/// `RateLimiter.useMemory` put it in place.
 ///
 /// ```dart
-/// final limiter = MemoryRateLimiter();
-/// RateLimiter.port = limiter.hit;
-/// RateLimiter.peekPort = limiter.peek;
-/// RateLimiter.refundPort = limiter.refund;
+/// final limiter = RateLimiter.useMemory();
+/// // ... calls ...
+/// limiter.counts; // {TodoAdd:ip:127.0.0.1: 3}
 /// ```
 final class MemoryRateLimiter implements RateLimitDriver {
-  /// The calls counted so far, by `<limit key>:<bucket>`.
-  final Map<String, int> _counts = {};
+  @override
+  final RateCounter counter = RateCounter.memory();
 
   /// The calls counted so far, by `<limit key>:<bucket>`.
-  Map<String, int> get counts => Map.unmodifiable(_counts);
+  Map<String, int> get counts => Map.unmodifiable(counter.counts);
 
   /// Counts one call of [bucket] against [limit]; use as a [RateLimiterPort].
   @override
-  Future<RateDecision> hit(RateLimit limit, String bucket) async {
-    final key = '${limit.key}:$bucket';
-    final count = (_counts[key] ?? 0) + 1;
-    _counts[key] = count;
-    return count <= limit.limit ? Allowed(limit.limit - count) : Limited(limit.penalty);
-  }
+  Future<RateDecision> hit(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.hit(limit.counted, bucket));
 
-  /// The decision the next [hit] of [bucket] under [limit] would meet,
-  /// without counting it; use as `RateLimiter.peekPort`.
-  ///
-  /// ```dart
-  /// await limiter.hit(limit, 'ip:1.2.3.4');
-  /// await limiter.peek(limit, 'ip:1.2.3.4'); // Allowed(limit.limit - 1)
-  /// ```
+  /// Whether the next call of [bucket] would pass, without counting it.
   @override
-  Future<RateDecision> peek(RateLimit limit, String bucket) async {
-    final count = _counts['${limit.key}:$bucket'] ?? 0;
-    return count < limit.limit ? Allowed(limit.limit - count) : Limited(limit.penalty);
-  }
+  Future<RateDecision> peek(RateLimit limit, String bucket) async =>
+      decisionOf(await counter.peek(limit.counted, bucket));
 
-  /// Gives back one call counted on [bucket] under [limit]; use as
-  /// `RateLimiter.refundPort`.
-  ///
-  /// ```dart
-  /// await limiter.hit(limit, 'ip:1.2.3.4');
-  /// await limiter.refund(limit, 'ip:1.2.3.4');
-  /// limiter.counts; // {}
-  /// ```
+  /// Gives back one call of [bucket], never past a refusal.
   @override
-  Future<void> refund(RateLimit limit, String bucket) async {
-    final key = '${limit.key}:$bucket';
-    final count = _counts[key];
-    if (count == null || count > limit.limit) return;
-    if (count <= 1) {
-      _counts.remove(key);
-    } else {
-      _counts[key] = count - 1;
-    }
-  }
+  Future<void> refund(RateLimit limit, String bucket) => counter.refund(limit.counted, bucket);
 }

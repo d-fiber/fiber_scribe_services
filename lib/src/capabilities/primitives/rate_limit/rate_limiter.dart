@@ -27,6 +27,9 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show RateCounter;
+import 'package:meta/meta.dart';
+
 import '../../../clients/valkey/valkey.dart';
 import '../../../types/errors/programming_error.dart';
 import 'drivers/local_rate_limiter.dart';
@@ -67,6 +70,10 @@ typedef RateRefundPort = Future<void> Function(RateLimit limit, String bucket);
 /// block that doubles ([LocalRateLimiter]), so a route keeps its limit
 /// without Valkey; [useMemory] puts a [MemoryRateLimiter] in its place for
 /// a test that reads the counts.
+///
+/// The engine admits each call of a route, its rate limit and the quota of
+/// failed proofs of its address, on the [counter] of the driver [open] or
+/// [useMemory] put in place, never through a port a test set by hand.
 ///
 /// ```dart
 /// await Valkey.open(environment.get<String>('VALKEY_URL'));
@@ -111,7 +118,10 @@ abstract final class RateLimiter {
   /// ```
   static RateLimiterPort get port => _port ?? (limit, bucket) async => _local.hit(limit, bucket);
 
-  static set port(RateLimiterPort? port) => _port = port;
+  static set port(RateLimiterPort? port) {
+    _port = port;
+    if (port == null) _counter = null;
+  }
 
   /// The port asked, without counting, whether the next call of a bucket
   /// would pass.
@@ -162,6 +172,25 @@ abstract final class RateLimiter {
   /// ```
   static MemoryRateLimiter useMemory() => _use(MemoryRateLimiter());
 
+  /// Counts every call on [limiter] from now on, for a test that counts
+  /// on a Valkey it controls, one out of reach say.
+  ///
+  /// ```dart
+  /// RateLimiter.useLimiter(ValkeyRateLimiter(unreachable));
+  /// ```
+  @visibleForTesting
+  static void useLimiter(ValkeyRateLimiter limiter) => _use(limiter);
+
+  /// The counter of the engine the admission of a call counts on: that of
+  /// the last driver [open], [useMemory] or [useLimiter] put in place, or
+  /// the memory of the process before, or once a test set [port] back to
+  /// null. The server of `fiber_scribe_backend` reads it; a project does
+  /// not.
+  static RateCounter get counter => _counter ?? _local.counter;
+
+  /// The counter of the last driver put in place, or null.
+  static RateCounter? _counter;
+
   /// Builds the limiter on `Valkey.client` and fills the three ports,
   /// so that every route is counted in Valkey, across the instances.
   static void open() => _limiter = _use(ValkeyRateLimiter(Valkey.client));
@@ -172,6 +201,7 @@ abstract final class RateLimiter {
     _port = (limit, bucket) async => driver.hit(limit, bucket);
     _peekPort = (limit, bucket) async => driver.peek(limit, bucket);
     _refundPort = (limit, bucket) async => driver.refund(limit, bucket);
+    _counter = driver.counter;
     return driver;
   }
 }
