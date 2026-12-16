@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.3
+
+- The engine at `engine-v1.6.0`, which runs the transactions of Postgres itself:
+  `Postgres.transaction`, `Postgres.serializable` and every statement of their bodies keep
+  their behaviour and their round trips, but the deferred `BEGIN`, the settings of each
+  statement, the savepoints of nested bodies and guarded writes, the order of statements
+  started at once, the end and the fate of the connection are decided by the engine, and
+  the zone of a body holds only its handle. The public API does not change.
+
 ## 3.2.2
 
 - The engine at `engine-v1.5.0`, which also decides the idempotency of a write for

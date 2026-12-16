@@ -104,7 +104,7 @@ abstract final class WriteFailure {
     Future<T> Function() write,
   ) async {
     try {
-      return Written(await ZoneTransaction.guarded(write, refuses: _refuses));
+      return Written(await ZoneTransaction.guarded(write));
     } on PostgresServerError catch (error) {
       final verdict = sqlStateVerdict(error.code);
       if (verdict.isUnavailable) return _unavailable(table, error);
@@ -132,8 +132,6 @@ abstract final class WriteFailure {
   /// Whether [capture] answers [error] as a refusal, rather than throwing
   /// it on: a constraint, a value its column cannot read, a row written
   /// twice, or row-level security.
-  static bool _refuses(PostgresServerError error) => sqlStateVerdict(error.code).isRefused;
-
   static Rejected<T> _unavailable<T>(String table, Object error) {
     _log.error(
       'database did not answer a write',

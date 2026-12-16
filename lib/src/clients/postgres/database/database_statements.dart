@@ -153,42 +153,39 @@ abstract final class DatabaseStatements {
     List<int> types = const [],
     bool fromReplica = false,
     bool trusted = true,
-  }) {
+  }) async {
     final transaction = ZoneTransaction.current;
     if (transaction != null) {
       return transaction.statement(
         scope.settings,
-        (session) => session.execute(
-          sql,
-          parameters: parameters,
-          types: types,
-          describe: !trusted,
-        ),
+        sql,
+        parameters: parameters,
+        types: types,
+        describe: !trusted,
         trusted: trusted,
       );
     }
     final read = OpenPools.require().forRead(fromReplica: fromReplica);
-    return ZoneTransaction.once(
-          read.pool,
-          [...read.settings, ...scope.settings],
-          (session) => session.execute(
-            sql,
-            parameters: parameters,
-            types: types,
-            describe: !trusted,
-          ),
-        ) ??
-        ZoneTransaction.open(
-          read.pool,
-          () => execute(
-            sql,
-            parameters,
-            scope: scope,
-            types: types,
-            trusted: trusted,
-          ),
-          settings: read.settings,
-        );
+    final answer = await ZoneTransaction.once(
+      read.pool,
+      [...read.settings, ...scope.settings],
+      sql,
+      parameters: parameters,
+      types: types,
+      describe: !trusted,
+    );
+    if (answer != null) return answer;
+    return ZoneTransaction.open(
+      read.pool,
+      () => execute(
+        sql,
+        parameters,
+        scope: scope,
+        types: types,
+        trusted: trusted,
+      ),
+      settings: read.settings,
+    );
   }
 
   /// Runs [sql] with [parameters] on a table that belongs to no one, from
@@ -205,28 +202,22 @@ abstract final class DatabaseStatements {
     List<Object?> parameters, {
     List<int> types = const [],
     bool fromReplica = false,
-  }) {
+  }) async {
     final transaction = ZoneTransaction.current;
     if (transaction != null) {
-      return transaction.statement(
-        null,
-        (session) => session.execute(sql, parameters: parameters, types: types),
-      );
+      return transaction.statement(null, sql, parameters: parameters, types: types);
     }
     final read = OpenPools.require().forRead(fromReplica: fromReplica);
     if (read.settings.isEmpty) {
       return read.pool.execute(sql, parameters: parameters, types: types);
     }
-    return ZoneTransaction.once(
-          read.pool,
-          read.settings,
-          (session) => session.execute(sql, parameters: parameters, types: types),
-        ) ??
-        ZoneTransaction.open(
-          read.pool,
-          () => plain(sql, parameters, types: types),
-          settings: read.settings,
-        );
+    final answer = await ZoneTransaction.once(read.pool, read.settings, sql, parameters: parameters, types: types);
+    if (answer != null) return answer;
+    return ZoneTransaction.open(
+      read.pool,
+      () => plain(sql, parameters, types: types),
+      settings: read.settings,
+    );
   }
 
   /// The session a read runs on: the replica when [fromReplica] is true,
