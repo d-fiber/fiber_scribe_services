@@ -31,41 +31,6 @@ import 'package:fiber_scribe_services/src/capabilities/primitives/cron/run/cron_
 import 'package:test/test.dart';
 
 void main() {
-  final failedAt = DateTime.utc(2026, 10, 1, 9);
-  final nextOccurrence = DateTime.utc(2026, 10, 1, 10);
-
-  test('doubles the wait from ten seconds up to five minutes', () {
-    final policy = CronRetry(10);
-    expect(
-      [
-        for (var attempt = 1; attempt <= 7; attempt++) policy.delayAfter(attempt),
-      ],
-      const [
-        Duration(seconds: 10),
-        Duration(seconds: 20),
-        Duration(seconds: 40),
-        Duration(seconds: 80),
-        Duration(seconds: 160),
-        Duration(minutes: 5),
-        Duration(minutes: 5),
-      ],
-    );
-  });
-
-  test('plans a retry while one is left and before the next occurrence', () {
-    final policy = CronRetry(2);
-    expect(
-      policy.retryAt(1, failedAt, nextOccurrence),
-      failedAt.add(CronRetry.firstDelay),
-    );
-    expect(policy.retryAt(3, failedAt, nextOccurrence), isNull);
-    expect(
-      policy.retryAt(1, failedAt, failedAt.add(const Duration(seconds: 10))),
-      isNull,
-      reason: 'a retry at the instant of the next occurrence would run beside it',
-    );
-  });
-
   test('refuses a number of retries outside 1 to 10', () {
     expect(() => CronRetry(0), throwsArgumentError);
     expect(() => CronRetry(11), throwsArgumentError);

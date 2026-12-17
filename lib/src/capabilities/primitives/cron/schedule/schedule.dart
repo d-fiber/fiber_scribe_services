@@ -209,6 +209,11 @@ sealed class Schedule {
   /// This schedule as the kit computes it.
   CronSchedule get _computed;
 
+  /// The handle of the computed schedule in the engine, which the scheduler
+  /// of the crons reads.
+  @internal
+  int get handle => _computed.handle;
+
   /// [times] as the `(hour, minute)` pairs the kit reads, after checking
   /// each.
   static List<(int, int)> _timesOf(List<TimeOfDay> times) {

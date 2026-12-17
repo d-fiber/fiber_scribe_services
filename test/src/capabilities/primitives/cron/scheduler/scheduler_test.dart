@@ -29,9 +29,9 @@
 
 import 'dart:async';
 
+import 'package:engine/kit.dart' show jitteredStart;
 import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/cron/run/cron_retry.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/running_lease.dart';
 import 'package:fiber_scribe_services/types.dart';
 import 'package:test/test.dart';
 
@@ -68,6 +68,10 @@ void main() {
     slow.tick();
     await slow.settled();
     expect(runs, 1);
+  });
+
+  test('refuses fewer than one place, which would never let a try in', () {
+    expect(() => Scheduler(const [], concurrency: 0), throwsArgumentError);
   });
 
   test('runs nothing before the first occurrence', () async {
@@ -207,7 +211,7 @@ void main() {
         )['severity'],
         'ERROR',
       );
-      harness.clock.advance(RunningLease.lease);
+      harness.clock.advance(const Duration(minutes: 2));
       scheduler.tick();
       await scheduler.settled();
       expect(runs, 2, reason: 'nothing of the first try is left running here');
@@ -330,7 +334,13 @@ void main() {
     test('draws the same delay for an occurrence on every instance', () {
       final occurrence = DateTime.utc(2026, 10, 1, 10);
       final delays = {
-        for (var instance = 0; instance < 3; instance++) spread('hourly-report', []).startOf(occurrence),
+        for (var instance = 0; instance < 3; instance++)
+          jitteredStart(
+            'hourly-report',
+            max: const Duration(minutes: 10),
+            occurrence: occurrence,
+            following: occurrence.add(const Duration(hours: 1)),
+          ),
       };
       expect(delays, hasLength(1));
       expect(delays.single, isNot(occurrence));

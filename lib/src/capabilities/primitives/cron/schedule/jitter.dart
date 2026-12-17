@@ -27,7 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show jitteredStart;
 import 'package:meta/meta.dart';
 
 /// A delay before each occurrence of a cron, drawn from its name and its
@@ -46,8 +45,9 @@ import 'package:meta/meta.dart';
 /// different delays, which is what spreads them. The lock and
 /// `CronRun.occurrence` keep the scheduled instant, not the delayed one.
 ///
-/// A cron sets it by cascade, and the loop asks it when an occurrence
-/// starts.
+/// A cron sets it by cascade, and the engine draws the delay of each
+/// occurrence from it, from the 32-bit FNV-1a hash of the UTF-16 code units
+/// of `<name>@<milliseconds>`.
 ///
 /// ```dart
 /// c
@@ -67,25 +67,4 @@ final class Jitter {
 
   /// The longest delay, exclusive.
   final Duration max;
-
-  /// The instant [occurrence] of the cron [name] starts at, the next occurrence
-  /// coming at [following].
-  ///
-  /// The delay stays below both [max] and the time to [following], so that
-  /// occurrences keep their order even when [max] is longer than the period.
-  /// The delay is drawn by the kit of `package:engine`, from the 32-bit
-  /// FNV-1a hash of the UTF-16 code units of `<name>@<milliseconds>`, so
-  /// every instance of the fleet draws the same.
-  ///
-  /// ```dart
-  /// final jitter = Jitter(const Duration(minutes: 10));
-  /// jitter.startOf('report', DateTime.utc(2026, 10, 1, 10), DateTime.utc(2026, 10, 1, 11));
-  /// // 10:09:16.952, the same instant on every instance
-  /// ```
-  DateTime startOf(String name, DateTime occurrence, DateTime following) => jitteredStart(
-    name,
-    max: max,
-    occurrence: occurrence,
-    following: following,
-  );
 }

@@ -30,7 +30,6 @@
 import 'dart:async';
 
 import 'package:fiber_scribe_services/capabilities.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/running_lease.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';
@@ -174,7 +173,7 @@ void main() {
       harness.clock.advance(const Duration(seconds: 30));
       dying.tick();
       await started.future;
-      harness.clock.advance(RunningLease.lease + const Duration(seconds: 1));
+      harness.clock.advance(const Duration(minutes: 2, seconds: 1));
       survivor.tick();
       await pumpEventQueue();
       expect(runs, 2);

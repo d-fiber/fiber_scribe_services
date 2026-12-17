@@ -29,10 +29,15 @@
 
 import 'dart:async';
 
+import 'package:engine/services.dart';
+import 'package:meta/meta.dart';
+
 import '../../../../process/logging/logger.dart';
 import '../../../../types/errors/programming_error.dart';
+import '../../../../types/scope/system.dart';
 import '../../../../types/values/clock.dart';
-import '../../../shared/in_flight.dart';
+import '../../../shared/failure_log.dart';
+import '../../../storage/cache/cache_store.dart';
 import '../cron_client.dart';
 import '../cron_event.dart';
 import '../report/callback_observer.dart';
@@ -41,15 +46,11 @@ import '../report/cron_observer.dart';
 import '../report/log_observer.dart';
 import '../report/observer_chain.dart';
 import '../report/state_observer.dart';
+import '../run/cron_run.dart';
 import '../run/cron_try.dart';
+import '../run/outcome.dart';
 import '../state/cron_state.dart';
 import '../state/state_store.dart';
-import 'occurrence_starter.dart';
-import 'scheduled_cron.dart';
-import 'try_runner.dart';
-
-/// The logger of the crons, whose lines carry the scope `cron`.
-const Logger _log = Logger('cron');
 
 /// The loop of the crons on one instance: it knows when each fires next, and
 /// starts an occurrence once the fleet agrees it is this instance's.
@@ -68,9 +69,11 @@ const Logger _log = Logger('cron');
 ///
 /// The loop decides when. It sleeps until the earliest start or retry of
 /// its crons, thirty seconds at most, wakes, and for each cron starts what is
-/// due: a retry, the latest occurrence, which [OccurrenceStarter] starts after
-/// checking the pause and taking the occurrence lock. [TryRunner] runs a try, and the observers tell the log, the
-/// state and the callbacks how it went. It also pauses, resumes and triggers a
+/// due: a retry, the latest occurrence, started after checking the pause and
+/// taking the occurrence lock; then the try runs, and the observers tell the
+/// log, the state and the callbacks how it went. The engine of scribe decides
+/// all of it; this class gives it the clock, the locks of the cache, the
+/// pauses of the state store, the observers and the work of each cron. It also pauses, resumes and triggers a
 /// cron, and reads their states.
 ///
 /// A project never builds one; `CronCapability.open` does, and `CronCapability.start` and
@@ -95,17 +98,39 @@ final class Scheduler {
   /// the name is the key of their locks, and an [ArgumentError] for a
   /// [concurrency] under one, which would leave every try waiting for ever.
   Scheduler(List<CronClient> crons, {int concurrency = 20})
-    : this._(
-        TryRunner(concurrency: _checked(concurrency), observer: _observer),
-        crons,
-        concurrency,
-      );
+    : this.observing(crons, concurrency: concurrency, observerLimit: defaultObserverLimit);
 
-  /// A scheduler for [crons] whose tries [_runner] runs, at most
-  /// [concurrency] at once.
-  Scheduler._(this._runner, List<CronClient> crons, this.concurrency)
-    : _starter = OccurrenceStarter(_runner, _observer),
-      _crons = _schedule(crons);
+  /// A scheduler for [crons] that waits for its observers [observerLimit] at
+  /// most each time it tells them something, for a test of an observer
+  /// that never returns.
+  @visibleForTesting
+  Scheduler.observing(
+    List<CronClient> crons, {
+    required Duration observerLimit,
+    this.concurrency = 20,
+  }) : _crons = List.unmodifiable(crons) {
+    final opened = CronHandle.open(
+      _SchedulerHost(this),
+      concurrency: concurrency,
+      now: Clock.now(),
+      observerLimit: observerLimit,
+      crons: [
+        for (final cron in _crons)
+          CronDeclared(
+            name: cron.name,
+            schedule: cron.declaredSchedule?.handle,
+            timeout: cron.timeLimit,
+            retries: cron.retryPolicy?.times ?? 0,
+            catchUp: cron.catchUpWindow,
+            jitter: cron.jitterMax,
+          ),
+      ],
+    );
+    _handle = switch (opened) {
+      final CronHandle handle => _sealed(handle),
+      final CronRefused refused => _refuse(refused),
+    };
+  }
 
   /// How many tries run at once on this instance; the others wait for a slot,
   /// first come first served. 20 unless `CronCapability.open` says otherwise.
@@ -120,6 +145,11 @@ final class Scheduler {
   /// past.
   static const Duration minSleep = Duration(milliseconds: 50);
 
+  /// How long a try waits for its observers each time it tells them
+  /// something, thirty seconds: enough for the state to be written and a
+  /// callback to send an alert, short against the minute of a running lease.
+  static const Duration defaultObserverLimit = Duration(seconds: 30);
+
   /// The observers of every try, in the order they are told: the log, then the
   /// state, then the callbacks, so that a callback that reads the state finds the
   /// try it hears about. A new reader of the tries is one more entry here.
@@ -129,61 +159,46 @@ final class Scheduler {
     CallbackObserver(),
   ]);
 
-  /// The crons of this instance, each with its next occurrence and its retry.
-  final List<ScheduledCron> _crons;
+  /// The crons of this instance, in the order they were given.
+  final List<CronClient> _crons;
 
-  /// The runner of the tries, shared by every cron so that they share the slots.
-  final TryRunner _runner;
+  /// The scheduler in the engine, which decides when each cron runs.
+  late final CronHandle _handle;
 
-  /// The step that starts a due occurrence or retry once the fleet gives it
-  /// to this instance.
-  final OccurrenceStarter _starter;
+  /// The runs of the work running, by their number in the engine, which a
+  /// stop or a timeout asks to stop.
+  final Map<int, CronRun> _runs = {};
 
-  /// The work started and not yet ended, which [settled] and [stop] wait for.
-  final InFlight _running = InFlight();
-
-  /// Whether the loop runs: true from [start] to [stop].
-  bool _active = false;
-
-  /// The timer of the next wake, cancelled by [stop].
-  Timer? _timer;
-
-  /// The [concurrency] given, once checked to be at least one.
-  ///
-  /// Throws an [ArgumentError] otherwise.
-  static int _checked(int concurrency) {
-    if (concurrency < 1) {
-      throw ArgumentError.value(
-        concurrency,
-        'concurrency',
-        'must be 1 or more',
-      );
+  /// Seals every cron and answers [handle].
+  CronHandle _sealed(CronHandle handle) {
+    for (final cron in _crons) {
+      cron.seal();
     }
-    return concurrency;
+    return handle;
   }
 
-  /// The crons [crons], each scheduled from now.
-  ///
-  /// Throws a [DuplicateDeclarationError] when two share a name.
-  static List<ScheduledCron> _schedule(List<CronClient> crons) {
-    final names = <String>{};
-    for (final cron in crons) {
-      if (!names.add(cron.name)) {
-        throw DuplicateDeclarationError('cron', cron.name);
-      }
+  /// Throws what [refused] says, sealing the crons up to the one refused
+  /// first, as reading them in order does.
+  Never _refuse(CronRefused refused) {
+    switch (refused.reason) {
+      case CronRefusal.concurrency:
+        throw ArgumentError.value(concurrency, 'concurrency', 'must be 1 or more');
+      case CronRefusal.duplicate:
+        throw DuplicateDeclarationError('cron', _crons[refused.cron].name);
+      case CronRefusal.unscheduled || CronRefusal.endless:
+        for (var index = 0; index <= refused.cron; index++) {
+          _crons[index].seal();
+        }
+        final cron = _crons[refused.cron];
+        if (refused.reason == CronRefusal.unscheduled) cron.scheduled;
+        throw StateError('This pattern has no occurrence in 30 years.');
     }
-    final now = Clock.now();
-    return [for (final cron in crons) ScheduledCron(cron, now)];
   }
 
   /// Starts the loop; a second call does nothing.
   ///
   /// `CronCapability.start` calls it once the migrations ran.
-  void start() {
-    if (_active) return;
-    _active = true;
-    _loop();
-  }
+  void start() => _handle.start();
 
   /// Stops the loop, asks the work running to stop, and waits up to [grace] for
   /// it, work past its timeout included.
@@ -191,20 +206,9 @@ final class Scheduler {
   /// A retry not yet started is dropped, and a try that fails now is not
   /// retried. Work still running when [grace] passes keeps running without
   /// being waited for, and its running lease, no longer renewed, expires on
-  /// its own within `RunningLease.lease`. `CronCapability.close` calls it on `SIGTERM`;
+  /// its own within two minutes, the hold of a running lease. `CronCapability.close` calls it on `SIGTERM`;
   /// Cloud Run kills the container ten seconds later, hence eight by default.
-  Future<void> stop({Duration grace = const Duration(seconds: 8)}) async {
-    _active = false;
-    _timer?.cancel();
-    for (final scheduled in _crons) {
-      scheduled.retry = null;
-    }
-    _runner.stop();
-    await Future.wait([
-      ..._running.futures,
-      ..._runner.overruns,
-    ]).timeout(grace, onTimeout: () => const []);
-  }
+  Future<void> stop({Duration grace = const Duration(seconds: 8)}) => _handle.stop(grace);
 
   /// Starts every occurrence and every retry due by now, and answers how many
   /// it started.
@@ -222,30 +226,7 @@ final class Scheduler {
   /// expect(scheduler.tick(), 1);
   /// await scheduler.settled();
   /// ```
-  int tick() {
-    final now = Clock.now();
-    var started = 0;
-    for (final scheduled in _crons) {
-      if (scheduled.takeRetry(now) case final retry?) {
-        if (retry.isOvertakenAt(now)) {
-          _track(
-            _observer.hear(TrySkipped(retry.attempt, CronSkip.retryDropped)),
-          );
-        } else {
-          _track(_starter.retry(scheduled, retry.attempt));
-          started++;
-        }
-      }
-      if (scheduled.takeDue(now) case final occurrence?) {
-        _track(
-          _starter.fire(scheduled, CronTry(scheduled.cron, occurrence)),
-        );
-        started++;
-      }
-      scheduled.lease?.renewIfDue(now);
-    }
-    return started;
-  }
+  int tick() => _handle.tick(Clock.now());
 
   /// Waits for every occurrence started so far to end or time out, for a test
   /// that checks what the work did.
@@ -253,7 +234,7 @@ final class Scheduler {
   /// Work past its timeout is not waited for, so that this future completes
   /// within the timeouts of the crons even for work that never ends; its slot
   /// and lease stay taken until it does.
-  Future<void> settled() => _running.settled();
+  Future<void> settled() => _handle.settled();
 
   /// The state of each cron, as the fleet last wrote it, in the order they were
   /// given, read in one round trip.
@@ -261,11 +242,18 @@ final class Scheduler {
   /// `CronCapability.states()` calls it; see [CronState] for what each field says.
   Future<List<CronState>> states() async {
     final stored = await StateStore.current.read([
-      for (final scheduled in _crons) scheduled.cron.name,
+      for (final cron in _crons) cron.name,
     ]);
-    final now = Clock.now();
+    final views = _handle.view(Clock.now(), [
+      for (final state in stored) CronStored(isPaused: state.paused, last: state.lastOccurrence),
+    ]);
     return [
-      for (final (index, scheduled) in _crons.indexed) scheduled.stateFrom(stored[index], now),
+      for (var index = 0; index < _crons.length; index++)
+        stored[index].stateOf(
+          name: _crons[index].name,
+          next: views[index].next,
+          overdue: views[index].isOverdue,
+        ),
     ];
   }
 
@@ -277,13 +265,13 @@ final class Scheduler {
   /// ```
   ///
   /// Throws an [ArgumentError] for a cron this scheduler was not given.
-  Future<void> pause(CronClient cron) => StateStore.current.pause(_scheduled(cron).cron.name);
+  Future<void> pause(CronClient cron) => StateStore.current.pause(_crons[_indexOf(cron)].name);
 
   /// Resumes [cron] across the fleet, from its next occurrence; the
   /// occurrences skipped while it was paused are not caught up.
   ///
   /// Throws an [ArgumentError] for a cron this scheduler was not given.
-  Future<void> resume(CronClient cron) => StateStore.current.resume(_scheduled(cron).cron.name);
+  Future<void> resume(CronClient cron) => StateStore.current.resume(_crons[_indexOf(cron)].name);
 
   /// Runs [cron] now, on this instance, paused or not, and answers once its
   /// try ends whether it ran.
@@ -297,14 +285,7 @@ final class Scheduler {
   /// ```
   ///
   /// Throws an [ArgumentError] for a cron this scheduler was not given.
-  Future<bool> trigger(CronClient cron) {
-    final scheduled = _scheduled(cron);
-    final attempt = CronTry(scheduled.cron, Clock.now());
-    _log.info('occurrence triggered', fields: attempt.fields);
-    final work = _runner.run(scheduled, attempt);
-    _track(work);
-    return work;
-  }
+  Future<bool> trigger(CronClient cron) => _handle.trigger(_indexOf(cron), Clock.now());
 
   /// The cron named [name] among those of this scheduler, or null when none
   /// has it.
@@ -318,55 +299,116 @@ final class Scheduler {
   /// if (cron != null) await scheduler.pause(cron);
   /// ```
   CronClient? find(String name) {
-    for (final scheduled in _crons) {
-      if (scheduled.cron.name == name) return scheduled.cron;
+    for (final cron in _crons) {
+      if (cron.name == name) return cron;
     }
     return null;
   }
 
-  /// The schedule of [cron] on this instance.
+  /// The place of [cron] among the crons of this scheduler.
   ///
   /// Throws an [ArgumentError] when this scheduler was not given [cron], a
   /// cron declared but left out of the list given to `CronCapability.open`.
-  ScheduledCron _scheduled(CronClient cron) => _crons.firstWhere(
-    (scheduled) => identical(scheduled.cron, cron),
-    orElse: () => throw ArgumentError.value(
-      cron.name,
-      'cron',
-      'was not given to CronCapability.open',
-    ),
-  );
+  int _indexOf(CronClient cron) {
+    for (var index = 0; index < _crons.length; index++) {
+      if (identical(_crons[index], cron)) return index;
+    }
+    throw ArgumentError.value(cron.name, 'cron', 'was not given to CronCapability.open');
+  }
+}
 
-  /// Keeps [work] in [_running] until it ends, and logs what it throws.
-  ///
-  /// The work never throws on its own, since each boundary below it catches
-  /// what it can throw; what escapes anyway is a fault of the scheduler, logged
-  /// as `cron work failed`, an error with its trace, rather than left as an
-  /// uncaught error of the zone. What [_running] holds never fails, so
-  /// [settled] and [stop] never throw for it.
-  void _track(Future<void> work) => _running.add(
-    work.then<void>(
-      (_) {},
-      onError: (Object error, StackTrace stackTrace) => _log.error(
-        'cron work failed',
-        error: error,
-        stackTrace: stackTrace,
-      ),
-    ),
-  );
+/// What the engine asks of the scheduler: the clock, the locks in the
+/// cache, the pauses in the state store, the observers and the work of each
+/// cron.
+final class _SchedulerHost implements CronHost {
+  /// The host of [_scheduler].
+  const _SchedulerHost(this._scheduler);
 
-  /// Runs [tick], then sleeps until the earliest start or retry of the crons,
-  /// between [minSleep] and [maxSleep], and does it again until [stop].
-  void _loop() {
-    if (!_active) return;
-    tick();
-    final now = Clock.now();
-    final soonest = _crons.isEmpty
-        ? now.add(maxSleep)
-        : _crons.map((scheduled) => scheduled.wake).reduce((a, b) => a.isBefore(b) ? a : b);
-    var sleep = soonest.difference(now);
-    if (sleep > maxSleep) sleep = maxSleep;
-    if (sleep < minSleep) sleep = minSleep;
-    _timer = Timer(sleep, _loop);
+  /// The scheduler served.
+  final Scheduler _scheduler;
+
+  @override
+  DateTime now() => Clock.now();
+
+  @override
+  Future<bool> claim(String key, String token, Duration hold) => CacheStore.current.claim(key, token, hold);
+
+  @override
+  Future<bool> extend(String key, String token, Duration hold) => CacheStore.current.extend(key, token, hold);
+
+  @override
+  Future<void> release(String key, String token) => CacheStore.current.release(key, token);
+
+  @override
+  Future<bool> isPaused(int cron) => StateStore.current.isPaused(_scheduler._crons[cron].name);
+
+  @override
+  Future<void> hear(CronHeard news) => Scheduler._observer.hear(_news(news));
+
+  @override
+  Future<void> work(int run, int cron, DateTime occurrence, int attempt) async {
+    final client = _scheduler._crons[cron];
+    final running = CronRun(
+      system: System.trusted('cron:${client.name}'),
+      occurrence: occurrence,
+      attempt: attempt,
+    );
+    _scheduler._runs[run] = running;
+    try {
+      await Future.sync(() => client.work(running));
+    } finally {
+      _scheduler._runs.remove(run);
+    }
+  }
+
+  @override
+  void cancel(int run) => _scheduler._runs[run]?.cancel();
+
+  @override
+  void log(CronLine line) {
+    final logger = Logger(line.scope);
+    switch (line.level) {
+      case CronLevel.info:
+        logger.info(line.message, fields: line.fields);
+      case CronLevel.warning:
+        logger.warning(line.message, fields: line.fields);
+      case CronLevel.error:
+        logger.error(line.message, fields: line.fields, error: line.error, stackTrace: line.stackTrace);
+      case CronLevel.failure:
+        logger.failure(
+          line.message,
+          line.fields,
+          line.error ?? StateError(line.message),
+          line.stackTrace ?? StackTrace.empty,
+        );
+    }
+  }
+
+  /// The news of the observers that [heard] tells.
+  CronNews _news(CronHeard heard) {
+    final attempt = CronTry(_scheduler._crons[heard.cron], heard.occurrence, number: heard.attempt);
+    switch (heard.kind) {
+      case CronHeardKind.started:
+        return TryStarted(attempt, heard.at!);
+      case CronHeardKind.skipped:
+        return TrySkipped(
+          attempt,
+          CronSkip.values[heard.skip!],
+          error: heard.error,
+          stackTrace: heard.stackTrace,
+        );
+      case CronHeardKind.retried || CronHeardKind.ended:
+        final startedAt = heard.startedAt!;
+        final endedAt = heard.endedAt!;
+        final outcome = switch (heard.end!) {
+          CronEnd.succeeded => Succeeded(startedAt, endedAt),
+          CronEnd.timedOut => TimedOut(startedAt, endedAt),
+          CronEnd.failed => Failed(startedAt, endedAt, heard.error!, heard.stackTrace ?? StackTrace.empty),
+        };
+        if (heard.kind == CronHeardKind.retried && outcome is Failed) {
+          return TryRetried(attempt, outcome, heard.retryAt!);
+        }
+        return TryEnded(attempt, outcome);
+    }
   }
 }

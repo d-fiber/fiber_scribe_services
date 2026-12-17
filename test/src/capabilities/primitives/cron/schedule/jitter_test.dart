@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show jitteredStart;
 import 'package:fiber_scribe_services/src/capabilities/primitives/cron/schedule/jitter.dart';
 import 'package:test/test.dart';
 
@@ -37,16 +38,15 @@ void main() {
 
   test('draws the same start for the same cron and occurrence', () {
     expect(
-      jitter.startOf('report', occurrence, following),
-      Jitter(
-        const Duration(minutes: 10),
-      ).startOf('report', occurrence, following),
+      jitteredStart('report', max: jitter.max, occurrence: occurrence, following: following),
+      jitteredStart('report', max: const Duration(minutes: 10), occurrence: occurrence, following: following),
     );
   });
 
   test('starts within its maximum, and apart for two crons', () {
     final starts = {
-      for (final name in ['alpha', 'bravo', 'charlie', 'delta', 'echo']) jitter.startOf(name, occurrence, following),
+      for (final name in ['alpha', 'bravo', 'charlie', 'delta', 'echo'])
+        jitteredStart(name, max: jitter.max, occurrence: occurrence, following: following),
     };
     expect(starts.length, greaterThan(1));
     for (final start in starts) {
@@ -62,9 +62,7 @@ void main() {
 
   test('stays below the time to the next occurrence', () {
     final soon = occurrence.add(const Duration(minutes: 1));
-    final start = Jitter(
-      const Duration(hours: 1),
-    ).startOf('busy', occurrence, soon);
+    final start = jitteredStart('busy', max: const Duration(hours: 1), occurrence: occurrence, following: soon);
     expect(start.isBefore(soon), isTrue);
   });
 
