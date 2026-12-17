@@ -41,30 +41,6 @@ enum RowOperation {
   /// The operation Postgres names [sql].
   const RowOperation(this.sql);
 
-  /// The operation read from `TG_OP`.
-  ///
-  /// Throws an [ArgumentError] for an operation Postgres does not report to
-  /// a row trigger.
-  factory RowOperation.fromSql(String sql) => values.firstWhere(
-    (operation) => operation.sql == sql,
-    orElse: () => throw ArgumentError.value(sql, 'sql', 'is not an operation'),
-  );
-
   /// The name Postgres gives this operation in `TG_OP`.
   final String sql;
-}
-
-/// The key of the reactions to one operation on one table, `table:OPERATION`,
-/// as the delivery compares `table_name || ':' || operation` in the outbox.
-///
-/// An instance claims, and records as declared, the keys of the reactions
-/// it runs; a plain string would let a key be built another way somewhere
-/// and silently match nothing.
-///
-/// ```dart
-/// ReactionKey('orders', RowOperation.insert).text; // 'orders:INSERT'
-/// ```
-extension type const ReactionKey._(String text) {
-  /// The key of the reactions to [operation] on [table].
-  ReactionKey(String table, RowOperation operation) : text = '$table:${operation.sql}';
 }

@@ -29,30 +29,29 @@
 
 import 'dart:async';
 
-import 'package:engine/kit.dart' show OnChange, TableSchema;
+import 'package:engine/kit.dart' show TableSchema, reactionParents, reactionRetryDelay;
+import 'package:engine/services.dart'
+    show
+        PostgresChange,
+        PostgresFollowLapsed,
+        PostgresReactionEvent,
+        PostgresReactionLevel,
+        PostgresReactionLine,
+        PostgresReactionSession,
+        PostgresReactionTable,
+        PostgresReactions,
+        PostgresRowOperation,
+        PostgresSetting;
 import 'package:meta/meta.dart';
 
 import '../../../process/logging/logger.dart';
 import '../../../process/policy/policy.dart';
-import '../../../types/values/backoff.dart';
+import '../../../types/scope/request_scope.dart';
 import '../connection/transaction.dart';
-import '../database/database.dart';
-import '../sql/raw/column.dart';
-import '../sql/raw/row.dart';
-import '../sql/sql_identifier.dart';
-import 'capture.dart';
-import 'capture_install.dart';
+import '../database/open_pools.dart';
 import 'change_backlog.dart';
 import 'row_operation.dart';
 import 'table_reactions.dart';
-import 'trigger_outbox.dart';
-
-part 'claimed_change.dart';
-part 'delivery_loop.dart';
-part 'table_follows.dart';
-
-/// The logger of the reactions, whose lines carry the scope `trigger`.
-const Logger _log = Logger('trigger');
 
 /// The reactions of the server to the changes of its tables, and the
 /// delivery that runs them from the outbox.
@@ -80,9 +79,9 @@ const Logger _log = Logger('trigger');
 /// instance of the old release starting late deletes nothing of the new
 /// one.
 ///
-/// This class keeps the reactions declared and the facade the database
-/// calls; the statements on the outbox are `TriggerOutbox`, the run of one
-/// claimed change is [_ClaimedChange], and the loop is [_DeliveryLoop].
+/// The engine installs the captures, claims the changes, runs the loop and
+/// keeps the follows; this class keeps the reactions declared, runs the one
+/// each change names, and logs what the engine tells.
 ///
 /// A table declares its reactions, `Postgres.migrate` installs them and
 /// the lifecycle runs the delivery:
@@ -95,13 +94,6 @@ abstract final class Reactions {
   /// What this class holds between calls, in one object, so that
   /// [reset] forgets all of it at once.
   static _ReactionState _state = _ReactionState();
-
-  /// The delivery loop, which [start] and [stop] drive.
-  static final _DeliveryLoop _loop = _DeliveryLoop(deliver);
-
-  /// The longest table name a reaction watches, so that its function,
-  /// `__trigger_<table>__`, fits the 63 bytes of a Postgres name.
-  static const int _longestTable = 51;
 
   /// The longest a change waits in the outbox when the delivery is idle
   /// and nothing woke it: the delay of a change written outside the
@@ -129,10 +121,6 @@ abstract final class Reactions {
   /// The longest wait between two attempts.
   static Duration get maxRetry => Policy.duration('reactions.max_retry_ms');
 
-  /// The wait after each failed attempt of a reaction, from [firstRetry] up
-  /// to [maxRetry].
-  static final Backoff _retryBackoff = Backoff(firstRetry, max: maxRetry);
-
   /// The count past which [backlog] stops counting.
   static int get backlogCountLimit => Policy.count('reactions.backlog_count_limit');
 
@@ -153,41 +141,12 @@ abstract final class Reactions {
   ) {
     final existing = _state.declared[table];
     if (existing != null) return existing as TableReactions<T>;
-    if (schema.view != null) {
-      throw ArgumentError.value(
-        table,
-        'table',
-        'is a view, which no change reaches',
-      );
-    }
-    if (table.contains('.') ||
-        !SqlIdentifier.isValid(table) ||
-        table.length > _longestTable ||
-        table.startsWith('__')) {
-      throw ArgumentError.value(
-        table,
-        'table',
-        'must be a table of the project, whose name is at most 51 characters',
-      );
-    }
+    final parents = reactionParents(table, schema);
     final reactions = TableReactions<T>(table, read);
     _state.declared[table] = reactions;
     _state.textColumns[table] = textColumns;
-    _state.parents[table] = _reachingParents(schema);
+    _state.parents[table] = parents;
     return reactions;
-  }
-
-  /// The tables [schema] references by a key whose delete or update
-  /// changes the rows of [schema], so that a write on them may put a
-  /// change of [schema] in the outbox.
-  static Set<String> _reachingParents(TableSchema schema) {
-    bool reaches(OnChange action) => action != OnChange.noAction && action != OnChange.restrict;
-    return {
-      for (final column in schema.columns)
-        if (column.references case final key? when reaches(key.onDelete) || reaches(key.onUpdate)) key.table,
-      for (final key in schema.foreignKeys)
-        if (reaches(key.onDelete) || reaches(key.onUpdate)) key.table,
-    };
   }
 
   /// Writes the function and the Postgres trigger of every table with a
@@ -204,34 +163,22 @@ abstract final class Reactions {
   static Future<void> install() async {
     final declared = [
       for (final reactions in _state.declared.values)
-        if (reactions.operations.isNotEmpty) reactions,
+        if (reactions.operations.isNotEmpty)
+          PostgresReactionTable(
+            table: reactions.table,
+            operations: _engineOperations(reactions.operations),
+            reacted: _engineOperations(reactions.reacted),
+            textColumns: _state.textColumns[reactions.table] ?? const [],
+            parents: _state.parents[reactions.table] ?? const [],
+          ),
     ];
-    final captures = await installCaptures(declared, _state.textColumns);
+    final installed = await _state.engine.install(_session(), declared, onEvent: _log);
     for (final reactions in _state.declared.values) {
       reactions.seal();
     }
-    _state.claimed = reactionKeys([
-      for (final capture in captures) capture.reactions,
-    ]);
-    _state.settled = [
-      for (final capture in captures)
-        for (final operation in capture.reactions.operations)
-          if (!capture.reactions.reacted.contains(operation)) ReactionKey(capture.table, operation),
-    ];
-    _state.reacted = reactedKeys([
-      for (final capture in captures) capture.reactions,
-    ]);
-    _state.followable = {
-      for (final capture in captures)
-        if (capture.followed.isNotEmpty) capture.table,
-    };
-    _state.wakers = {
-      for (final capture in captures) ...{
-        capture.table,
-        ...?_state.parents[capture.table],
-      },
-    };
-    _state.declaredAt = DateTime.now();
+    _state
+      ..wakers = installed.wakers
+      ..followable = installed.followable;
   }
 
   /// Wakes the delivery once the write just made on [table], or by raw
@@ -272,7 +219,7 @@ abstract final class Reactions {
   /// Takes the next turn of the delivery now, or right after the one
   /// running; does nothing while the delivery is stopped.
   @internal
-  static void wake() => _loop.wake();
+  static void wake() => _state.opened?.wake();
 
   /// Makes the capture of [table] copy every change once the returned
   /// future completes, and keeps it so while [stillFollowed] says a client
@@ -304,11 +251,13 @@ abstract final class Reactions {
     String table, {
     required bool Function() stillFollowed,
     required void Function() onLapse,
-  }) => _state.follows.follow(
-    table,
-    stillFollowed: stillFollowed,
-    onLapse: onLapse,
-  );
+  }) async {
+    final state = _state;
+    if (!state.followable.contains(table)) return true;
+    final follow = await state.engine.follow(_session(), table, onEvent: (event) => _watched(state, event));
+    if (follow.isStarted) state.followers[table] = _Followers(stillFollowed, onLapse);
+    return follow.isFollowed;
+  }
 
   /// Claims a batch of due changes, runs their reactions, deletes in one
   /// statement those whose reaction succeeded, and answers how many it
@@ -322,41 +271,16 @@ abstract final class Reactions {
   /// first records again that this instance reacts to them, so that no other
   /// instance removes their capture while this one runs.
   @internal
-  static Future<int> deliver() async {
-    if (_state.claimed.isEmpty) return 0;
-    final declaredAt = _state.declaredAt;
-    if (declaredAt == null || DateTime.now().difference(declaredAt) >= declarationRefresh) {
-      await declareReactions(_state.claimed, reacted: _state.reacted);
-      _state.declaredAt = DateTime.now();
-    }
-    final rows = await TriggerOutbox.claim(
-      _state.claimed,
-      settled: _state.settled,
-      lease: claimLease,
-      limit: batchSize,
-    );
-    final changes = [for (final row in rows) _ClaimedChange.of(row)];
-    final succeeded = await Future.wait([
-      for (final change in changes) change.run(_state.declared),
-    ]);
-    await TriggerOutbox.deleteAll([
-      for (final (index, change) in changes.indexed)
-        if (succeeded[index] && !change.settled) change.id,
-    ]);
-    return rows.length;
-  }
+  static Future<int> deliver() => _state.engine.deliver(_session(), onEvent: _log);
 
   /// How many changes wait, since when, and how many failed.
-  static Future<ChangeBacklog> backlog() => TriggerOutbox.backlog(countLimit: backlogCountLimit);
+  static Future<ChangeBacklog> backlog() async {
+    final backlog = await _measured(() => PostgresReactions.backlog(_session(), onEvent: _log));
+    return ChangeBacklog(waiting: backlog.waiting, oldest: backlog.oldest, failed: backlog.failed);
+  }
 
   /// Gives every failed change its attempts again, and answers how many.
-  static Future<int> retryFailed() async {
-    final retried = await TriggerOutbox.retryFailed();
-    if (retried > 0) {
-      _log.info('failed changes tried again', fields: {'changes': retried});
-    }
-    return retried;
-  }
+  static Future<int> retryFailed() => _measured(() => PostgresReactions.retryFailed(_session(), onEvent: _log));
 
   /// The wait after the [attempt]th failed attempt: [firstRetry], doubled
   /// at each attempt, up to [maxRetry].
@@ -365,39 +289,118 @@ abstract final class Reactions {
   /// Reactions.retryDelay(1); // 10 seconds
   /// Reactions.retryDelay(3); // 40 seconds
   /// ```
-  static Duration retryDelay(int attempt) => _retryBackoff.after(attempt);
+  static Duration retryDelay(int attempt) => reactionRetryDelay(attempt);
 
   /// Starts the delivery loop, once the reactions are installed; does
   /// nothing when it runs already.
   @internal
-  static void start() => _loop.start();
+  static void start() {
+    final state = _state;
+    if (state.running != null) return;
+    state.running = state.engine.run(_session(), onEvent: _log).whenComplete(() => state.running = null);
+  }
 
   /// Stops the delivery loop, letting the reactions in flight finish, and
   /// stops extending the follows of the tables.
   @internal
-  static Future<void> stop() {
-    _state.follows.stop();
-    return _loop.stop();
+  static Future<void> stop() async {
+    final state = _state;
+    state.opened?.stop();
+    state.followers.clear();
+    await state.running;
   }
 
   /// Follows the tables [lease] ahead, extended every [renewal], instead of
   /// two minutes and thirty seconds, for a test that watches a follow end.
   @visibleForTesting
   static void followFor(Duration lease, {required Duration renewal}) {
-    _state.follows.stop();
-    _state.follows = _TableFollows(lease: lease, renewal: renewal);
+    _state.followers.clear();
+    _state.engine.followFor(lease, renewal: renewal);
   }
 
   /// Forgets every reaction and stops the delivery, for tests.
   @visibleForTesting
   static Future<void> reset() async {
     await stop();
+    _state.opened?.close();
     _state = _ReactionState();
   }
+
+  /// The pool, the settings and the threshold of slow statements the
+  /// statements of the reactions run with.
+  static PostgresReactionSession _session() {
+    final pools = OpenPools.require();
+    return PostgresReactionSession(
+      pool: pools.main.engine,
+      settings: [for (final (name, value) in pools.mainSettings) PostgresSetting(name, value)],
+      slowQuery: pools.slowQuery,
+    );
+  }
+
+  /// Runs [call], one statement, and counts it in the tallies of the
+  /// request it serves, as every statement of the database is.
+  static Future<T> _measured<T>(Future<T> Function() call) async {
+    final watch = Stopwatch()..start();
+    try {
+      return await call();
+    } finally {
+      final scope = RequestScope.current;
+      scope?.tally('db_queries', 1);
+      scope?.tally('db_ms', watch.elapsed.inMicroseconds / 1000);
+    }
+  }
+
+  /// Runs the reaction declared on the table of [change].
+  static Future<void> _react(PostgresChange change) {
+    final reactions =
+        _state.declared[change.table] ?? (throw StateError('No reaction is declared on ${change.table}.'));
+    return reactions.react(
+      RowOperation.values[change.operation.index],
+      id: change.id,
+      at: change.at,
+      before: change.before as Map<String, Object?>?,
+      after: change.after as Map<String, Object?>?,
+    );
+  }
+
+  /// Whether a client of this instance still follows each of [tables],
+  /// held for a table whose follow this instance did not start.
+  static List<bool> _stillFollowed(List<String> tables) => [
+    for (final table in tables) _state.followers[table]?.stillFollowed() ?? true,
+  ];
+
+  /// Logs [event] as the engine asked, or closes the followers of a table
+  /// whose follow lapsed.
+  static void _watched(_ReactionState state, PostgresReactionEvent event) {
+    if (event case PostgresFollowLapsed(:final table)) {
+      state.followers.remove(table)?.onLapse();
+      return;
+    }
+    _log(event);
+  }
+
+  /// Writes the line [event] holds.
+  static void _log(PostgresReactionEvent event) {
+    if (event is! PostgresReactionLine) return;
+    final logger = Logger(event.scope);
+    switch (event.level) {
+      case PostgresReactionLevel.info:
+        logger.info(event.message, fields: event.fields);
+      case PostgresReactionLevel.warning:
+        logger.warning(event.message, fields: event.fields);
+      case PostgresReactionLevel.error:
+        logger.error(event.message, fields: event.fields);
+    }
+  }
+
+  /// [operations] as the engine names them.
+  static Set<PostgresRowOperation> _engineOperations(Set<RowOperation> operations) => {
+    for (final operation in operations) PostgresRowOperation.values[operation.index],
+  };
 }
 
-/// What [Reactions] holds between calls: the reactions declared, what the
-/// last declaration settled, and the follows of the tables.
+/// What [Reactions] holds between calls: the reactions declared, the
+/// reactions of the engine, and the followers of the tables.
 final class _ReactionState {
   /// The reactions declared, by table.
   final Map<String, TableReactions<Object?>> declared = {};
@@ -408,33 +411,39 @@ final class _ReactionState {
 
   /// The tables each table declared references by a key whose delete or
   /// update changes its own rows, `CASCADE`, `SET NULL` or `SET DEFAULT`.
-  final Map<String, Set<String>> parents = {};
-
-  /// The reaction keys this instance installed and claims.
-  List<ReactionKey> claimed = const [];
-
-  /// The keys of [claimed] that only a watcher is told of, whose changes
-  /// the delivery deletes as it claims them.
-  List<ReactionKey> settled = const [];
-
-  /// The keys of [claimed] a reaction of the project is declared to.
-  List<ReactionKey> reacted = const [];
-
-  /// The tables whose capture copies an operation only while they are
-  /// followed, which [Reactions.follow] extends.
-  Set<String> followable = const {};
+  final Map<String, List<String>> parents = {};
 
   /// The tables whose committed writes wake the delivery ([Reactions.written]):
   /// each table this instance captures, and each table one of them references
   /// by a key that reaches its rows.
   Set<String> wakers = const {};
 
-  /// When this instance last recorded [claimed] in
-  /// `__trigger_declared__`, which [Reactions.deliver] does again after
-  /// `declarationRefresh`.
-  DateTime? declaredAt;
+  /// The tables whose capture copies an operation only while they are
+  /// followed, which [Reactions.follow] extends.
+  Set<String> followable = const {};
 
-  /// The tables the clients of this instance follow, which [Reactions.follow]
-  /// adds to.
-  _TableFollows follows = _TableFollows();
+  /// The followers of each table whose follow this instance started.
+  final Map<String, _Followers> followers = {};
+
+  /// The delivery loop while it runs, which completes once it stopped.
+  Future<void>? running;
+
+  /// The reactions of the engine, once opened.
+  PostgresReactions? opened;
+
+  /// The reactions of the engine, opened at their first use.
+  PostgresReactions get engine =>
+      opened ??= PostgresReactions(onChange: Reactions._react, stillFollowed: Reactions._stillFollowed);
+}
+
+/// The clients of this instance that follow a table.
+final class _Followers {
+  /// The followers [stillFollowed] counts, [onLapse] closes.
+  const _Followers(this.stillFollowed, this.onLapse);
+
+  /// Whether a client of this instance still follows the table.
+  final bool Function() stillFollowed;
+
+  /// What closes the sockets of the followers once the lease ended.
+  final void Function() onLapse;
 }
