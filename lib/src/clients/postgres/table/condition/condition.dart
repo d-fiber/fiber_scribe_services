@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show MembershipSchema, PolicySchema;
+import 'package:engine/kit.dart' show SqlParameter, SqlTemplate, SqlText, SqlValue;
 import 'package:meta/meta.dart';
 
 import '../../sql/sql_statement.dart';
@@ -116,7 +116,7 @@ Set<String>? columnsRead(Condition condition) => switch (condition) {
   Negation(:final condition) => columnsRead(condition),
   Conjunction(:final conditions) || Disjunction(:final conditions) => _columnsOfAll(conditions),
   MatchesNothing() => const {},
-  OwnedRows() || GrantedRows() || GroupMembership() || RelatedRows() || Keyset() => null,
+  AccessCondition() || RelatedRows() || Keyset() => null,
 };
 
 /// The columns every one of [conditions] reads, or null when one of them

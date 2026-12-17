@@ -73,10 +73,7 @@ base mixin _RowInserts<
   ///
   /// It is `INSERT ... ON CONFLICT DO NOTHING`: a row another caller holds,
   /// past the owner filter, is passed over as well, never replaced.
-  Future<WriteResult<List<T>>> insertMissing(List<D> values) => _insert(
-    values,
-    conflict: (statement, columns) => statement.write(' ON CONFLICT DO NOTHING'),
-  );
+  Future<WriteResult<List<T>>> insertMissing(List<D> values) => _insert(values, conflict: InsertConflict.ignore);
 
   /// Writes every row of [values], [batchSize] at a time, all or none, and
   /// answers how many it wrote.
@@ -110,12 +107,7 @@ base mixin _RowInserts<
         Future<void> flush() async {
           if (batch.isEmpty) return;
           total += _accepted(
-            await _insertStatement(List.of(batch), null).then(
-              (statement) => WriteFailure.capture(
-                table.name,
-                () async => (await execute(statement)).affectedRows,
-              ),
-            ),
+            await _insertRows(List.of(batch), InsertConflict.fail, (result) => result.affectedRows),
           );
           batch.clear();
         }
@@ -132,33 +124,34 @@ base mixin _RowInserts<
     }
   }
 
-  /// Writes [values] as new rows in one statement, with [conflict] writing
-  /// what a row whose key or unique value is taken does, given the columns
-  /// written, and answers the rows as stored.
+  /// Writes [values] as new rows in one statement, doing [conflict] with a
+  /// row whose key or unique value is taken, and answers the rows as
+  /// stored.
   Future<WriteResult<List<T>>> _insert(
     List<D> values, {
-    void Function(SqlStatement statement, List<String> columns)? conflict,
+    InsertConflict conflict = InsertConflict.fail,
   }) async {
     if (values.isEmpty) return const Written([]);
-    return _insertStatement(values, conflict).then((statement) {
-      statement.write(' RETURNING ${rowExpression()} AS row');
-      return WriteFailure.capture(table.name, () async {
-        final result = await execute(statement);
-        return [for (final row in result) read(row)];
-      });
-    });
+    return _insertRows(
+      values,
+      conflict,
+      (result) => [for (final row in result) read(row)],
+      returning: ' RETURNING ${rowExpression()} AS row',
+    );
   }
 
-  /// The statement that writes [values] as new rows, with [conflict]
-  /// writing what a row whose key or unique value is taken does; the
-  /// refusal of a value its column cannot hold, or of a row the caller may
-  /// not write.
+  /// Writes [values] as new rows, doing [conflict] with a row whose key or
+  /// unique value is taken, and answers what [answer] reads of the result
+  /// of the statement, which ends with [returning]; the refusal of a value
+  /// its column cannot hold, or of a row the caller may not write.
   ///
   /// Throws an [ArgumentError] past [TableSession.maxBatch] values.
-  WriteResult<SqlStatement> _insertStatement(
+  Future<WriteResult<R>> _insertRows<R>(
     List<D> values,
-    void Function(SqlStatement statement, List<String> columns)? conflict,
-  ) {
+    InsertConflict conflict,
+    R Function(PostgresAnswer result) answer, {
+    String returning = '',
+  }) async {
     refuseView();
     _requireBatch(values.length, 'values');
     final rows = <Map<String, Object?>>[];
@@ -170,11 +163,12 @@ base mixin _RowInserts<
           return Rejected(refusal);
       }
     }
-    final columns = _set(rows);
-    final statement = SqlStatement();
-    _writeInsert(statement, columns, TableSession.encodeJson(rows), many: true);
-    conflict?.call(statement, columns);
-    return Written(statement);
+    return _runWritten(
+      table.access.insert(caller, unscoped: system != null, conflict: conflict, columns: _set(rows)),
+      [TableSession.encodeJson(rows)],
+      answer,
+      returning: returning,
+    );
   }
 }
 

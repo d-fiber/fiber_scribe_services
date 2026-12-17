@@ -262,7 +262,7 @@ void main() {
 
         expect(await countAs(RowScope.owner(alice)), 2);
         expect(await countAs(RowScope.owner(bob)), 1);
-        expect(await countAs(const RowScope.nobody()), 1);
+        expect(await countAs(RowScope.nobody()), 1);
         expect(await countAs(RowScope.owner(bob, role: 'editor')), 2);
       },
     );

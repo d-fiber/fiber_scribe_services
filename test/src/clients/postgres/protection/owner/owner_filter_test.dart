@@ -746,13 +746,13 @@ void main() {
         await Postgres.execute(
           'SET LOCAL enable_seqscan = off',
           const [],
-          scope: const RowScope.system(),
+          scope: RowScope.system(),
         );
         final rows = await Postgres.execute(
           'EXPLAIN SELECT ctid FROM teams '
           "WHERE deleted_at < now() - interval '30 days' LIMIT 1000",
           const [],
-          scope: const RowScope.system(),
+          scope: RowScope.system(),
         );
         return [for (final row in rows) row[0]! as String].join('\n');
       });
@@ -890,8 +890,8 @@ void main() {
                 )).single[0]!
                 as int;
         expect(await countAs(RowScope.owner(alice)), 1);
-        expect(await countAs(const RowScope.nobody()), 0);
-        expect(await countAs(const RowScope.system()), 2);
+        expect(await countAs(RowScope.nobody()), 0);
+        expect(await countAs(RowScope.system()), 2);
         await expectLater(
           Postgres.execute(
             'INSERT INTO orders (id, owner_id, status, total) '

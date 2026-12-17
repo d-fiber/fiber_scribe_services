@@ -67,15 +67,14 @@ abstract base class _TableAccess<
   /// Every row this session lets the caller reach.
   Query<T, W, U> get all;
 
-  /// Whose rows this session may reach, decided now from the request.
+  /// Who this session reads and writes for, as the owner filter reads it:
+  /// the account of the request, or no account.
   @internal
-  OwnerScope scope() => OwnerScope.resolve(
-    table: table.name,
-    ownerColumn: table.owner,
-    members: table.schema.members,
-    unscoped: system != null,
-    hasPolicies: table.schema.policies.isNotEmpty || (table.schema.view?.materialized ?? false),
-  );
+  AccessCaller get caller => switch (RequestScope.current?.caller) {
+    null => const AccessCaller.outside(),
+    AuthenticatedCaller(:final id, :final role) => AccessCaller.account(id, role),
+    _ => const AccessCaller.anonymous(),
+  };
 
   /// Refuses a write on a view, which takes none.
   ///
@@ -83,8 +82,7 @@ abstract base class _TableAccess<
   /// otherwise.
   @internal
   void refuseView() {
-    if (table.schema.view == null) return;
-    throw StateError('${table.name} is a view, which takes no write.');
+    if (table.access.writeRefusal case final message?) throw StateError(message);
   }
 
   /// The condition every row this session reaches meets, to read, or to
@@ -93,37 +91,34 @@ abstract base class _TableAccess<
   /// It is the rows of the caller, or of its groups, together with those
   /// each policy granted to the caller adds; [MatchesNothing] when there
   /// are none. The row-level security of Postgres reads the same grants.
+  ///
+  /// Throws an [UnscopedAccessError] for a table that belongs to its owners
+  /// reached outside a request by a session that proved nothing.
   @internal
-  Condition? reach({required bool write}) {
-    final scope = this.scope();
-    if (scope.reachesEveryRow) return null;
-    final reached = <Condition>[?scope.ownedRows(write: write)];
-    for (final policy in grantedTo(
-      RequestScope.current?.caller,
-      write: write,
-    )) {
-      if (policy.column == null) return null;
-      reached.add(GrantedRows(policy));
-    }
-    return switch (reached) {
-      [] => const MatchesNothing(),
-      [final only] => only,
-      _ => Disjunction(reached),
-    };
-  }
+  Condition? reach({required bool write}) =>
+      switch (table.access.reach(caller, unscoped: system != null, write: write)) {
+        EveryRow() => null,
+        NoRow() => const MatchesNothing(),
+        ReachedRows(:final condition) => AccessCondition(condition),
+        UnscopedReach() => throw UnscopedAccessError(table.name),
+      };
 
-  /// The policies of the table that grant rows to [caller], to read, or to
-  /// write when [write].
+  /// The statement of a write the kit decided, [written], or the refusal of
+  /// a caller who may write no row; null when it writes nothing.
+  ///
+  /// Throws a [StateError] for a write on a view or a transfer on a table
+  /// without owner, an [ArgumentError] for a write that sets nothing, and
+  /// an [UnscopedAccessError] for a table that belongs to its owners written
+  /// outside a request by a session that proved nothing.
   @internal
-  Iterable<PolicySchema> grantedTo(Caller? caller, {required bool write}) {
-    final (signedIn, role) = switch (caller) {
-      AuthenticatedCaller(:final role) => (true, role),
-      _ => (false, null),
-    };
-    return table.schema.policies.where(
-      (policy) => (policy.write || !write) && policy.grants(signedIn: signedIn, role: role),
-    );
-  }
+  WriteResult<WriteStatement?> decided(AccessWritten written) => switch (written) {
+    WriteStatement() => Written(written),
+    WriteNothing() => const Written(null),
+    WriteDenied(:final message) => Rejected(Refusal.denied(message)),
+    WriteError(:final message) => throw StateError(message),
+    WriteInvalid(:final message) => throw ArgumentError(message),
+    WriteUnscoped() => throw UnscopedAccessError(table.name),
+  };
 
   /// Runs [statement] where this session runs, counted and timed for the
   /// request it serves as `Postgres.measured` does.
@@ -163,18 +158,17 @@ abstract base class _TableAccess<
     bool fromReplica = false,
   }) async {
     if (statement.holdsNul) throw _nulText;
+    final run = table.access.run(caller, system: system != null, scoped: statement.scoped, sql: statement.text);
     try {
       final result = await Postgres.measured(
         table.name,
         statement.text,
-        () => _run(statement, fromReplica: fromReplica),
+        () => _run(statement, run, fromReplica: fromReplica),
       );
-      if (!_reads(statement)) Reactions.written(table.name);
+      if (!run.isRead) Reactions.written(table.name);
       return result;
     } on PostgresServerError catch (error) {
-      if (!_reads(statement) || table.schema.view != null || !SqlState.of(error).isDataException) {
-        rethrow;
-      }
+      if (!table.access.isUnreadable(reads: run.isRead, code: error.code)) rethrow;
       _log.warning(
         'read refused for a value its column cannot read',
         fields: {'table': table.name, 'code': error.code},
@@ -189,8 +183,8 @@ abstract base class _TableAccess<
     'a text holds the character U+0000, which no column stores',
   );
 
-  /// Runs [statement] on the pool or past the owner filter, as the table
-  /// and the session say.
+  /// Runs [statement] on the pool, or under the settings of the row-level
+  /// security, as the kit decided in [run].
   ///
   /// A statement runs plain, in one round trip and without the settings of
   /// its caller, only when nothing it reaches reads them: a table without
@@ -200,13 +194,12 @@ abstract base class _TableAccess<
   /// the change; plain, it would name nobody, or whoever the transaction
   /// last ran a statement for.
   Future<PostgresAnswer> _run(
-    SqlStatement statement, {
+    SqlStatement statement,
+    AccessRun run, {
     required bool fromReplica,
   }) {
-    if (!table.schema.guarded &&
-        table.schema.view == null &&
-        !statement.scoped &&
-        !(table.schema.audited && !_reads(statement))) {
+    final settings = run.settings;
+    if (settings == null) {
       return Postgres.plain(
         statement.text,
         statement.parameters,
@@ -214,23 +207,15 @@ abstract base class _TableAccess<
       );
     }
     final past = system;
-    if (past != null) {
+    if (run.isBypass && past != null) {
       Postgres.recordBypass(past, table.name, statement.text);
     }
     return Postgres.execute(
       statement.text,
       statement.parameters,
       fromReplica: fromReplica,
-      scope: past != null ? const RowScope.system() : RowScope.of(RequestScope.current?.caller),
+      scope: RowScope.of(settings),
     );
-  }
-
-  /// Whether [statement] only reads, which a statement of a table always
-  /// says by its first word, `SELECT` or `EXPLAIN`; a write starts with
-  /// `INSERT`, `UPDATE` or `DELETE`.
-  static bool _reads(SqlStatement statement) {
-    final text = statement.text;
-    return text.startsWith('SELECT ') || text.startsWith('EXPLAIN ');
   }
 
   /// The JSON of a row of the table under its alias, `to_jsonb` with each
@@ -241,123 +226,12 @@ abstract base class _TableAccess<
   /// sets for the statement, so the rule is the one the row-level security
   /// reads.
   @internal
-  String rowExpression() {
-    final text = table.textColumns.toSet();
-    return rowJsonSql(TableSession.alias, {
-      for (final column in table.schema.columns)
-        if (column.readers != null || text.contains(column.name)) column.name: _valueSql(column, text),
-    });
-  }
-
-  /// The SQL of the value of [column] in [rowExpression]: as text when it
-  /// is one of [text], and null to a caller who may not read it.
-  String _valueSql(ColumnSchema column, Set<String> text) {
-    final value = text.contains(column.name)
-        ? textValueSql(TableSession.alias, column.name)
-        : '${TableSession.alias}.${SqlIdentifier.quote(column.name)}';
-    if (column.readers == null) return value;
-    return 'CASE WHEN ${table.schema.readableSql(column)} THEN $value END';
-  }
+  String rowExpression() => table.access.row;
 
   /// The model of a row, by the name of its columns, whose `row` column
   /// holds [rowExpression].
   @internal
   T read(PostgresRow row) => table.read(row.toColumnMap()['row']! as Map<String, Object?>);
-
-  /// Writes ` (c1, c2) = (SELECT c1, c2 FROM jsonb_populate_record(...))`,
-  /// which sets [columns] to their values in the JSON [json], each cast to
-  /// the type of its column by Postgres, adds each of [increments] to its
-  /// column, adds one to the version column of the table, and sets its time
-  /// of change to now, when it has them.
-  @internal
-  void writeAssignment(
-    SqlStatement statement,
-    List<String> columns,
-    String json, {
-    Map<String, num> increments = const {},
-  }) {
-    var first = true;
-    void separate() {
-      if (!first) statement.write(',');
-      first = false;
-    }
-
-    if (columns.isNotEmpty) {
-      separate();
-      _writeColumns(statement, columns);
-      statement.write(' = (SELECT');
-      _writeColumns(statement, columns, parenthesized: false);
-      _writeRecords(statement, json, many: false);
-      statement.write(')');
-    }
-    for (final MapEntry(key: column, value: delta) in increments.entries) {
-      separate();
-      final name = SqlIdentifier.quote(column);
-      statement
-        ..write(' $name = ${TableSession.alias}.$name + ')
-        ..writeParameter(delta);
-    }
-    for (final stamp in _changeStamps()) {
-      separate();
-      statement.write(' $stamp');
-    }
-  }
-
-  /// The assignments that count a write on a row of the table: one more on
-  /// its version column, and now on its time of change, for those it has.
-  ///
-  /// Every update and every upsert that replaces a row writes them, so that
-  /// a caller holding the row as it was read sees, by its version, that it
-  /// changed.
-  ///
-  /// ```dart
-  /// _changeStamps(); // ['"version" = t."version" + 1', '"changed_at" = now()']
-  /// ```
-  List<String> _changeStamps() => [
-    if (table.schema.version case final column?)
-      '${SqlIdentifier.quote(column)} = ${TableSession.alias}.${SqlIdentifier.quote(column)} + 1',
-    if (table.schema.changedAt case final column?) '${SqlIdentifier.quote(column)} = now()',
-  ];
-
-  /// Writes ` FROM jsonb_populate_record(NULL::"table", $n::jsonb)`, the row
-  /// the JSON object [json] holds, or `jsonb_populate_recordset` for the
-  /// rows of the JSON array [json] when [many].
-  ///
-  /// Postgres casts each value to the type of its column, so the values of
-  /// every write travel as one parameter whatever their number.
-  void _writeRecords(
-    SqlStatement statement,
-    String json, {
-    required bool many,
-  }) {
-    statement
-      ..write(
-        many ? ' FROM jsonb_populate_recordset(NULL::' : ' FROM jsonb_populate_record(NULL::',
-      )
-      ..writeIdentifier(table.name)
-      ..write(', ')
-      ..writeParameter(json)
-      ..write('::jsonb)');
-  }
-
-  /// Writes `INSERT INTO "table" AS t (c1, c2) SELECT c1, c2 FROM ...`,
-  /// which inserts the [columns] of the row, or the rows when [many], that
-  /// [json] holds, as [_writeRecords] reads them.
-  void _writeInsert(
-    SqlStatement statement,
-    List<String> columns,
-    String json, {
-    required bool many,
-  }) {
-    statement
-      ..write('INSERT INTO ')
-      ..writeIdentifier(table.name)
-      ..write(' AS ${TableSession.alias}');
-    _writeColumns(statement, columns);
-    statement.write(' SELECT');
-    _writeColumns(statement, columns, parenthesized: false);
-    _writeRecords(statement, json, many: many);
-  }
 
   /// The row [value] writes, claimed for the scope of this session: its
   /// owner filled with the caller when it is empty.
@@ -367,6 +241,9 @@ abstract base class _TableAccess<
   /// table where the caller may write no row; a policy that grants the
   /// caller rows to write lets a row of another owner through, and the
   /// row-level security still checks it against the policy.
+  ///
+  /// Throws an [UnscopedAccessError] for a table that belongs to its owners
+  /// written outside a request by a session that proved nothing.
   WriteResult<Map<String, Object?>> _claimedRow(D value) {
     final Map<String, Object?> row;
     try {
@@ -374,28 +251,32 @@ abstract base class _TableAccess<
     } on ColumnValueError catch (error) {
       return Rejected(TableSession.refusalOf(error));
     }
-    final claimed = scope().claim(
-      row,
-      granted: grantedTo(RequestScope.current?.caller, write: true).isNotEmpty,
-    );
-    return claimed == null ? const Rejected(_notYours) : Written(claimed);
+    final owner = table.owner;
+    return switch (table.access.claim(caller, unscoped: system != null, owner: owner == null ? null : row[owner])) {
+      KeptRow() => Written(row),
+      FilledRow(:final column, :final owner) => Written({...row, column: owner}),
+      RefusedRow(:final message) => Rejected(Refusal.denied(message)),
+      UnscopedClaim() => throw UnscopedAccessError(table.name),
+    };
   }
-}
 
-/// Writes [columns] into [statement], each name checked, between
-/// parentheses when [parenthesized], each after [prefix].
-void _writeColumns(
-  SqlStatement statement,
-  List<String> columns, {
-  bool parenthesized = true,
-  String prefix = '',
-}) {
-  statement.write(parenthesized ? ' (' : ' ');
-  for (final (index, name) in columns.indexed) {
-    if (index > 0) statement.write(', ');
-    statement
-      ..write(prefix)
-      ..writeIdentifier(name);
+  /// Runs the statement of a write on keys or rows, [written], with the
+  /// values [values] it names, and answers what [answer] reads of its
+  /// result.
+  Future<WriteResult<R>> _runWritten<R>(
+    AccessWritten written,
+    List<Object?> values,
+    R Function(PostgresAnswer result) answer, {
+    String returning = '',
+  }) async {
+    switch (decided(written)) {
+      case Rejected(:final refusal):
+        return Rejected(refusal);
+      case Written(value: final decided):
+        final statement = SqlStatement();
+        writeTemplate(statement, decided!.head, values);
+        statement.write(returning);
+        return WriteFailure.capture(table.name, () async => answer(await execute(statement)));
+    }
   }
-  if (parenthesized) statement.write(')');
 }

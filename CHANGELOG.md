@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.5
+
+- The engine at `engine-v1.8.0`, which decides the owner filter and writes the statements
+  of the writes of a table: the rows a caller reaches, its own, those of its groups and
+  those a policy grants; the owner a row it writes receives, or its refusal; whether a
+  statement runs plain or under the settings of the row-level security, and whether it is
+  journaled as a bypass; the update, delete, purge, restore and transfer of a query, the
+  inserts, the upserts and `updateEach`; the export of the rows of an account; and the
+  bounds of the values a column holds. Their behaviour is unchanged; Dart keeps the values,
+  numbers the parameters and runs each statement.
+
 ## 3.2.4
 
 - The engine at `engine-v1.7.0`, which decides the life cycle of a server: which

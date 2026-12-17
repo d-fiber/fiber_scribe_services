@@ -28,6 +28,16 @@
 // in legal action.
 
 import 'package:decimal/decimal.dart';
+import 'package:engine/kit.dart'
+    show
+        columnBitsProblem,
+        columnBlankProblem,
+        columnCharactersProblem,
+        columnIntProblem,
+        columnLengthProblem,
+        columnNumericProblem,
+        columnOneOfProblem,
+        columnRangeProblem;
 import 'package:meta/meta.dart';
 
 /// A value that its column cannot hold, found before the write is sent.
@@ -62,16 +72,8 @@ final class ColumnValueError implements Exception {
 /// pgLimitLength('𝔸𝔹', 2, 'code'); // '𝔸𝔹', two characters in four UTF-16 units
 /// pgLimitLength('𝔸𝔹𝔸', 2, 'code'); // throws
 /// ```
-T pgLimitLength<T extends String>(T value, int length, String field) {
-  final characters = value.runes.length;
-  if (characters > length) {
-    throw ColumnValueError(
-      field,
-      'holds at most $length characters, not $characters',
-    );
-  }
-  return value;
-}
+T pgLimitLength<T extends String>(T value, int length, String field) =>
+    _checked(value, field, columnLengthProblem(value, length));
 
 /// [value], a number of at most [precision] digits with at most [scale]
 /// after the point, for a `numeric(precision, scale)` column.
@@ -84,29 +86,7 @@ T pgLimitNumeric<T extends String>(
   int precision,
   int scale,
   String field,
-) {
-  final match = RegExp(r'^[+-]?(\d*)(?:\.(\d*))?$').firstMatch(value);
-  final whole = match?.group(1) ?? '';
-  final fraction = match?.group(2) ?? '';
-  if (match == null || whole.isEmpty && fraction.isEmpty) {
-    if (value == 'NaN') return value;
-    throw ColumnValueError(field, 'is not a number');
-  }
-  final digits = whole.replaceFirst(RegExp('^0+'), '').length;
-  if (digits > precision - scale) {
-    throw ColumnValueError(
-      field,
-      'holds at most ${precision - scale} digits before the point',
-    );
-  }
-  if (fraction.length > scale) {
-    throw ColumnValueError(
-      field,
-      'holds at most $scale digits after the point',
-    );
-  }
-  return value;
-}
+) => _checked(value, field, columnNumericProblem(value, precision, scale));
 
 /// [value], for a `numeric` column of [precision] digits, [scale] of them
 /// after the point, checked as [pgLimitNumeric] checks its text.
@@ -132,78 +112,40 @@ T pgLimitBits<T extends String>(
   int? length,
   String field, {
   bool exact = false,
-}) {
-  if (!RegExp(r'^[01]*$').hasMatch(value)) {
-    throw ColumnValueError(field, 'holds only the digits 0 and 1');
-  }
-  if (length != null && (exact ? value.length != length : value.length > length)) {
-    throw ColumnValueError(
-      field,
-      exact ? 'holds exactly $length bits' : 'holds at most $length bits',
-    );
-  }
-  return value;
-}
+}) => _checked(value, field, columnBitsProblem(value, length, exact: exact));
 
 /// [value], an integer that fits in [bits] bits, for a `smallint` (16) or
 /// an `integer` (32) column.
 ///
 /// Throws a [ColumnValueError] on [field] otherwise.
-T pgLimitInt<T extends int>(T value, int bits, String field) {
-  final max = (1 << (bits - 1)) - 1;
-  if (value > max || value < -max - 1) {
-    throw ColumnValueError(field, 'holds a number from ${-max - 1} to $max');
-  }
-  return value;
-}
+T pgLimitInt<T extends int>(T value, int bits, String field) => _checked(value, field, columnIntProblem(value, bits));
 
 /// [value], checked against the bounds [min] and [max] of the `Check` of
 /// its column before it is sent.
 ///
 /// Throws a [ColumnValueError] naming [field] for a value out of bounds.
-T pgCheckRange<T extends num>(T value, num? min, num? max, String field) {
-  if (min != null && value < min) {
-    throw ColumnValueError(field, 'is at least $min');
-  }
-  if (max != null && value > max) {
-    throw ColumnValueError(field, 'is at most $max');
-  }
-  return value;
-}
+T pgCheckRange<T extends num>(T value, num? min, num? max, String field) =>
+    _checked(value, field, columnRangeProblem(value, min, max));
 
 /// [value], checked to be one of [values], the check `oneOf` of its
 /// column.
 ///
 /// Throws a [ColumnValueError] naming [field] for another value.
-T pgCheckOneOf<T extends String>(T value, List<String> values, String field) {
-  if (!values.contains(value)) {
-    throw ColumnValueError(field, 'is one of ${values.join(', ')}');
-  }
-  return value;
-}
+T pgCheckOneOf<T extends String>(T value, List<String> values, String field) =>
+    _checked(value, field, columnOneOfProblem(value, values));
 
 /// [value], checked to hold something other than spaces, the
 /// check `notBlank` of its column.
 ///
 /// Throws a [ColumnValueError] naming [field] for a blank text.
-T pgCheckNotBlank<T extends String>(T value, String field) {
-  if (value.trim().isEmpty) {
-    throw ColumnValueError(field, 'is not blank');
-  }
-  return value;
-}
+T pgCheckNotBlank<T extends String>(T value, String field) => _checked(value, field, columnBlankProblem(value));
 
 /// [value], checked to hold from [min] to [max] characters, the
 /// check `length` of its column, counted as Postgres counts them.
 ///
 /// Throws a [ColumnValueError] naming [field] for a text out of bounds.
-T pgCheckLength<T extends String>(T value, int min, int max, String field) {
-  final length = value.runes.length;
-  if (length < min || length > max) {
-    throw ColumnValueError(field, 'holds $min to $max characters');
-  }
-  return value;
-}
+T pgCheckLength<T extends String>(T value, int min, int max, String field) =>
+    _checked(value, field, columnCharactersProblem(value, min, max));
 
 /// [value], checked to match [pattern], the check `matches` of its
 /// column; Postgres checks it again with its own reading of the pattern.
@@ -214,5 +156,13 @@ T pgCheckMatches<T extends String>(T value, String pattern, String field) {
   if (!RegExp(pattern).hasMatch(value)) {
     throw ColumnValueError(field, 'matches $pattern');
   }
+  return value;
+}
+
+/// [value], when the kit found no [problem] with it.
+///
+/// Throws a [ColumnValueError] naming [field] with the [problem] otherwise.
+T _checked<T>(T value, String field, String? problem) {
+  if (problem != null) throw ColumnValueError(field, problem);
   return value;
 }

@@ -168,7 +168,7 @@ abstract final class Postgres {
         'REFRESH MATERIALIZED VIEW ${concurrently ? 'CONCURRENTLY ' : ''}'
         '${SqlIdentifier.quote(view.name)}';
     recordBypass(system, view.name, sql);
-    await execute(sql, const [], scope: const RowScope.system());
+    await execute(sql, const [], scope: RowScope.system());
   }
 
   /// The last [limit] changes of the row of [table] whose key is [key],
@@ -526,7 +526,7 @@ abstract final class Postgres {
       () => execute(
         sql,
         parameters,
-        scope: const RowScope.system(),
+        scope: RowScope.system(),
         trusted: false,
       ),
     );

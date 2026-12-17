@@ -27,26 +27,24 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show TableSchema;
+import 'package:engine/kit.dart' show TableExport, tableExport;
 
 import '../../database/database.dart';
 import '../../evolution/migrations/migrations.dart';
-import '../../sql/row_json.dart';
-import '../../sql/sql_identifier.dart';
 import '../encryption/column_keys.dart';
 import 'row_scope.dart';
 
-/// Every row that the account [ownerId] owns, table by table, a thousand
-/// rows at a time in the order of the key, without its secrets and
-/// decrypted.
+/// Every row that the account [ownerId] owns, table by table, a page at a
+/// time in the order of the key, without its secrets and decrypted.
 ///
 /// The caller, `Postgres.exportOwner`, holds the proof that the rows are
 /// read past the owner filter, and journals it.
 ///
 /// Only the tables registered with [Migrations] that have both an owner
 /// column and a primary key are read; a table shared through `@Members`,
-/// whose rows belong to a group, is not. Each row comes as `to_jsonb`, with
-/// each `numeric` column as text so that no digit is lost. The pages follow
+/// whose rows belong to a group, is not. The kit writes the statements of
+/// each table (`tableExport`): each row comes as `to_jsonb`, with each
+/// `numeric` column as text so that no digit is lost, and the pages follow
 /// the whole primary key, compared as a row, so a composite key whose first
 /// column repeats across a page boundary loses no row, and a row inserted
 /// meanwhile with a key already passed is not exported.
@@ -58,57 +56,30 @@ import 'row_scope.dart';
 /// ```
 Stream<(String, Map<String, Object?>)> exportOwnerRows(String ownerId) async* {
   for (final schema in Migrations.tables) {
-    final owner = schema.owner;
-    final keys = [
-      for (final key in schema.primaryKey) 't.${SqlIdentifier.quote(key)}',
-    ];
-    if (owner == null || keys.isEmpty) continue;
-    final table = SqlIdentifier.quote(schema.name);
-    final keyList = keys.join(', ');
-    final pastKey =
-        '($keyList) > '
-        '(${[for (var i = 0; i < keys.length; i++) '\$${i + 2}'].join(', ')})';
-    final row = rowJsonSql('t', {
-      for (final column in schema.textColumns) column: textValueSql('t', column),
-    });
+    final export = tableExport(schema);
+    if (export == null) continue;
     List<Object?>? after;
     while (true) {
-      final answer = await Postgres.execute(
-        'SELECT $row AS row, $keyList FROM $table AS t '
-        'WHERE t.${SqlIdentifier.quote(owner)} = \$1'
-        '${after == null ? '' : ' AND $pastKey'} '
-        'ORDER BY $keyList LIMIT $_pageSize',
+      final rows = await Postgres.execute(
+        after == null ? export.first : export.after,
         [ownerId, ...?after],
-        scope: const RowScope.system(),
+        scope: RowScope.system(),
       );
-      final rows = answer;
       for (final found in rows) {
-        yield (
-          schema.name,
-          _exported(schema, found[0]! as Map<String, Object?>),
-        );
+        yield (schema.name, _exported(schema.name, export, found[0]! as Map<String, Object?>));
       }
-      if (rows.length < _pageSize) break;
+      if (rows.length < export.page) break;
       after = rows.last.sublist(1);
     }
   }
 }
 
-/// How many rows [exportOwnerRows] reads in one statement, a thousand.
-const _pageSize = 1000;
-
-/// [row] as an export gives it: without its secrets, decrypted.
-///
-/// A column declared `secret`, such as a password hash, is left out; a
-/// column declared `encrypted` is decrypted with the key of its table and
-/// column, since the person it is about receives it.
-Map<String, Object?> _exported(
-  TableSchema schema,
-  Map<String, Object?> row,
-) => {
-  for (final column in schema.columns)
-    if (!column.secret)
-      column.name: column.encrypted && row[column.name] != null
-          ? pgDecrypt(row[column.name], '${schema.name}.${column.name}')
-          : row[column.name],
+/// [row] of [table] as [export] gives it: without its secrets, each column
+/// the kit says decrypted with the key of its table and column, since the
+/// person it is about receives it.
+Map<String, Object?> _exported(String table, TableExport export, Map<String, Object?> row) => {
+  for (final column in export.columns)
+    column.name: column.isDecrypted && row[column.name] != null
+        ? pgDecrypt(row[column.name], '$table.${column.name}')
+        : row[column.name],
 };

@@ -378,7 +378,7 @@ void main() {
           r"SELECT set_config('fiber.owner', $1, true)",
           [bob],
         );
-        return ownerSeenBy(const RowScope.system());
+        return ownerSeenBy(RowScope.system());
       });
       expect(seen, '', reason: 'the scope is set again after raw SQL');
     });

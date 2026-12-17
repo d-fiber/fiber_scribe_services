@@ -87,44 +87,10 @@ base mixin _KeyedWrites<
     } on ColumnValueError catch (error) {
       return Rejected(TableSession.refusalOf(error));
     }
-    final columns = [
-      for (final name in _set(rows))
-        if (!table.keys.contains(name)) name,
-    ];
-    if (columns.isEmpty) {
-      throw ArgumentError('An updateEach sets at least a column.');
-    }
-    final reach = this.reach(write: true);
-    if (reach is MatchesNothing) return const Rejected(_notYours);
-    final statement = SqlStatement()
-      ..write('UPDATE ')
-      ..writeIdentifier(table.name)
-      ..write(' AS ${TableSession.alias} SET');
-    _writeColumns(statement, columns);
-    statement.write(' = (SELECT');
-    _writeColumns(statement, columns, parenthesized: false, prefix: 'v.');
-    statement.write(')');
-    for (final stamp in _changeStamps()) {
-      statement.write(', $stamp');
-    }
-    final matches = [
-      for (final column in table.keys)
-        '${TableSession.alias}.${SqlIdentifier.quote(column)} = v.${SqlIdentifier.quote(column)}',
-    ].join(' AND ');
-    _writeRecords(statement, TableSession.encodeJson(rows), many: true);
-    statement.write(' AS v WHERE $matches');
-    if (reach != null) {
-      statement.write(' AND ');
-      reach.writeTo(statement);
-    }
-    if (table.schema.deletedAt case final column?) {
-      statement.write(
-        ' AND ${TableSession.alias}.${SqlIdentifier.quote(column)} IS NULL',
-      );
-    }
-    return WriteFailure.capture(
-      table.name,
-      () async => (await execute(statement)).affectedRows,
+    return _runWritten(
+      table.access.updateEach(caller, unscoped: system != null, columns: _set(rows)),
+      [TableSession.encodeJson(rows)],
+      (result) => result.affectedRows,
     );
   }
 
