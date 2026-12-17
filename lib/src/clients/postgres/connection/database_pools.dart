@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/services.dart' show watchDatabaseHealth;
+import 'package:engine/services.dart' show PostgresReactionSession, PostgresSetting, watchDatabaseHealth;
 
 import 'database_session.dart';
 import 'database_url.dart';
@@ -126,6 +126,15 @@ final class DatabasePools {
 
   /// The settings each transaction on [main] sets.
   LocalSettings get mainSettings => _mainSettings;
+
+  /// The pool, the settings and the threshold of slow statements of the
+  /// statements the engine runs for itself on [main]: the outbox of the
+  /// reactions, the delayed jobs and the outbox of the queues.
+  PostgresReactionSession get engineSession => PostgresReactionSession(
+    pool: main.engine,
+    settings: [for (final (name, value) in _mainSettings) PostgresSetting(name, value)],
+    slowQuery: slowQuery,
+  );
 
   /// The pool a read outside any transaction runs on, with the settings it
   /// sets: the replica when [fromReplica] and there is one, [main]

@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.2.9
+
+- The engine at `engine-v1.12.0`, which publishes the delayed jobs and relays the outbox
+  of the queues: it leases the due jobs, publishes them sixteen at a time, deletes,
+  delays or buries each one, takes the committed rows of the outbox, sends each job
+  through its gate and parks or publishes it, and runs the two loops that wait half a
+  second, then longer after a failure, logging an outage once and its end once.
+  `PostgresDelayedJobs`, `ValkeyDelayedJobs` and `QueueOutbox` keep the broker, the locks
+  of the unique jobs and the sorted set of Valkey, and log the lines the engine gives
+  them, the same as before. What they send, write and log is that of 3.2.8, replayed
+  against it. `PollingLoop` is gone, its loop runs in the engine.
+- The relay of the outbox and the promotion of the delayed jobs run in a transaction of
+  their own on the pool, also when called inside a transaction.
+- The time limit of a turn of the outbox bounds the calls to the broker, to the locks of
+  the gates and to Valkey, not the statements that park a job in `__queue_delayed__`,
+  which are part of the transaction of the turn: a job parked there is no longer counted
+  as failed when the limit falls while it is written.
+
 ## 3.2.8
 
 - The engine at `engine-v1.11.0`, which runs the consumer of each queue: it asks the

@@ -40,8 +40,7 @@ import 'package:engine/services.dart'
         PostgresReactionSession,
         PostgresReactionTable,
         PostgresReactions,
-        PostgresRowOperation,
-        PostgresSetting;
+        PostgresRowOperation;
 import 'package:meta/meta.dart';
 
 import '../../../process/logging/logger.dart';
@@ -328,14 +327,7 @@ abstract final class Reactions {
 
   /// The pool, the settings and the threshold of slow statements the
   /// statements of the reactions run with.
-  static PostgresReactionSession _session() {
-    final pools = OpenPools.require();
-    return PostgresReactionSession(
-      pool: pools.main.engine,
-      settings: [for (final (name, value) in pools.mainSettings) PostgresSetting(name, value)],
-      slowQuery: pools.slowQuery,
-    );
-  }
+  static PostgresReactionSession _session() => OpenPools.require().engineSession;
 
   /// Runs [call], one statement, and counts it in the tallies of the
   /// request it serves, as every statement of the database is.
