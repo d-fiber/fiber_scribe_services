@@ -28,15 +28,10 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show OnChange, PolicyTest;
-import 'package:fiber_scribe_services/src/clients/postgres/sql/sql_statement.dart';
 import 'package:fiber_scribe_services/src/clients/postgres/table/condition/condition.dart';
 import 'package:test/test.dart';
 
-String _sqlOf(Condition condition) {
-  final statement = SqlStatement();
-  condition.writeTo(statement);
-  return statement.text;
-}
+String _sqlOf(Condition condition) => compileCondition(condition).sql;
 
 void main() {
   test('writes each array operator between the column and the list', () {

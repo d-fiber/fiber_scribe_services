@@ -38,7 +38,6 @@ import 'package:meta/meta.dart';
 
 import '../../../../clients/postgres/reaction/reactions.dart';
 import '../../../../clients/postgres/reaction/row_change.dart';
-import '../../../../clients/postgres/sql/sql_statement.dart';
 import '../../../../clients/postgres/table/condition/condition.dart';
 import '../../../../clients/postgres/table/field/field.dart';
 import '../../../../process/logging/logger.dart';
@@ -385,9 +384,8 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
   /// topics of one condition apart from two of another.
   static String _conditionKey(List<Condition> conditions) {
     if (conditions.isEmpty) return '';
-    final statement = SqlStatement();
-    Conjunction(conditions).writeTo(statement);
-    return '${statement.text} ${statement.parameters}';
+    final compiled = compileCondition(Conjunction(conditions));
+    return '${compiled.sql} ${compiled.parameters}';
   }
 
   /// [data] read as JSON, or null when it is not.

@@ -27,7 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../types/scope/system.dart';
 import 'sql_identifier.dart';
 
 /// A SQL text and its parameters, built piece by piece.
@@ -56,27 +55,11 @@ import 'sql_identifier.dart';
 /// statement.parameters; // ['paid']
 /// ```
 final class SqlStatement {
-  /// The alias every statement on a table gives it, `t`, which `to_jsonb`
-  /// reads the row through and a condition names a column by, so that a
-  /// condition reading another relation with the same columns stays
-  /// unambiguous.
-  static const String tableAlias = 't';
-
   /// The text built so far.
   final StringBuffer _text = StringBuffer();
 
   /// The values of the placeholders written so far, in order.
   final List<Object?> _parameters = [];
-
-  /// The proof the query runs past the owner filter with, or null for a
-  /// query under it; a condition on another table reads it to filter that
-  /// table the same way.
-  System? system;
-
-  /// Whether the statement reads a table that keeps its rows from some
-  /// callers, through a condition on a relation, and so runs with the
-  /// settings of its caller even when its own table keeps nothing.
-  bool scoped = false;
 
   /// The SQL text built so far.
   String get text => _text.toString();
@@ -89,12 +72,6 @@ final class SqlStatement {
 
   /// Appends the quoted identifier [name].
   void writeIdentifier(String name) => _text.write(SqlIdentifier.quote(name));
-
-  /// Appends the column [name] of the table under [tableAlias], such as
-  /// `t."owner_id"`.
-  void writeAliasedColumn(String name) => _text
-    ..write('$tableAlias.')
-    ..write(SqlIdentifier.quote(name));
 
   /// Appends a placeholder for [value].
   void writeParameter(Object? value) {
@@ -115,7 +92,15 @@ final class SqlStatement {
   /// (SqlStatement()..writeParameter('a\u0000')).holdsNul; // true
   /// (SqlStatement()..writeParameter(['a', 'b'])).holdsNul; // false
   /// ```
-  bool get holdsNul => _parameters.any(_holdsNul);
+  bool get holdsNul => anyHoldsNul(_parameters);
+
+  /// Whether one of [values] is a text holding NUL, as [holdsNul] reads
+  /// the values of a statement.
+  ///
+  /// ```dart
+  /// SqlStatement.anyHoldsNul(['a', 'b\u0000']); // true
+  /// ```
+  static bool anyHoldsNul(List<Object?> values) => values.any(_holdsNul);
 
   /// Whether [value] is a text holding NUL, or a list or a map with one
   /// among its keys or values.

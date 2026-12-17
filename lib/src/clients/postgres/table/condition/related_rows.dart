@@ -72,27 +72,10 @@ final class RelatedRows extends Condition {
   final bool exists;
 
   @override
-  void writeTo(SqlStatement statement) {
-    if (table.schema.guarded || table.schema.view != null) {
-      statement.scoped = true;
+  void encode(QueryWriter writer) {
+    writer.related(table.access, column, target, exists: exists, count: conditions.length);
+    for (final condition in conditions) {
+      condition.encode(writer);
     }
-    final inner = [
-      ...conditions,
-      ?table.readReach(statement.system),
-      if (table.schema.deletedAt case final column?) NullCheck(column, isNull: true),
-      if (!exists) NullCheck(target, isNull: false),
-    ];
-    statement
-      ..writeAliasedColumn(column)
-      ..write(exists ? ' IN (SELECT ' : ' NOT IN (SELECT ')
-      ..writeIdentifier(target)
-      ..write(' FROM ')
-      ..writeIdentifier(table.name)
-      ..write(' AS ${SqlStatement.tableAlias}');
-    if (inner.isNotEmpty) {
-      statement.write(' WHERE ');
-      Conjunction(inner).writeTo(statement);
-    }
-    statement.write(')');
   }
 }

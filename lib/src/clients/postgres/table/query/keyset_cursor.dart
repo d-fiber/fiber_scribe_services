@@ -33,27 +33,15 @@ part of 'query.dart';
 /// canonical form of `engine_kit`: URL-safe base64 of a JSON list, a
 /// whole float written as an integer.
 ///
-/// The cursor is not signed: [_decodeCursor] reads it back as
-/// parameters, so a forged one only moves within the rows the caller
-/// reaches.
+/// The cursor is not signed: the kit reads it back as parameters, so a
+/// forged one only moves within the rows the caller reaches.
 String _encodeCursor(
   Map<String, Object?> row,
-  List<(String, bool)> columns,
-) => keysetCursor([for (final (name, _) in columns) row[name]]);
+  List<String> columns,
+) => keysetCursor([for (final name in columns) row[name]]);
 
 /// The refusal of a cursor that this query did not give.
 const Refusal _forgedCursor = Refusal.invalid(
   'the cursor is not one of ours',
   field: 'after',
 );
-
-/// The values [cursor] holds, one per column of [columns].
-///
-/// Throws an `invalid` [Refusal] on the field `after` for a cursor that is
-/// not base64 of a JSON list, holds another number of values, or holds a
-/// null, a map or a list, which no column of an order can be compared
-/// with.
-List<Object?> _decodeCursor(
-  String cursor,
-  List<(String, bool)> columns,
-) => keysetValues(cursor, columns.length) ?? (throw _forgedCursor);
