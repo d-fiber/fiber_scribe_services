@@ -29,112 +29,49 @@
 
 part of 'condition.dart';
 
-/// The rows whose owner [column] holds [ownerId], the column named under
-/// the alias of the table so that a statement reading another relation
-/// with the same columns stays unambiguous.
+/// A condition the kit wrote: the rows a caller reaches by the owner
+/// filter, or a condition of a write such as the rows not marked deleted.
 ///
-/// It is the owner filter a session adds to every query on an owned table,
-/// written `t."owner_id" = $1`.
-final class OwnedRows extends Condition {
-  /// The rows of [ownerId].
-  const OwnedRows(this.column, this.ownerId);
+/// The kit cannot number the parameters of a piece of a statement it did
+/// not write, so [template] marks where each goes and this condition
+/// writes them in the order of the statement: the texts the kit gives, and
+/// the values of [values] by their index.
+///
+/// ```dart
+/// AccessCondition(condition).writeTo(statement); // t."owner_id" = $3
+/// ```
+@internal
+final class AccessCondition extends Condition {
+  /// The condition [template], whose values are [values].
+  const AccessCondition(this.template, [this.values = const []]);
 
-  /// The name of the owner column, checked when written.
-  final String column;
+  /// The condition, with the places of its parameters.
+  final SqlTemplate template;
 
-  /// The identifier of the account whose rows are reached, sent as a
-  /// parameter.
-  final String ownerId;
+  /// The values [template] names by their index.
+  final List<Object?> values;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeAliasedColumn(column)
-      ..write(' = ')
-      ..writeParameter(ownerId);
-  }
+  void writeTo(SqlStatement statement) => writeTemplate(statement, template, values);
 }
 
-/// The rows a [PolicySchema] grants by the value of its column, written as
-/// the row-level security writes it.
+/// Writes [template] into [statement], each parameter numbered in the
+/// order of the statement: a text the kit gives, or the value of [values]
+/// at its index.
 ///
-/// It writes `t."published" IS TRUE` for a policy that grants the published
-/// rows, so the query and Postgres keep the same rows.
-final class GrantedRows extends Condition {
-  /// The rows [policy] grants; it tests a column.
-  const GrantedRows(this.policy);
-
-  /// The policy, whose column and test are set: writing a policy without a
-  /// column throws a [TypeError] on its null check.
-  final PolicySchema policy;
-
-  @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeAliasedColumn(policy.column!)
-      ..write(' ${policy.test!.sql}');
-  }
-}
-
-/// The rows whose group, by [membership], is one [accountId] is a member
-/// of.
-///
-/// It is the owner filter of a shared table, written
-/// `t."team_id" IN (SELECT "team_id" FROM "team_members" WHERE "customer_id" = $1)`,
-/// leaving out the memberships marked deleted when the membership table has
-/// a `deletedAt` column. For a write, only the memberships whose role is one
-/// of the writers count; a membership with a role column and no writer
-/// reaches no row.
-final class GroupMembership extends Condition {
-  /// The rows of the groups of [accountId], only those it is a member of
-  /// in a role that writes when [write].
-  const GroupMembership(this.membership, this.accountId, {this.write = false});
-
-  /// How the rows are shared: the group column of the rows, and the table,
-  /// columns and writing roles of the memberships.
-  final MembershipSchema membership;
-
-  /// The identifier of the account whose groups are reached, sent as a
-  /// parameter.
-  final String accountId;
-
-  /// Whether only the groups where [accountId] holds a role that writes
-  /// are reached.
-  final bool write;
-
-  @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeAliasedColumn(membership.column)
-      ..write(' IN (SELECT ')
-      ..writeIdentifier(membership.group)
-      ..write(' FROM ')
-      ..writeIdentifier(membership.table)
-      ..write(' WHERE ')
-      ..writeIdentifier(membership.member)
-      ..write(' = ')
-      ..writeParameter(accountId);
-    if (membership.deletedAt case final column?) {
-      statement
-        ..write(' AND ')
-        ..writeIdentifier(column)
-        ..write(' IS NULL');
+/// ```dart
+/// writeTemplate(statement, head, [TableSession.encodeJson(rows)]);
+/// ```
+@internal
+void writeTemplate(SqlStatement statement, SqlTemplate template, List<Object?> values) {
+  for (final segment in template.segments) {
+    switch (segment) {
+      case SqlText(:final sql):
+        statement.write(sql);
+      case SqlValue(:final index):
+        statement.writeParameter(values[index]);
+      case SqlParameter(:final text):
+        statement.writeParameter(text);
     }
-    if (write && membership.role != null) {
-      if (membership.writers.isEmpty) {
-        statement.write(' AND FALSE');
-      } else {
-        statement
-          ..write(' AND ')
-          ..writeIdentifier(membership.role!)
-          ..write('::text IN (');
-        for (final (index, writer) in membership.writers.indexed) {
-          if (index > 0) statement.write(', ');
-          statement.writeParameter(writer);
-        }
-        statement.write(')');
-      }
-    }
-    statement.write(')');
   }
 }

@@ -102,7 +102,7 @@ Future<int> _removeInBatches(
     final result = await Postgres.execute(
       sql,
       parameters,
-      scope: const RowScope.system(),
+      scope: RowScope.system(),
     );
     total += result.affectedRows;
     if (result.affectedRows < batchSize) return total;

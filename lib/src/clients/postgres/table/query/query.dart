@@ -28,7 +28,7 @@
 // in legal action.
 
 import 'package:decimal/decimal.dart';
-import 'package:engine/kit.dart' show keysetCursor, keysetValues;
+import 'package:engine/kit.dart' show AccessWrite, AccessWritten, WriteStatement, keysetCursor, keysetValues;
 import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
@@ -639,21 +639,14 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   }
 
   /// Writes the `WHERE` of this query into [statement]: its conditions,
-  /// [also], the rows the caller reaches, to write when [write], and the
-  /// rows not marked deleted unless [withDeleted].
-  void _writeWhere(
-    SqlStatement statement, {
-    Condition? also,
-    bool withDeleted = false,
-    bool write = false,
-  }) {
+  /// the rows the caller reaches to read, and the rows not marked deleted
+  /// unless it says `withDeleted`.
+  void _writeWhere(SqlStatement statement) {
     statement.system = _session.system;
     final conditions = [
       ?_condition,
-      ?also,
-      ?_session.reach(write: write),
-      if (_session.table.schema.deletedAt case final column? when !_state.withDeleted && !withDeleted)
-        NullCheck(column, isNull: true),
+      ?_session.reach(write: false),
+      if (_session.table.schema.deletedAt case final column? when !_state.withDeleted) NullCheck(column, isNull: true),
     ];
     if (conditions.isEmpty) return;
     statement.write(' WHERE ');

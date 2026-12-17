@@ -27,25 +27,31 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:fiber_scribe_services/src/clients/postgres/sql/row_json.dart';
+import 'package:fiber_scribe_services/src/clients/postgres/protection/owner/row_scope.dart';
 import 'package:test/test.dart';
 
+List<String> _lines(RowScope scope) => [for (final (name, value) in scope.settings) '$name=$value'];
+
 void main() {
-  test('reads a row as it is when no column is replaced', () {
-    expect(rowJsonSql('t', const {}), 'to_jsonb(t)');
-  });
+  group('RowScope', () {
+    test('tells the row-level security the account and the role of its owner', () {
+      final scope = RowScope.owner('a1', role: 'editor');
 
-  test('replaces each column given by its SQL, the key quoted', () {
-    expect(
-      rowJsonSql('NEW', {
-        'price': textValueSql('NEW', 'price'),
-        "it's": 'NULL',
-      }),
-      """to_jsonb(NEW) || jsonb_build_object('price', NEW."price"::text, 'it''s', NULL)""",
-    );
-  });
+      final lines = _lines(scope);
 
-  test('refuses a column that is not a plain name', () {
-    expect(() => textValueSql('t', 'Price'), throwsArgumentError);
+      expect(lines, ['fiber.owner=a1', 'fiber.scope=', 'fiber.role=editor']);
+    });
+
+    test('reaches every row past the owner filter, and none of an owner for nobody', () {
+      final system = RowScope.system();
+      final nobody = RowScope.nobody();
+
+      final lines = [_lines(system), _lines(nobody)];
+
+      expect(lines, [
+        ['fiber.owner=', 'fiber.scope=system', 'fiber.role='],
+        ['fiber.owner=', 'fiber.scope=', 'fiber.role='],
+      ]);
+    });
   });
 }

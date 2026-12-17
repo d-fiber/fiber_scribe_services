@@ -29,7 +29,26 @@
 
 import 'dart:convert';
 
-import 'package:engine/kit.dart' show ColumnSchema, PolicySchema;
+import 'package:engine/kit.dart'
+    show
+        AccessCaller,
+        AccessRun,
+        AccessWritten,
+        EveryRow,
+        FilledRow,
+        InsertConflict,
+        KeptRow,
+        NoRow,
+        ReachedRows,
+        RefusedRow,
+        UnscopedClaim,
+        UnscopedReach,
+        WriteDenied,
+        WriteError,
+        WriteInvalid,
+        WriteNothing,
+        WriteStatement,
+        WriteUnscoped;
 import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
@@ -41,12 +60,10 @@ import '../../../../types/scope/request_scope.dart';
 import '../../../../types/scope/system.dart';
 import '../../codec/column_limits.dart';
 import '../../database/database.dart';
-import '../../errors/sql_state.dart';
+import '../../errors/unscoped_access_error.dart';
 import '../../errors/write_failure.dart';
-import '../../protection/owner/owner_scope.dart';
 import '../../protection/owner/row_scope.dart';
 import '../../reaction/reactions.dart';
-import '../../sql/row_json.dart';
 import '../../sql/sql_identifier.dart';
 import '../../sql/sql_statement.dart';
 import '../condition/condition.dart';

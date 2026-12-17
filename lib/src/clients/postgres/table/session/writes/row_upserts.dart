@@ -76,7 +76,7 @@ base mixin _RowUpserts<
     if (values.isEmpty) return const Written([]);
     try {
       return await Postgres.transaction(() async {
-        final written = await _insert(values, conflict: _replaceOnKey);
+        final written = await _insert(values, conflict: InsertConflict.replace);
         if (written case Written(
           :final value,
         ) when value.length < values.length) {
@@ -87,27 +87,6 @@ base mixin _RowUpserts<
     } on _Refused catch (refused) {
       return Rejected(refused.refusal);
     }
-  }
-
-  /// Writes the clause of [upsertAll]: on the key, the [columns] an upsert
-  /// replaces take the values written, on a row the caller may write.
-  void _replaceOnKey(SqlStatement statement, List<String> columns) {
-    final replaced = [
-      for (final column in columns)
-        if (_replaces(column)) column,
-    ];
-    statement.write(' ON CONFLICT');
-    _writeColumns(statement, table.keys);
-    if (replaced.isEmpty) {
-      statement.write(' DO NOTHING');
-      return;
-    }
-    final assignments = [
-      for (final column in replaced) '${SqlIdentifier.quote(column)} = EXCLUDED.${SqlIdentifier.quote(column)}',
-      ..._changeStamps(),
-    ];
-    statement.write(' DO UPDATE SET ${assignments.join(', ')}');
-    _writeReachOnWrite(statement);
   }
 
   /// Writes [value], replacing the row that holds the same values in the
@@ -121,53 +100,16 @@ base mixin _RowUpserts<
       case Written(value: final row):
         owned = row;
     }
-    final replaced = owned.keys
-        .where((name) => _replaces(name) && !columns.contains(name))
-        .map(columnName)
-        .toList(growable: false);
-    final json = TableSession.encodeJson(owned);
-    final statement = SqlStatement();
-    _writeInsert(statement, _set([owned]), json, many: false);
-    statement.write(' ON CONFLICT');
-    _writeColumns(statement, columns);
-    if (columns case [final column] when !table.keys.contains(column)) {
-      statement
-        ..write(' WHERE ')
-        ..writeIdentifier(column)
-        ..write(' IS NOT NULL');
-    }
-    if (replaced.isEmpty) {
-      statement.write(' DO NOTHING');
-    } else {
-      statement.write(' DO UPDATE SET');
-      writeAssignment(statement, replaced, json);
-      _writeReachOnWrite(statement);
-    }
-    statement.write(' RETURNING ${rowExpression()} AS row');
-    final result = await WriteFailure.capture(
-      table.name,
-      () => execute(statement),
+    final result = await _runWritten(
+      table.access.upsert(caller, unscoped: system != null, conflict: columns, columns: _set([owned])),
+      [TableSession.encodeJson(owned)],
+      (result) => result,
+      returning: ' RETURNING ${rowExpression()} AS row',
     );
     return switch (result) {
       Written(value: final rows) when rows.isEmpty => const Rejected(_notYours),
       Written(value: final rows) => Written(read(rows.first)),
       Rejected(:final refusal) => Rejected(refusal),
     };
-  }
-
-  /// Whether an upsert replaces [column] with the value written: neither
-  /// the key, nor the owner, nor the group of a shared table, which name
-  /// whose row it is and stay as stored.
-  bool _replaces(String column) =>
-      !table.keys.contains(column) && column != table.owner && column != table.schema.members?.column;
-
-  /// Writes ` WHERE` and the rows the caller may write, after the
-  /// replacing branch of an upsert, when the session does not reach every
-  /// row; a row of another owner is then passed over.
-  void _writeReachOnWrite(SqlStatement statement) {
-    if (reach(write: true) case final reach?) {
-      statement.write(' WHERE ');
-      reach.writeTo(statement);
-    }
   }
 }

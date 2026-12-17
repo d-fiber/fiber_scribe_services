@@ -29,7 +29,7 @@
 
 import 'dart:async';
 
-import 'package:engine/kit.dart' show TableSchema;
+import 'package:engine/kit.dart' show TableAccess, TableSchema;
 import 'package:meta/meta.dart';
 
 import '../../../types/errors/programming_error.dart';
@@ -189,6 +189,11 @@ final class TableClient<
   /// The columns read as text rather than as a JSON number, so that a
   /// `numeric` keeps every digit, read once from the schema.
   late final List<String> textColumns = schema.textColumns;
+
+  /// The owner filter of this table and the statements of its writes, as
+  /// the kit decides them, built at the first statement.
+  @internal
+  late final TableAccess access = TableAccess(schema, owner: owner, keys: keys);
 
   /// The condition the rows of this table a caller reads meet, past the
   /// owner filter when [system] is given; null when it reads every row.

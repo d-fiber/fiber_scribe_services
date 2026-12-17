@@ -27,123 +27,59 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show AccessCaller, AccessSetting, accessSettings;
 import 'package:meta/meta.dart';
 
-import '../../../../types/scope/caller.dart';
-import 'scope_setting.dart';
-
 /// Whose rows a statement may reach, as the row-level security of Postgres
-/// reads it from the settings `fiber.owner` and `fiber.scope`.
+/// reads it from the settings `fiber.owner`, `fiber.scope` and
+/// `fiber.role`.
 ///
 /// The policy of an owned table lets a row through when `fiber.scope` is
-/// `system`, or when its owner column equals `fiber.owner`, and with neither
-/// set it lets nothing through. That is the second barrier behind the owner
-/// filter the queries write: a statement the filter misses still reaches
-/// only the rows of its owner.
+/// `system`, or when its owner column equals `fiber.owner`, and with
+/// neither set it lets nothing through. That is the second barrier behind
+/// the owner filter the queries write: a statement the filter misses still
+/// reaches only the rows of its owner.
 ///
-/// A scope is one of three cases, [OwnerRowScope], [SystemRowScope] and
-/// [NobodyRowScope], each carrying only what it reaches with. Each case
-/// says the values of `fiber.owner`, `fiber.scope` and `fiber.role` in its
-/// [settings], which `Postgres.execute` sets with `set_config(..., true)`,
-/// for the transaction of the statement only, so that a connection the
-/// pool hands to the next request carries none of them. An empty setting
-/// stands for null.
-///
-/// One is built from the caller of the request, or for the system:
+/// The kit decides the values of the settings; `Postgres.execute` sets them
+/// with `set_config(..., true)`, for the transaction of the statement only,
+/// so that a connection the pool hands to the next request carries none of
+/// them. An empty setting stands for null.
 ///
 /// ```dart
-/// await Postgres.execute(sql, parameters, scope: RowScope.of(caller));
-/// await Postgres.execute(sql, parameters, scope: const RowScope.system());
+/// await Postgres.execute(sql, parameters, scope: RowScope.owner(id, role: role));
+/// await Postgres.execute(sql, parameters, scope: RowScope.system());
 /// ```
 @internal
 @immutable
-sealed class RowScope {
-  /// The base of the three cases, which carries nothing.
-  const RowScope();
+final class RowScope {
+  /// The scope under [settings], as the kit decided them for a statement
+  /// of a table.
+  RowScope.of(List<AccessSetting> settings)
+    : settings = List.unmodifiable([for (final setting in settings) (setting.name, setting.value)]);
 
   /// The rows of the account [owner], whose role is [role], and the rows
   /// the policies grant it.
-  const factory RowScope.owner(String owner, {String? role}) = OwnerRowScope;
+  factory RowScope.owner(String owner, {String? role}) =>
+      RowScope.of(accessSettings(AccessCaller.account(owner, role ?? ''), system: false));
 
   /// Every row, for code that proved it serves no account.
-  const factory RowScope.system() = SystemRowScope;
+  factory RowScope.system() => _system;
 
   /// No row of an owned table, only those a policy grants to anyone.
-  const factory RowScope.nobody() = NobodyRowScope;
+  factory RowScope.nobody() => _nobody;
 
-  /// The scope of [caller]: its account when it is signed in to one,
-  /// nobody otherwise.
-  factory RowScope.of(Caller? caller) => switch (caller) {
-    AuthenticatedCaller(:final id, :final role) => RowScope.owner(
-      id,
-      role: role,
-    ),
-    _ => const RowScope.nobody(),
-  };
+  /// The scope past the owner filter, read from the kit once.
+  static final RowScope _system = RowScope.of(accessSettings(const AccessCaller.outside(), system: true));
+
+  /// The scope of no account, read from the kit once.
+  static final RowScope _nobody = RowScope.of(accessSettings(const AccessCaller.anonymous(), system: false));
 
   /// The settings this scope gives the statement, `fiber.owner`,
   /// `fiber.scope` and `fiber.role` with their values, empty for null.
   ///
   /// ```dart
-  /// const RowScope.system().settings;
-  /// // [(ScopeSetting.owner, ''), (ScopeSetting.scope, 'system'), (ScopeSetting.role, '')]
+  /// RowScope.system().settings;
+  /// // [('fiber.owner', ''), ('fiber.scope', 'system'), ('fiber.role', '')]
   /// ```
-  List<(String, String)> get settings;
-}
-
-/// The rows of one account, and those the policies grant it.
-///
-/// The scope of a signed-in caller: the policy of an owned table lets
-/// through the rows whose owner column holds [owner], and a policy that
-/// grants rows to a role reads [role].
-final class OwnerRowScope extends RowScope {
-  /// The rows of the account [owner], whose role is [role].
-  const OwnerRowScope(this.owner, {this.role});
-
-  /// The identifier of the account whose rows are reached.
-  final String owner;
-
-  /// The role of [owner], which a policy may grant rows to, or null.
-  final String? role;
-
-  @override
-  List<(String, String)> get settings => [
-    (ScopeSetting.owner, owner),
-    (ScopeSetting.scope, ''),
-    (ScopeSetting.role, role ?? ''),
-  ];
-}
-
-/// Every row, past the owner filter.
-///
-/// The scope of code that holds a `System` proof, or that the engine runs
-/// for no account, such as a purge or the refresh of a view: `fiber.scope`
-/// is `system`, which the policy of every owned table lets through.
-final class SystemRowScope extends RowScope {
-  /// The scope that reaches every row.
-  const SystemRowScope();
-
-  @override
-  List<(String, String)> get settings => const [
-    (ScopeSetting.owner, ''),
-    (ScopeSetting.scope, 'system'),
-    (ScopeSetting.role, ''),
-  ];
-}
-
-/// No row of an owned table, only those a policy grants to anyone.
-///
-/// The scope of a caller that is not signed in to an account: every
-/// setting is empty, so the policy of an owned table lets no owned row
-/// through.
-final class NobodyRowScope extends RowScope {
-  /// The scope that reaches no owned row.
-  const NobodyRowScope();
-
-  @override
-  List<(String, String)> get settings => const [
-    (ScopeSetting.owner, ''),
-    (ScopeSetting.scope, ''),
-    (ScopeSetting.role, ''),
-  ];
+  final List<(String, String)> settings;
 }
