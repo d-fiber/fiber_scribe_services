@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.7
+
+- The engine at `engine-v1.10.0`, which runs the reactions to the changes of the tables:
+  it installs the captures, claims the changes from the outbox, tries a failed one again
+  later or marks it failed, runs the delivery loop and keeps the follows of the tables the
+  realtime watches. `Reactions` keeps the reactions declared, runs the one each change
+  names, and logs what the engine tells, with the same lines as before. The statements and
+  their order are those of 3.2.6, replayed against what it sent.
+- `Postgres.changeBacklog` and `Postgres.retryFailedChanges` run on the pool in a
+  statement of their own, also when called inside a transaction.
+
 ## 3.2.6
 
 - The engine at `engine-v1.9.0`, which compiles the statements of the typed queries: a
