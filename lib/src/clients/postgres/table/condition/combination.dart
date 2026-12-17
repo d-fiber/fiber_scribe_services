@@ -42,7 +42,12 @@ final class Conjunction extends Condition {
   final List<Condition> conditions;
 
   @override
-  void writeTo(SqlStatement statement) => _writeGroup(statement, conditions, ' AND ');
+  void encode(QueryWriter writer) {
+    writer.all(conditions.length);
+    for (final condition in conditions) {
+      condition.encode(writer);
+    }
+  }
 }
 
 /// Rows that match at least one condition of a list, written between
@@ -58,7 +63,12 @@ final class Disjunction extends Condition {
   final List<Condition> conditions;
 
   @override
-  void writeTo(SqlStatement statement) => _writeGroup(statement, conditions, ' OR ');
+  void encode(QueryWriter writer) {
+    writer.any(conditions.length);
+    for (final condition in conditions) {
+      condition.encode(writer);
+    }
+  }
 }
 
 /// The rows that do not match a condition: those where it is false or
@@ -72,10 +82,9 @@ final class Negation extends Condition {
   final Condition condition;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement.write('(');
-    condition.writeTo(statement);
-    statement.write(') IS NOT TRUE');
+  void encode(QueryWriter writer) {
+    writer.not();
+    condition.encode(writer);
   }
 }
 
@@ -89,5 +98,5 @@ final class MatchesNothing extends Condition {
   const MatchesNothing();
 
   @override
-  void writeTo(SqlStatement statement) => statement.write('FALSE');
+  void encode(QueryWriter writer) => writer.nothing();
 }

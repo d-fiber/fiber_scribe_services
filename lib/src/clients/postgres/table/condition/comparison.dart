@@ -78,12 +78,7 @@ final class Comparison extends Condition {
   final Object? value;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(column)
-      ..write(' ${comparator.sql} ')
-      ..writeParameter(value);
-  }
+  void encode(QueryWriter writer) => writer.compare(column, comparator.index, value);
 }
 
 /// A column compared with another column of the same row, written
@@ -104,12 +99,7 @@ final class ColumnComparison extends Condition {
   final String right;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(left)
-      ..write(' ${comparator.sql} ')
-      ..writeIdentifier(right);
-  }
+  void encode(QueryWriter writer) => writer.columns(left, comparator.index, right);
 }
 
 /// A column checked for null, written `"note" IS NULL` or
@@ -125,11 +115,7 @@ final class NullCheck extends Condition {
   final bool isNull;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(column)
-      ..write(isNull ? ' IS NULL' : ' IS NOT NULL');
-  }
+  void encode(QueryWriter writer) => writer.nullCheck(column, isNull: isNull);
 }
 
 /// A column whose value is one of a list, written `"status" = ANY($1)` with
@@ -150,13 +136,7 @@ final class Membership extends Condition {
   final List<Object?> values;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(column)
-      ..write(' = ANY(')
-      ..writeParameter(values)
-      ..write(')');
-  }
+  void encode(QueryWriter writer) => writer.among(column, values);
 }
 
 /// A column of text that holds a literal text: at its start, or anywhere,
@@ -195,14 +175,7 @@ final class Prefix extends Condition {
   bool get ignoreCase => _match == _TextMatch.anywhereIgnoringCase;
 
   @override
-  void writeTo(SqlStatement statement) {
-    final literal = prefix.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
-    statement
-      ..writeIdentifier(column)
-      ..write(' ${_match.operator} ')
-      ..writeParameter('${_match.lead}$literal%')
-      ..write(r" ESCAPE '\'");
-  }
+  void encode(QueryWriter writer) => writer.text(column, _match.index, prefix);
 }
 
 /// Where a [Prefix] looks for its text, and whether the case counts.
@@ -211,21 +184,11 @@ final class Prefix extends Condition {
 /// value: two booleans would let it be written.
 enum _TextMatch {
   /// At the start of the value, `LIKE 'text%'`.
-  start('LIKE', ''),
+  start,
 
   /// Anywhere in the value, `LIKE '%text%'`.
-  anywhere('LIKE', '%'),
+  anywhere,
 
   /// Anywhere in the value, whatever the case, `ILIKE '%text%'`.
-  anywhereIgnoringCase('ILIKE', '%');
-
-  /// The match written [operator], its pattern opened by [lead].
-  const _TextMatch(this.operator, this.lead);
-
-  /// The operator of the match, `LIKE` or `ILIKE`.
-  final String operator;
-
-  /// What the pattern starts with before the text: `%` for a search
-  /// anywhere, nothing for a prefix.
-  final String lead;
+  anywhereIgnoringCase,
 }

@@ -27,16 +27,35 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show SqlParameter, SqlTemplate, SqlText, SqlValue;
+import 'package:engine/kit.dart'
+    show
+        AccessCaller,
+        QueryAnswer,
+        QueryArgumentError,
+        QueryCompiled,
+        QueryConditionAlone,
+        QueryDenied,
+        QueryForgedCursor,
+        QueryNothing,
+        QueryStateError,
+        QueryUnscoped,
+        QueryValueError,
+        QueryWriter,
+        SqlParameter,
+        SqlTemplate,
+        SqlText,
+        SqlValue;
 import 'package:meta/meta.dart';
 
+import '../../../../types/scope/caller.dart';
+import '../../../../types/scope/request_scope.dart';
+import '../../errors/unscoped_access_error.dart';
 import '../../sql/sql_statement.dart';
 import '../table.dart';
 
 part 'access.dart';
 part 'combination.dart';
 part 'comparison.dart';
-part 'keyset.dart';
 part 'related_rows.dart';
 part 'structured_comparison.dart';
 
@@ -60,7 +79,7 @@ part 'structured_comparison.dart';
 /// ```dart
 /// final open = const Comparison('status', ComparisonOperator.equal, 'open') &
 ///     const NullCheck('note', isNull: true);
-/// open.writeTo(statement); // ("status" = $1 AND "note" IS NULL)
+/// compileCondition(open).sql; // ("status" = $1 AND "note" IS NULL)
 /// ```
 @immutable
 sealed class Condition {
@@ -73,24 +92,62 @@ sealed class Condition {
   /// The rows that match this condition or [other].
   Condition operator |(Condition other) => Disjunction([this, other]);
 
-  /// Writes this condition into [statement].
+  /// Writes this condition, and the conditions it holds, as nodes of the
+  /// tree [writer] sends, each value added to its values.
   @internal
-  void writeTo(SqlStatement statement);
+  void encode(QueryWriter writer);
 }
 
-/// Writes [conditions] into [statement] between parentheses, joined by
-/// [separator], `' AND '` or `' OR '`.
-void _writeGroup(
-  SqlStatement statement,
-  List<Condition> conditions,
-  String separator,
-) {
-  statement.write('(');
-  for (final (index, condition) in conditions.indexed) {
-    if (index > 0) statement.write(separator);
-    condition.writeTo(statement);
-  }
-  statement.write(')');
+/// Who a statement runs for, as the owner filter reads it: the account of
+/// the request, or no account.
+///
+/// ```dart
+/// currentAccessCaller(); // AccessCaller.outside() outside a request
+/// ```
+@internal
+AccessCaller currentAccessCaller() => switch (RequestScope.current?.caller) {
+  null => const AccessCaller.outside(),
+  AuthenticatedCaller(:final id, :final role) => AccessCaller.account(id, role),
+  _ => const AccessCaller.anonymous(),
+};
+
+/// The statement of [answer], or what a query throws in its place: a
+/// [StateError] for an error of the program, an [ArgumentError] for a
+/// wrong argument or a name that is not an identifier, and an
+/// [UnscopedAccessError] for a table of owners reached outside a request.
+///
+/// A query that writes or pages answers a denial, a write of nothing and
+/// a forged cursor itself, before it calls this; here they throw a
+/// [StateError].
+@internal
+QueryCompiled compiledOf(QueryAnswer answer) => switch (answer) {
+  QueryCompiled() => answer,
+  QueryStateError(:final message) => throw StateError(message),
+  QueryArgumentError(:final message) => throw ArgumentError(message),
+  QueryValueError(:final value, :final name, :final message) => throw ArgumentError.value(value, name, message),
+  QueryUnscoped(:final table) => throw UnscopedAccessError(table),
+  QueryDenied() || QueryNothing() || QueryForgedCursor() => throw StateError('$answer is answered by its query.'),
+};
+
+/// The SQL and the parameters of [condition] alone, for the caller of the
+/// current request: what tells two conditions apart.
+///
+/// Throws as [compiledOf] says.
+///
+/// ```dart
+/// compileCondition(const NullCheck('note', isNull: true)).sql; // "note" IS NULL
+/// ```
+@internal
+QueryCompiled compileCondition(Condition condition) {
+  final writer = QueryWriter(
+    null,
+    currentAccessCaller(),
+    const QueryConditionAlone(),
+    unscoped: false,
+    transaction: false,
+  );
+  condition.encode(writer);
+  return compiledOf(writer.compile());
 }
 
 /// The columns [condition] reads, or null when it reads more than columns
@@ -116,7 +173,7 @@ Set<String>? columnsRead(Condition condition) => switch (condition) {
   Negation(:final condition) => columnsRead(condition),
   Conjunction(:final conditions) || Disjunction(:final conditions) => _columnsOfAll(conditions),
   MatchesNothing() => const {},
-  AccessCondition() || RelatedRows() || Keyset() => null,
+  RelatedRows() => null,
 };
 
 /// The columns every one of [conditions] reads, or null when one of them

@@ -181,13 +181,7 @@ final class Query<T extends JsonModel, W extends Where<W>, U extends Updates<U>>
     final query = FilteredQuery<T, W, U>._(
       _state.copyWith(condition: also == null ? among : among & also),
     );
-    final name = SqlIdentifier.quote(column);
-    final rows = await _readRows(
-      query._aggregate(
-        'to_jsonb(${TableSession.alias}.$name), count(*)::int',
-        close: ' GROUP BY ${TableSession.alias}.$name',
-      ),
-    );
+    final rows = await query._read(QueryCounts(column));
     return {for (final row in rows) row[0]: row[1]! as int};
   }
 }

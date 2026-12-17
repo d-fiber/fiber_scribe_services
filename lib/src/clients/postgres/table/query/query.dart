@@ -28,7 +28,29 @@
 // in legal action.
 
 import 'package:decimal/decimal.dart';
-import 'package:engine/kit.dart' show AccessWrite, AccessWritten, WriteStatement, keysetCursor, keysetValues;
+import 'package:engine/kit.dart'
+    show
+        AccessWrite,
+        QueryAggregate,
+        QueryAggregateKind,
+        QueryAggregates,
+        QueryAnswer,
+        QueryCompiled,
+        QueryCounts,
+        QueryDenied,
+        QueryEnd,
+        QueryExists,
+        QueryForgedCursor,
+        QueryGroupKey,
+        QueryGroups,
+        QueryHaving,
+        QueryLock,
+        QueryNothing,
+        QueryRows,
+        QuerySample,
+        QueryWriter,
+        QueryWrites,
+        keysetCursor;
 import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
@@ -44,8 +66,6 @@ import '../../database/database.dart';
 import '../../errors/sql_state.dart';
 import '../../errors/unsafe_query_error.dart';
 import '../../errors/write_failure.dart';
-import '../../sql/sql_identifier.dart';
-import '../../sql/sql_statement.dart';
 import '../condition/condition.dart';
 import '../field/field.dart';
 import '../session/table_session.dart';
@@ -219,12 +239,8 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// The query is planned, not run, under the same owner filter as [get],
   /// so a missing index shows as a `Seq Scan` before it costs anything.
   Future<String> explain() async {
-    final plan = await _session.execute(
-      _select(
-        limit: _state.limit ?? maxRows + 1,
-        offset: _state.offset,
-        prefix: 'EXPLAIN ',
-      ),
+    final plan = await _session.executeCompiled(
+      compiledOf(_compile(_rowsOf(limit: _state.limit ?? maxRows + 1, offset: _state.offset, isExplain: true))),
     );
     return [for (final row in plan) row[0]! as String].join('\n');
   }
@@ -241,15 +257,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// Throws an [ArgumentError] for a [count] out of bounds.
   Future<List<T>> sample(int count) async {
     _rowCount(count, 'count');
-    final statement = SqlStatement()
-      ..write('SELECT ${_session.rowExpression()} AS row FROM ')
-      ..writeIdentifier(_session.table.name)
-      ..write(' AS ${TableSession.alias}');
-    _writeWhere(statement);
-    statement
-      ..write(' ORDER BY random() LIMIT ')
-      ..writeParameter(count);
-    return [for (final row in await _readRows(statement)) _session.read(row)];
+    return [for (final row in await _read(QuerySample(count))) _session.read(row)];
   }
 
   /// The values [read] takes from each row of this query, or from all of
@@ -301,7 +309,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
     OrderedField<W, DateTime?> Function(W o) column,
     TimeUnit unit,
   ) => GroupedQuery._(this, [
-    _GroupKey.time(_session.table, column(_session.table.columns()), unit),
+    _GroupKey.time(column(_session.table.columns()), unit),
   ]);
 
   /// This query, reading with each row what the relation [link] loads for
@@ -329,11 +337,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// than answer part of the list.
   Future<List<PostgresRow>> _rows() async {
     final bounded = _state.limit == null;
-    final statement = _select(
-      limit: _state.limit ?? maxRows + 1,
-      offset: _state.offset,
-    );
-    final rows = await _readRows(statement);
+    final rows = await _read(_rowsOf(limit: _state.limit ?? maxRows + 1, offset: _state.offset));
     if (bounded && rows.length > maxRows) {
       throw UnsafeQueryError.tooManyRows(_session.table.name, maxRows);
     }
@@ -345,9 +349,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// Two rows read where one was expected is a mistake in the query, and
   /// throws a [StateError] instead of answering one of them at random.
   Future<T?> one() async {
-    final rows = await _readRows(
-      _select(limit: 2, offset: _state.offset),
-    );
+    final rows = await _read(_rowsOf(limit: 2, offset: _state.offset));
     if (rows.length > 1) {
       throw StateError('More than one row of ${_session.table.name} matched.');
     }
@@ -360,17 +362,13 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// owner filter let through: an order, a limit and an offset change what
   /// [get] reads, not how many rows match.
   Future<int> count() async {
-    final rows = await _readRows(
-      _aggregate(const _Aggregate.count().expression),
-    );
+    final rows = await _read(const QueryAggregates([QueryAggregate(QueryAggregateKind.count)]));
     return rows.single[0]! as int;
   }
 
   /// Whether a row matches this query.
   Future<bool> exists() async {
-    final rows = await _readRows(
-      _aggregate('EXISTS (SELECT 1', close: ')'),
-    );
+    final rows = await _read(const QueryExists());
     return rows.single[0]! as bool;
   }
 
@@ -404,9 +402,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// The sum of the column [column] over the rows of this query, as the
   /// text Postgres writes, so that no digit is lost.
   Future<String> _sumText(String column) async {
-    final rows = await _readRows(
-      _aggregate(_Aggregate.sum(column).asText().expression),
-    );
+    final rows = await _read(QueryAggregates([QueryAggregate(QueryAggregateKind.sumText, column)]));
     return rows.single[0]! as String;
   }
 
@@ -452,33 +448,23 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// the order has a number: the client forged it, and Postgres refusing
   /// the value is not a fault of the server.
   Future<CursorPage<T>> _keysetPage(CursorRequest request) async {
-    if (_state.distinctOn.isNotEmpty) {
-      throw StateError('A cursor cannot place a row after a distinctOn.');
+    final after = request.after;
+    final QueryCompiled statement;
+    switch (_compile(_rowsOf(limit: request.size + 1, isKeyset: true, after: after))) {
+      case QueryForgedCursor():
+        throw _forgedCursor;
+      case final answer:
+        statement = compiledOf(answer);
     }
     final table = _session.table;
     final columns = [
-      ..._order,
+      for (final (column, _) in _order) column,
       for (final key in table.keys)
-        if (!_order.any((entry) => entry.$1 == key)) (key, false),
+        if (!_order.any((entry) => entry.$1 == key)) key,
     ];
-    for (final (name, _) in columns) {
-      final column = table.schema.columns.where((c) => c.name == name).first;
-      if (!column.notNull) {
-        throw ArgumentError.value(
-          name,
-          'order',
-          'accepts null, so a cursor cannot place a row after it',
-        );
-      }
-    }
-    final after = request.after;
-    final state = _state.copyWith(
-      order: columns,
-      condition: after == null ? null : _withCondition(Keyset(columns, _decodeCursor(after, columns))),
-    );
     final PostgresAnswer rows;
     try {
-      rows = await _readRows(_next(state)._select(limit: request.size + 1));
+      rows = await _session.executeCompiled(statement, fromReplica: _state.fromReplica);
     } on Refusal catch (refusal) {
       if (after == null || !identical(refusal, unreadableValueRefusal)) {
         rethrow;
@@ -501,12 +487,6 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
     );
   }
 
-  /// The condition of this query and [also].
-  Condition _withCondition(Condition also) {
-    final current = _condition;
-    return current == null ? also : current & also;
-  }
-
   /// Runs [reads], which send more than one statement, in one transaction
   /// when this query reads under row-level security, outside a transaction
   /// and not from the replica; runs it as it is otherwise.
@@ -524,10 +504,55 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
     return reads();
   }
 
-  /// The rows [statement] reads, from the replica when this query says
-  /// so.
-  Future<PostgresAnswer> _readRows(SqlStatement statement) =>
-      _session.execute(statement, fromReplica: _state.fromReplica);
+  /// The rows of [end] on this query, compiled by the kit in one call and
+  /// read from the replica when this query says so.
+  ///
+  /// Throws as [compiledOf] says.
+  Future<PostgresAnswer> _read(QueryEnd end) =>
+      _session.executeCompiled(compiledOf(_compile(end)), fromReplica: _state.fromReplica);
+
+  /// The statement [end] of this query, its order, its condition and the
+  /// rows its caller reaches, compiled by the kit in one call; [values]
+  /// are those of a write, which its statement names first.
+  QueryAnswer _compile(QueryEnd end, {List<Object?> values = const []}) {
+    final writer = QueryWriter(
+      _session.table.access,
+      _session.caller,
+      end,
+      unscoped: _session.system != null,
+      transaction: ZoneTransaction.current != null,
+      distinct: _state.distinctOn,
+      orderColumns: [for (final (column, _) in _order) column],
+      orderDescending: [for (final (_, descending) in _order) descending],
+      nullsFirst: {for (final entry in _state.nulls.entries) entry.key: entry.value == Nulls.first},
+      withDeleted: _state.withDeleted,
+      values: values,
+    );
+    _condition?.encode(writer);
+    return writer.compile();
+  }
+
+  /// The rows of this query, at most [limit] from [offset], its plan when
+  /// [isExplain], a page after the cursor [after] when [isKeyset], under
+  /// the lock of this query.
+  QueryRows _rowsOf({
+    required int limit,
+    int? offset,
+    bool isExplain = false,
+    bool isKeyset = false,
+    String? after,
+  }) => QueryRows(
+    limit: limit,
+    offset: offset ?? 0,
+    isExplain: isExplain,
+    lock: switch (_state.lock) {
+      null => QueryLock.none,
+      RowLock.forUpdate => QueryLock.forUpdate,
+      RowLock.skipLocked => QueryLock.skipLocked,
+    },
+    isKeyset: isKeyset,
+    after: after,
+  );
 
   /// The condition of this query with every condition [filter] writes.
   ///
@@ -535,26 +560,6 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   /// `where` would read as a bound on an update or a delete that touches
   /// every row.
   Condition _filtered(Filter<W> filter) => _and(_condition, filter(_session.table.columns()).conditions);
-
-  /// The `DISTINCT ON (...) ` of this query, or nothing.
-  ///
-  /// Throws a [StateError] when its columns do not open the order of the
-  /// query, which Postgres requires so that the first row of each value is
-  /// the one the order puts first.
-  String _distinctOn() {
-    final columns = _state.distinctOn;
-    if (columns.isEmpty) return '';
-    final leading = [
-      for (final (column, _) in _order.take(columns.length)) column,
-    ];
-    if (leading.join(',') != columns.join(',')) {
-      throw StateError(
-        'distinctOn(${columns.join(', ')}) opens the order of the query: '
-        'order by those columns first.',
-      );
-    }
-    return 'DISTINCT ON (${columns.map(SqlIdentifier.quote).join(', ')}) ';
-  }
 
   /// The state of this query sorted by the column [column] names after its
   /// order, [descending] or not, its null values placed by [nulls].
@@ -570,45 +575,6 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
     );
   }
 
-  /// The statement that reads the rows of this query, at most [limit] from
-  /// [offset], after [prefix], such as `EXPLAIN `.
-  SqlStatement _select({required int limit, int? offset, String prefix = ''}) {
-    final statement = SqlStatement()
-      ..write(
-        '${prefix}SELECT ${_distinctOn()}${_session.rowExpression()} AS row FROM ',
-      )
-      ..writeIdentifier(_session.table.name)
-      ..write(' AS ${TableSession.alias}');
-    _writeWhere(statement);
-    for (final (index, (column, descending)) in _order.indexed) {
-      statement
-        ..write(index == 0 ? ' ORDER BY ' : ', ')
-        ..writeIdentifier(column)
-        ..write(descending ? ' DESC' : ' ASC');
-      if (_state.nulls[column] case final nulls?) {
-        statement.write(nulls == Nulls.first ? ' NULLS FIRST' : ' NULLS LAST');
-      }
-    }
-    statement
-      ..write(' LIMIT ')
-      ..writeParameter(limit);
-    if (offset != null && offset > 0) {
-      statement
-        ..write(' OFFSET ')
-        ..writeParameter(offset);
-    }
-    if (_state.lock case final lock?) {
-      if (ZoneTransaction.current == null) {
-        throw StateError(
-          'A query that locks its rows runs inside Postgres.transaction: '
-          'outside, the lock ends with its own statement.',
-        );
-      }
-      statement.write(' ${lock.sql}');
-    }
-    return statement;
-  }
-
   /// [count], a number of rows to read at once, checked to be from 1 to
   /// [maxRows].
   ///
@@ -619,38 +585,6 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
       throw ArgumentError.value(count, name, 'must be 1 to $maxRows');
     }
     return count;
-  }
-
-  /// The statement that reads [expression] over the rows of this query,
-  /// its order, limit and offset aside, followed by [close].
-  SqlStatement _aggregate(String expression, {String close = ''}) {
-    if (_state.distinctOn.isNotEmpty) {
-      throw StateError(
-        'An aggregate counts every row the query reaches, not the first of '
-        'each distinctOn: read the rows, or group them with groupBy.',
-      );
-    }
-    final statement = SqlStatement()
-      ..write('SELECT $expression FROM ')
-      ..writeIdentifier(_session.table.name)
-      ..write(' AS ${TableSession.alias}');
-    _writeWhere(statement);
-    return statement..write(close);
-  }
-
-  /// Writes the `WHERE` of this query into [statement]: its conditions,
-  /// the rows the caller reaches to read, and the rows not marked deleted
-  /// unless it says `withDeleted`.
-  void _writeWhere(SqlStatement statement) {
-    statement.system = _session.system;
-    final conditions = [
-      ?_condition,
-      ?_session.reach(write: false),
-      if (_session.table.schema.deletedAt case final column? when !_state.withDeleted) NullCheck(column, isNull: true),
-    ];
-    if (conditions.isEmpty) return;
-    statement.write(' WHERE ');
-    Conjunction(conditions).writeTo(statement);
   }
 }
 

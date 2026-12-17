@@ -34,15 +34,12 @@ import 'package:engine/kit.dart'
         AccessCaller,
         AccessRun,
         AccessWritten,
-        EveryRow,
         FilledRow,
         InsertConflict,
         KeptRow,
-        NoRow,
-        ReachedRows,
+        QueryCompiled,
         RefusedRow,
         UnscopedClaim,
-        UnscopedReach,
         WriteDenied,
         WriteError,
         WriteInvalid,
@@ -55,8 +52,6 @@ import 'package:meta/meta.dart';
 import '../../../../process/logging/logger.dart';
 import '../../../../types/errors/refusal.dart';
 import '../../../../types/models/json_model.dart';
-import '../../../../types/scope/caller.dart';
-import '../../../../types/scope/request_scope.dart';
 import '../../../../types/scope/system.dart';
 import '../../codec/column_limits.dart';
 import '../../database/database.dart';
@@ -127,11 +122,6 @@ final class TableSession<
   /// The most rows one [insertAll], [upsertAll], [updateEach] or
   /// [deleteEach] takes, and one batch of [importAll] at most.
   static const int maxBatch = 1000;
-
-  /// The alias every statement gives the table, which `to_jsonb` reads the
-  /// row through.
-  @internal
-  static const String alias = SqlStatement.tableAlias;
 
   /// This session without the owner filter, for code that [system] proves
   /// serves no account.

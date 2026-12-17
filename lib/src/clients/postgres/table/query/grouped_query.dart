@@ -63,7 +63,7 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
   final List<_GroupKey> _keys;
 
   /// The conditions a group meets to be read, on its aggregates.
-  final List<_GroupCondition> _having;
+  final List<QueryHaving> _having;
 
   /// These groups, made by the column [column] names as well.
   GroupedQuery<T, W, U> groupBy(Field<W, Object?> Function(W o) column) => GroupedQuery._(_query, [
@@ -78,11 +78,7 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
     TimeUnit unit,
   ) => GroupedQuery._(_query, [
     ..._keys,
-    _GroupKey.time(
-      _query._session.table,
-      column(_query._session.table.columns()),
-      unit,
-    ),
+    _GroupKey.time(column(_query._session.table.columns()), unit),
   ], _having);
 
   /// These groups, keeping only those whose aggregates meet every
@@ -126,7 +122,7 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
   /// The values [select] reads, once in the transaction it chose.
   Future<List<R>> _select<R>(R Function(Selection<W> g) read) async {
     final session = _query._session;
-    final first = await _query._readRows(_statement(const [], limit: 1));
+    final first = await _groups(const [], limit: 1);
     if (first.isEmpty) return const [];
     final recorder = Selection<W>._(
       session.table.columns,
@@ -134,9 +130,7 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
     );
     read(recorder);
     final asked = recorder._asked;
-    final rows = await _query._readRows(
-      _statement(asked, limit: QueryBase.maxRows + 1),
-    );
+    final rows = await _groups(asked, limit: QueryBase.maxRows + 1);
     if (rows.length > QueryBase.maxRows) {
       throw UnsafeQueryError.tooManyRows(session.table.name, QueryBase.maxRows);
     }
@@ -155,50 +149,24 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
     ];
   }
 
-  /// The JSON of the key written [sql] in each group, as text when it is a
-  /// `numeric`, so that no digit is lost.
-  static String _keyExpression(String sql, {required bool text}) => 'to_jsonb($sql${text ? '::text' : ''})';
-
   /// The values of the keys in [row], by label, read from its first
   /// columns in the order of the keys.
   Map<String, Object?> _keysOf(PostgresRow row) => {
     for (final (index, key) in _keys.indexed) key.label: row[index],
   };
 
-  /// The statement that reads the keys and [aggregates] of at most [limit]
-  /// groups, under the `WHERE` of the query and the `HAVING` of these
-  /// groups.
+  /// The rows of the keys and [aggregates] of at most [limit] groups,
+  /// under the `WHERE` of the query and the `HAVING` of these groups.
   ///
   /// Throws a [StateError] when the query has a `distinctOn`.
-  SqlStatement _statement(List<_Aggregate> aggregates, {required int limit}) {
-    final text = _query._session.table.textColumns;
-    final keys = [
-      for (final key in _keys) _keyExpression(key.sql, text: text.contains(key.label)),
-    ];
-    if (_query._state.distinctOn.isNotEmpty) {
-      throw StateError('A query with a distinctOn is not grouped.');
-    }
-    final statement = SqlStatement()
-      ..write(
-        'SELECT ${[...keys, for (final a in aggregates) a.expression].join(', ')} FROM ',
-      )
-      ..writeIdentifier(_query._session.table.name)
-      ..write(' AS ${TableSession.alias}');
-    _query._writeWhere(statement);
-    statement.write(
-      ' GROUP BY ${[for (final key in _keys) key.sql].join(', ')}',
-    );
-    for (final (index, condition) in _having.indexed) {
-      statement
-        ..write(index == 0 ? ' HAVING ' : ' AND ')
-        ..write('${condition.expression} ${condition.comparator.sql} ')
-        ..writeParameter(condition.value);
-    }
-    statement
-      ..write(' LIMIT ')
-      ..writeParameter(limit);
-    return statement;
-  }
+  Future<PostgresAnswer> _groups(List<_Aggregate> aggregates, {required int limit}) => _query._read(
+    QueryGroups(
+      keys: [for (final key in _keys) key.key],
+      aggregates: [for (final aggregate in aggregates) aggregate.asked],
+      having: _having,
+      limit: limit,
+    ),
+  );
 }
 
 /// The values [read] takes from the rows of [query]: one entry per row
@@ -227,9 +195,7 @@ Future<List<R>> _selectRows<T extends JsonModel, W extends Where<W>, U extends U
   if (asked.isEmpty) {
     throw StateError('A select reads at least one value or aggregate.');
   }
-  final rows = await query._readRows(
-    query._aggregate(asked.map((aggregate) => aggregate.expression).join(', ')),
-  );
+  final rows = await query._read(QueryAggregates([for (final aggregate in asked) aggregate.asked]));
   final row = rows.single;
   return [
     read(
@@ -270,7 +236,7 @@ final class Having<W extends Where<W>> {
   final W Function() _columns;
 
   /// The conditions written so far, in order.
-  final List<_GroupCondition> _conditions = [];
+  final List<QueryHaving> _conditions = [];
 
   /// How many rows the group holds.
   HavingValue<W, int> count() => HavingValue._(this, const _Aggregate.count(), (v) => v);
@@ -350,25 +316,10 @@ final class HavingValue<W extends Where<W>, V> {
   /// Adds the comparison of the aggregate with [value] by [comparator].
   Having<W> _add(ComparisonOperator comparator, V value) {
     _having._conditions.add(
-      _GroupCondition(_aggregate.expression, comparator, _encode(value)),
+      QueryHaving(_aggregate.asked, comparator.index, _encode(value)),
     );
     return _having;
   }
-}
-
-/// A condition on an aggregate of a group, written after `HAVING`.
-final class _GroupCondition {
-  /// The aggregate [expression] compared by [comparator] with [value].
-  const _GroupCondition(this.expression, this.comparator, this.value);
-
-  /// The SQL of the aggregate.
-  final String expression;
-
-  /// How the aggregate is compared.
-  final ComparisonOperator comparator;
-
-  /// The value compared with, sent as a parameter.
-  final Object? value;
 }
 
 /// A span of time a `groupByTime` cuts a time to.
@@ -407,25 +358,16 @@ enum TimeUnit {
 
 /// What a group is made by: a column, or a time cut to a unit.
 final class _GroupKey {
-  /// The key named [label] in a group, written [sql].
-  const _GroupKey(this.label, this.sql);
+  /// The key named [label] in a group, which the kit writes from [key].
+  const _GroupKey(this.label, this.key);
 
   /// The key of the column [field], as it is.
-  factory _GroupKey.of(Field<Object?, Object?> field) => _GroupKey(field.name, _qualified(field.name));
+  _GroupKey.of(Field<Object?, Object?> field) : this(field.name, QueryGroupKey.column(field.name));
 
-  /// The key of the time [field] of [table] cut to [unit], cast back to the
-  /// type of its column so that it reads as the column does.
-  factory _GroupKey.time(
-    TableClient<dynamic, dynamic, dynamic, dynamic, dynamic> table,
-    Field<Object?, Object?> field,
-    TimeUnit unit,
-  ) {
-    final type = table.schema.columns.firstWhere((column) => column.name == field.name).sqlType;
-    return _GroupKey(
-      timeLabel(field.name, unit),
-      "date_trunc('${unit.name}', ${_qualified(field.name)})::$type",
-    );
-  }
+  /// The key of the time [field] cut to [unit], cast back to the type of
+  /// its column so that it reads as the column does.
+  _GroupKey.time(Field<Object?, Object?> field, TimeUnit unit)
+    : this(timeLabel(field.name, unit), QueryGroupKey.time(field.name, unit.index));
 
   /// The label of the key of the column [name] cut to [unit].
   static String timeLabel(String name, TimeUnit unit) => '$name@${unit.name}';
@@ -433,6 +375,6 @@ final class _GroupKey {
   /// The name of the key in the values of a group.
   final String label;
 
-  /// The SQL of the key, grouped by and read.
-  final String sql;
+  /// What the kit groups by and reads.
+  final QueryGroupKey key;
 }

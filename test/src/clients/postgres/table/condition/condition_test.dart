@@ -28,7 +28,7 @@
 // in legal action.
 
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
-import 'package:fiber_scribe_services/src/clients/postgres/sql/sql_statement.dart';
+import 'package:fiber_scribe_services/src/clients/postgres/table/condition/condition.dart' show compileCondition;
 import 'package:test/test.dart';
 
 import '../../models/everything.dart';
@@ -41,10 +41,9 @@ void _expectSql(
 ) {
   final where = filter(EverythingWhere());
   final conditions = where.conditions;
-  final statement = SqlStatement();
-  (conditions.length == 1 ? conditions.single : Conjunction(conditions)).writeTo(statement);
-  expect(statement.text, text);
-  expect(statement.parameters, parameters);
+  final compiled = compileCondition(conditions.length == 1 ? conditions.single : Conjunction(conditions));
+  expect(compiled.sql, text);
+  expect(compiled.parameters, parameters);
 }
 
 void main() {

@@ -49,12 +49,7 @@ final class ArrayComparison extends Condition {
   final List<Object?> values;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(column)
-      ..write(' ${operator.sql} ')
-      ..writeParameter(values);
-  }
+  void encode(QueryWriter writer) => writer.array(column, operator.index, values);
 }
 
 /// A `jsonb` column compared with [value] by [operator]: `?` for a key it
@@ -77,13 +72,7 @@ final class JsonComparison extends Condition {
   final String value;
 
   @override
-  void writeTo(SqlStatement statement) {
-    statement
-      ..writeIdentifier(column)
-      ..write(' ${operator.sql} ')
-      ..writeParameter(value)
-      ..write(operator.cast);
-  }
+  void encode(QueryWriter writer) => writer.json(column, operator.index, value);
 }
 
 /// How an array column is compared with a list of values.

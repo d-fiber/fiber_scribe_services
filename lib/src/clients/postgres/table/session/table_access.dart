@@ -70,11 +70,7 @@ abstract base class _TableAccess<
   /// Who this session reads and writes for, as the owner filter reads it:
   /// the account of the request, or no account.
   @internal
-  AccessCaller get caller => switch (RequestScope.current?.caller) {
-    null => const AccessCaller.outside(),
-    AuthenticatedCaller(:final id, :final role) => AccessCaller.account(id, role),
-    _ => const AccessCaller.anonymous(),
-  };
+  AccessCaller get caller => currentAccessCaller();
 
   /// Refuses a write on a view, which takes none.
   ///
@@ -84,24 +80,6 @@ abstract base class _TableAccess<
   void refuseView() {
     if (table.access.writeRefusal case final message?) throw StateError(message);
   }
-
-  /// The condition every row this session reaches meets, to read, or to
-  /// write when [write]; null when it reaches every row.
-  ///
-  /// It is the rows of the caller, or of its groups, together with those
-  /// each policy granted to the caller adds; [MatchesNothing] when there
-  /// are none. The row-level security of Postgres reads the same grants.
-  ///
-  /// Throws an [UnscopedAccessError] for a table that belongs to its owners
-  /// reached outside a request by a session that proved nothing.
-  @internal
-  Condition? reach({required bool write}) =>
-      switch (table.access.reach(caller, unscoped: system != null, write: write)) {
-        EveryRow() => null,
-        NoRow() => const MatchesNothing(),
-        ReachedRows(:final condition) => AccessCondition(condition),
-        UnscopedReach() => throw UnscopedAccessError(table.name),
-      };
 
   /// The statement of a write the kit decided, [written], or the refusal of
   /// a caller who may write no row; null when it writes nothing.
@@ -156,14 +134,36 @@ abstract base class _TableAccess<
   Future<PostgresAnswer> execute(
     SqlStatement statement, {
     bool fromReplica = false,
-  }) async {
+  }) {
     if (statement.holdsNul) throw _nulText;
-    final run = table.access.run(caller, system: system != null, scoped: statement.scoped, sql: statement.text);
+    final run = table.access.run(caller, system: system != null, scoped: false, sql: statement.text);
+    return _execute(statement.text, statement.parameters, run, fromReplica: fromReplica);
+  }
+
+  /// Runs [compiled], a statement the kit wrote whole, as [execute] runs
+  /// one: refused when a value holds NUL, counted, timed, and under the
+  /// settings the kit decided.
+  @internal
+  Future<PostgresAnswer> executeCompiled(
+    QueryCompiled compiled, {
+    bool fromReplica = false,
+  }) {
+    if (SqlStatement.anyHoldsNul(compiled.parameters)) throw _nulText;
+    return _execute(compiled.sql, compiled.parameters, compiled.run, fromReplica: fromReplica);
+  }
+
+  /// Runs [sql] with [parameters] as [run] says, counted and timed.
+  Future<PostgresAnswer> _execute(
+    String sql,
+    List<Object?> parameters,
+    AccessRun run, {
+    required bool fromReplica,
+  }) async {
     try {
       final result = await Postgres.measured(
         table.name,
-        statement.text,
-        () => _run(statement, run, fromReplica: fromReplica),
+        sql,
+        () => _run(sql, parameters, run, fromReplica: fromReplica),
       );
       if (!run.isRead) Reactions.written(table.name);
       return result;
@@ -183,8 +183,8 @@ abstract base class _TableAccess<
     'a text holds the character U+0000, which no column stores',
   );
 
-  /// Runs [statement] on the pool, or under the settings of the row-level
-  /// security, as the kit decided in [run].
+  /// Runs [sql] with [parameters] on the pool, or under the settings of
+  /// the row-level security, as the kit decided in [run].
   ///
   /// A statement runs plain, in one round trip and without the settings of
   /// its caller, only when nothing it reaches reads them: a table without
@@ -194,25 +194,26 @@ abstract base class _TableAccess<
   /// the change; plain, it would name nobody, or whoever the transaction
   /// last ran a statement for.
   Future<PostgresAnswer> _run(
-    SqlStatement statement,
+    String sql,
+    List<Object?> parameters,
     AccessRun run, {
     required bool fromReplica,
   }) {
     final settings = run.settings;
     if (settings == null) {
       return Postgres.plain(
-        statement.text,
-        statement.parameters,
+        sql,
+        parameters,
         fromReplica: fromReplica,
       );
     }
     final past = system;
     if (run.isBypass && past != null) {
-      Postgres.recordBypass(past, table.name, statement.text);
+      Postgres.recordBypass(past, table.name, sql);
     }
     return Postgres.execute(
-      statement.text,
-      statement.parameters,
+      sql,
+      parameters,
       fromReplica: fromReplica,
       scope: RowScope.of(settings),
     );

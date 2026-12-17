@@ -158,7 +158,7 @@ final class Selection<W extends Where<W>> {
   double? avg<V extends num>(OrderedField<W, V?> Function(W o) column) {
     final name = column(_columns()).name;
     return _aggregate(
-      _Aggregate('avg(${_qualified(name)})::float8', 'average of $name'),
+      _Aggregate(QueryAggregate(QueryAggregateKind.average, name), 'average of $name'),
       (value) => value as double?,
       null,
     );
@@ -166,19 +166,18 @@ final class Selection<W extends Where<W>> {
 
   /// The least value of the column [column] names, or null when no row has
   /// one.
-  V? min<V>(OrderedField<W, V?> Function(W o) column) => _extreme('min', column(_columns()));
+  V? min<V>(OrderedField<W, V?> Function(W o) column) => _extreme(QueryAggregateKind.least, 'min', column(_columns()));
 
   /// The greatest value of the column [column] names, or null when no row
   /// has one.
-  V? max<V>(OrderedField<W, V?> Function(W o) column) => _extreme('max', column(_columns()));
+  V? max<V>(OrderedField<W, V?> Function(W o) column) =>
+      _extreme(QueryAggregateKind.greatest, 'max', column(_columns()));
 
-  /// The aggregate [function], `min` or `max`, of [field], read back as
-  /// JSON and decoded by the column so that it has the type of the field.
-  V? _extreme<V>(String function, OrderedField<W, V?> field) => _aggregate(
-    _Aggregate(
-      'to_jsonb($function(${_qualified(field.name)}))',
-      '$function of ${field.name}',
-    ),
+  /// The aggregate [kind], the least or the greatest, named [function],
+  /// of [field], read back as JSON and decoded by the column so that it
+  /// has the type of the field.
+  V? _extreme<V>(QueryAggregateKind kind, String function, OrderedField<W, V?> field) => _aggregate(
+    _Aggregate(QueryAggregate(kind, field.name), '$function of ${field.name}'),
     (value) => value == null ? null : field.decode(value),
     null,
   );
@@ -200,44 +199,41 @@ final class Selection<W extends Where<W>> {
   }
 }
 
-/// An aggregate a selection or a `having` asked for, as SQL, and named for
-/// an error.
+/// An aggregate a selection or a `having` asked for, and named for an
+/// error.
 ///
-/// The same aggregate is written the same way wherever it is asked, so a
+/// The same aggregate is asked the same way wherever it is asked, so a
 /// count read by a `select` and a count compared by a `having` cannot drift
 /// apart.
 ///
 /// ```dart
-/// _Aggregate.sum('total').asText().expression; // COALESCE(sum(t."total"), 0)::text
+/// _Aggregate.sum('total').asText().asked.kind; // QueryAggregateKind.sumText
 /// ```
 final class _Aggregate {
-  /// The aggregate written [expression], named [label] in an error.
-  const _Aggregate(this.expression, this.label);
+  /// The aggregate [asked], named [label] in an error.
+  const _Aggregate(this.asked, this.label);
 
   /// How many rows there are, `count(*)`.
-  const _Aggregate.count() : this('count(*)', 'count');
+  const _Aggregate.count() : this(const QueryAggregate(QueryAggregateKind.count), 'count');
 
   /// How many distinct values that are not null the column [column] holds.
-  _Aggregate.countDistinct(String column) : this('count(DISTINCT ${_qualified(column)})', 'distinct $column');
+  _Aggregate.countDistinct(String column)
+    : this(QueryAggregate(QueryAggregateKind.countDistinct, column), 'distinct $column');
 
   /// The sum of the column [column], zero over no row rather than null.
-  _Aggregate.sum(String column) : this('COALESCE(sum(${_qualified(column)}), 0)', 'sum of $column');
+  _Aggregate.sum(String column) : this(QueryAggregate(QueryAggregateKind.sum, column), 'sum of $column');
 
-  /// The SQL of the aggregate, such as `count(*)`, read after `SELECT`.
-  final String expression;
+  /// What the kit computes.
+  final QueryAggregate asked;
 
   /// The aggregate in words, such as `sum of total`, for the message of a
   /// [StateError].
   final String label;
 
-  /// This aggregate read as text, so that a sum keeps every digit, which
-  /// the driver would round through a floating point or overflow.
-  _Aggregate asText() => _Aggregate('$expression::text', label);
+  /// This sum read as text, so that it keeps every digit, which the driver
+  /// would round through a floating point or overflow.
+  _Aggregate asText() => _Aggregate(QueryAggregate(QueryAggregateKind.sumText, asked.column), label);
 }
-
-/// The column [column] of the query's table, quoted and prefixed with its
-/// alias, as an aggregate or a group key writes it.
-String _qualified(String column) => '${TableSession.alias}.${SqlIdentifier.quote(column)}';
 
 /// The number Postgres wrote as [text], an [int] when [V] is `int` and a
 /// [double] otherwise.

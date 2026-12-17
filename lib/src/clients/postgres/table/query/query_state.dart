@@ -138,14 +138,8 @@ enum Nulls {
 /// The lock a query takes on the rows it reads, until its transaction ends.
 enum RowLock {
   /// Locks the rows read, waiting for those another transaction holds.
-  forUpdate('FOR UPDATE OF t'),
+  forUpdate,
 
   /// Locks the rows read and passes over those another transaction holds.
-  skipLocked('FOR UPDATE OF t SKIP LOCKED');
-
-  /// A lock written [sql] at the end of the query.
-  const RowLock(this.sql);
-
-  /// The locking clause in SQL.
-  final String sql;
+  skipLocked,
 }

@@ -70,9 +70,7 @@ base mixin _Pages<T extends JsonModel, W extends Where<W>, U extends Updates<U>,
   /// A page by offset walks every row it skips; `pageAfter` costs the same
   /// at the thousandth page as at the first.
   Future<Page<T>> page(PageRequest request) async {
-    final rows = await _readRows(
-      _select(limit: request.limit, offset: request.offset),
-    );
+    final rows = await _read(_rowsOf(limit: request.limit, offset: request.offset));
     return Page.of([for (final row in rows) _session.read(row)], request);
   }
 

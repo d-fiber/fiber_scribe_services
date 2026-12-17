@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.6
+
+- The engine at `engine-v1.9.0`, which compiles the statements of the typed queries: a
+  query sends the tree of its conditions, its order, its bounds, its lock and what it ends
+  with, and receives the whole statement in one call, with the owner filter of its table
+  and of each related table, the rows marked deleted and the place of a cursor already
+  added. Reads, pages by offset and by cursor, samples, counts, sums and other aggregates,
+  groups with their `having`, the counts and the rows of a relation and the update,
+  delete, purge, restore and transfer of a query go through it, and the topics of the
+  realtime tell two conditions apart by it. Their behaviour is unchanged; Dart keeps the
+  values, refuses a text holding NUL and runs each statement.
+
 ## 3.2.5
 
 - The engine at `engine-v1.8.0`, which decides the owner filter and writes the statements

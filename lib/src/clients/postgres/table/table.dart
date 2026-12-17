@@ -195,11 +195,6 @@ final class TableClient<
   @internal
   late final TableAccess access = TableAccess(schema, owner: owner, keys: keys);
 
-  /// The condition the rows of this table a caller reads meet, past the
-  /// owner filter when [system] is given; null when it reads every row.
-  @internal
-  Condition? readReach(System? system) => _sessionFor(system).reach(write: false);
-
   /// The queries of this table without the owner filter, which the
   /// generated `unscoped(system)` of the table answers.
   @internal

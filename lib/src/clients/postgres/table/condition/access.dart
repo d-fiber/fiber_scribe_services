@@ -29,32 +29,6 @@
 
 part of 'condition.dart';
 
-/// A condition the kit wrote: the rows a caller reaches by the owner
-/// filter, or a condition of a write such as the rows not marked deleted.
-///
-/// The kit cannot number the parameters of a piece of a statement it did
-/// not write, so [template] marks where each goes and this condition
-/// writes them in the order of the statement: the texts the kit gives, and
-/// the values of [values] by their index.
-///
-/// ```dart
-/// AccessCondition(condition).writeTo(statement); // t."owner_id" = $3
-/// ```
-@internal
-final class AccessCondition extends Condition {
-  /// The condition [template], whose values are [values].
-  const AccessCondition(this.template, [this.values = const []]);
-
-  /// The condition, with the places of its parameters.
-  final SqlTemplate template;
-
-  /// The values [template] names by their index.
-  final List<Object?> values;
-
-  @override
-  void writeTo(SqlStatement statement) => writeTemplate(statement, template, values);
-}
-
 /// Writes [template] into [statement], each parameter numbered in the
 /// order of the statement: a text the kit gives, or the value of [values]
 /// at its index.
