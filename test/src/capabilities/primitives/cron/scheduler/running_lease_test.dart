@@ -30,7 +30,6 @@
 import 'dart:async';
 
 import 'package:fiber_scribe_services/capabilities.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/running_lease.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';
@@ -89,7 +88,7 @@ void main() {
       await started.future;
       harness.clock.advance(const Duration(seconds: 90));
       first.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.store.extended == 1);
       harness.clock.advance(const Duration(seconds: 90));
       second.tick();
       await second.settled();
@@ -127,7 +126,7 @@ void main() {
       );
       harness.clock.advance(const Duration(seconds: 90));
       first.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.store.extended == 1);
       harness.clock.advance(const Duration(seconds: 90));
       second.tick();
       await second.settled();
@@ -141,7 +140,7 @@ void main() {
         contains('previous occurrence still running elsewhere, skipped'),
       );
       release.complete();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.messages.contains('cron work ended after its timeout'));
       final late = harness.log.entries.singleWhere(
         (e) => e['message'] == 'cron work ended after its timeout',
       );
@@ -174,9 +173,9 @@ void main() {
       harness.clock.advance(const Duration(seconds: 30));
       dying.tick();
       await started.future;
-      harness.clock.advance(RunningLease.lease + const Duration(seconds: 1));
+      harness.clock.advance(const Duration(minutes: 2, seconds: 1));
       survivor.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => runs == 2);
       expect(runs, 2);
     },
   );

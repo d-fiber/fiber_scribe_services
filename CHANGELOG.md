@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.2.10
+
+- The engine at `engine-v1.13.1`, which runs the scheduler of the crons: it takes the
+  occurrences and the retries due at each tick, renews the running leases, takes the lock
+  of an occurrence and the running lease of a cron, reads its pause, runs the work in
+  the slots up to its timeout, tries a failure again later and tells the observers each
+  step. `Scheduler` keeps the store, the pauses, the observers and the work, the same as
+  before. What it takes, renews, gives back, reads and tells is that of 3.2.9, replayed
+  against it. `TryRunner`, `OccurrenceStarter`, `OccurrenceLock`, `RunningLease`,
+  `ScheduledCron` and `Slots` are gone, their logic runs in the engine.
+- `tick()` answers how many tries it started, as before, but their first steps, the
+  lock of the occurrence and the reading of its pause, run once it returned instead of
+  before; `settled()` waits for them.
+- `Scheduler` refuses a schedule with no occurrence within thirty years when it is built,
+  with a `StateError`, where it threw at the first tick.
+- The lines `occurrence triggered`, `cron work ended after its timeout`, `cron observers
+  still running, no longer waited for` and those of the running lock are written by the
+  engine through the logger of the scope `cron`, once their step happened. The line
+  `cron work failed`, which only a fault of the scheduler itself could write, is gone.
+- The locks of the crons carry a token made by the engine, a UUID v7 as before.
+
 ## 3.2.9
 
 - The engine at `engine-v1.12.0`, which publishes the delayed jobs and relays the outbox

@@ -30,23 +30,10 @@
 import 'dart:async';
 
 import 'package:fiber_scribe_services/capabilities.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/report/cron_news.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/report/cron_observer.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/cron/run/cron_retry.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/run/cron_try.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/scheduled_cron.dart';
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/try_runner.dart';
-import 'package:fiber_scribe_services/types.dart';
 import 'package:test/test.dart';
 
 import '../support/cron_harness.dart';
-
-final class _HangingObserver implements CronObserver {
-  const _HangingObserver();
-
-  @override
-  Future<void> hear(CronNews news) => Completer<void>().future;
-}
 
 void main() {
   final harness = useCronHarness();
@@ -54,22 +41,21 @@ void main() {
   test(
     'gives its lease back when an observer never returns, past its limit',
     () async {
-      final runner = TryRunner(
-        concurrency: 1,
-        observer: const _HangingObserver(),
-        observerLimit: const Duration(milliseconds: 50),
-      );
-      final cron = everyMinute('chatty', () async {});
-      final scheduled = ScheduledCron(cron, Clock.now());
-      final ran = await runner
-          .run(scheduled, CronTry(cron, Clock.now()))
-          .timeout(const Duration(seconds: 2), onTimeout: () => false);
-      expect(ran, isTrue, reason: 'the try waited for its observer for ever');
-      expect(scheduled.isRunning, isFalse);
+      CronCapability.onStarted((_) => Completer<void>().future);
+      final scheduler = Scheduler.observing([
+        everyMinute('chatty', () async {}),
+      ], observerLimit: const Duration(milliseconds: 50));
+      harness.clock.advance(const Duration(seconds: 30));
+      scheduler.tick();
+      await scheduler.settled().timeout(const Duration(seconds: 2));
       expect(
         harness.messages,
         contains('cron observers still running, no longer waited for'),
       );
+      expect(harness.messages, contains('occurrence ran'));
+      harness.clock.advance(const Duration(minutes: 1));
+      expect(scheduler.tick(), 1, reason: 'the lease of the first try was given back');
+      await scheduler.settled().timeout(const Duration(seconds: 2));
     },
   );
 

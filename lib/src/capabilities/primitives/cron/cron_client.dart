@@ -173,10 +173,15 @@ final class CronClient {
   @internal
   Duration get catchUpWindow => _catchUp ?? Duration.zero;
 
-  /// The instant [occurrence] starts at: itself, or later by its
-  /// [CronClientBuilder.jitter].
+  /// The longest delay of a start after its occurrence, zero without
+  /// [CronClientBuilder.jitter]; the engine draws each delay from it.
   @internal
-  DateTime startOf(DateTime occurrence) => _jitter?.startOf(name, occurrence, scheduled.next(occurrence)) ?? occurrence;
+  Duration get jitterMax => _jitter?.max ?? Duration.zero;
+
+  /// The schedule given to [CronClientBuilder.schedule], or null when none
+  /// was, read without throwing so that the engine says which cron lacks one.
+  @internal
+  Schedule? get declaredSchedule => _schedule;
 
   /// The longest one try is waited for: the one given to
   /// [CronClientBuilder.timeout], or [defaultTimeout].

@@ -29,8 +29,6 @@
 
 import 'package:meta/meta.dart';
 
-import '../../../../types/values/backoff.dart';
-
 /// How a cron tries a failed occurrence again: how many times, and how long it
 /// waits before each try.
 ///
@@ -43,10 +41,10 @@ import '../../../../types/values/backoff.dart';
 ///
 /// It allows up to [times] more tries, waiting [firstDelay] before the first
 /// and twice as long before each next one, up to [maxDelay], the doubling of a
-/// [Backoff]. A try that would start at or after the next occurrence is not
+/// backoff. A try that would start at or after the next occurrence is not
 /// made.
 ///
-/// A cron sets it by cascade, and the runner asks it after each failure.
+/// A cron sets it by cascade, and the engine plans each retry from it.
 ///
 /// ```dart
 /// c
@@ -72,35 +70,6 @@ final class CronRetry {
   /// The longest wait between two tries, five minutes.
   static const Duration maxDelay = Duration(minutes: 5);
 
-  /// The doubling wait from [firstDelay] up to [maxDelay].
-  static const Backoff _backoff = Backoff(firstDelay, max: maxDelay);
-
   /// How many more times a failed occurrence is tried, 1 to 10.
   final int times;
-
-  /// The wait after the [attempt]th try fails.
-  ///
-  /// ```dart
-  /// CronRetry(5).delayAfter(1); // 10 seconds
-  /// CronRetry(5).delayAfter(3); // 40 seconds
-  /// CronRetry(10).delayAfter(9); // 5 minutes, the cap
-  /// ```
-  Duration delayAfter(int attempt) => _backoff.after(attempt);
-
-  /// When the try after the [attempt]th starts, given it failed at [now], or
-  /// null when none is left or [nextOccurrence] comes first.
-  ///
-  /// A retry never runs beside the next occurrence: the next occurrence will do
-  /// the work anyway.
-  ///
-  /// ```dart
-  /// final policy = CronRetry(2);
-  /// policy.retryAt(1, failedAt, nextOccurrence); // failedAt + 10 s
-  /// policy.retryAt(3, failedAt, nextOccurrence); // null, no retry left
-  /// ```
-  DateTime? retryAt(int attempt, DateTime now, DateTime nextOccurrence) {
-    if (attempt > times) return null;
-    final at = now.add(delayAfter(attempt));
-    return at.isBefore(nextOccurrence) ? at : null;
-  }
 }

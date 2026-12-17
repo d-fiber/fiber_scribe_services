@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'dart:async';
+
 import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:fiber_scribe_services/process.dart';
 import 'package:fiber_scribe_services/testing.dart';
@@ -41,8 +43,69 @@ final class CronHarness {
   /// The lines logged during the test.
   late LogRecorder log;
 
+  /// The store of the locks, which counts the leases renewed.
+  late CountingCacheStore store;
+
   /// The messages logged during the test, in order.
   Iterable<Object?> get messages => log.entries.map((e) => e['message']);
+
+  /// Waits until [isMet] holds, checking it every few milliseconds, and
+  /// fails past [within].
+  ///
+  /// The steps of a try run on the tasks of the engine, whose answers reach
+  /// this isolate as events, so a test waits for what it expects rather
+  /// than for a number of turns of the event loop.
+  ///
+  /// ```dart
+  /// survivor.tick();
+  /// await harness.eventually(() => runs == 2);
+  /// ```
+  Future<void> eventually(bool Function() isMet, {Duration within = const Duration(seconds: 5)}) async {
+    final watch = Stopwatch()..start();
+    while (!isMet()) {
+      if (watch.elapsed > within) fail('not met within $within');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+  }
+}
+
+/// A [MemoryCacheStore] that counts the leases renewed.
+final class CountingCacheStore implements CacheStore {
+  final MemoryCacheStore _store = MemoryCacheStore();
+
+  /// How many leases were renewed, held or not.
+  int extended = 0;
+
+  @override
+  Future<String?> get(String key) => _store.get(key);
+
+  @override
+  Future<List<String?>> getMany(List<String> keys) => _store.getMany(keys);
+
+  @override
+  Future<void> set(String key, String value, Duration ttl) => _store.set(key, value, ttl);
+
+  @override
+  Future<void> setMany(List<CacheWrite> entries) => _store.setMany(entries);
+
+  @override
+  Future<void> delete(List<String> keys) => _store.delete(keys);
+
+  @override
+  Future<bool> claim(String key, String token, Duration hold) => _store.claim(key, token, hold);
+
+  @override
+  Future<bool> release(String key, String token) => _store.release(key, token);
+
+  @override
+  Future<bool> extend(String key, String token, Duration hold) async {
+    final isHeld = await _store.extend(key, token, hold);
+    extended++;
+    return isHeld;
+  }
+
+  @override
+  Future<bool> releaseAfter(CacheWrite write, String key, String token) => _store.releaseAfter(write, key, token);
 }
 
 /// A [CronHarness] set up before each test of the calling file, and put
@@ -52,9 +115,10 @@ CronHarness useCronHarness() {
   setUp(() {
     harness
       ..clock = FixedClock(DateTime.utc(2026, 10, 1, 9, 0, 30))
-      ..log = LogRecorder();
+      ..log = LogRecorder()
+      ..store = CountingCacheStore();
     Clock.use(harness.clock.now);
-    CacheStore.use(MemoryCacheStore());
+    CacheStore.use(harness.store);
     Logger.configure(sink: harness.log.call);
   });
   tearDown(() {

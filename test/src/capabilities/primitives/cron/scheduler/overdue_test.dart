@@ -27,40 +27,39 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:async';
-
-import 'package:fiber_scribe_services/src/capabilities/primitives/cron/scheduler/slots.dart';
+import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:test/test.dart';
 
+import '../support/cron_harness.dart';
+
 void main() {
-  test(
-    'lets the first comers in and the others wait their turn, in order',
-    () async {
-      final slots = Slots(1);
-      final order = <String>[];
-      await slots.take();
-      unawaited(slots.take().then((_) => order.add('second')));
-      unawaited(slots.take().then((_) => order.add('third')));
-      await pumpEventQueue();
-      expect(order, isEmpty);
-      slots.give();
-      await pumpEventQueue();
-      expect(order, ['second']);
-      slots.give();
-      await pumpEventQueue();
-      expect(order, ['second', 'third']);
-    },
-  );
+  final harness = useCronHarness();
 
-  test('frees a place once given back with nobody waiting', () async {
-    final slots = Slots(1);
-    await slots.take();
-    slots.give();
-    await slots.take().timeout(const Duration(seconds: 1));
-  });
+  group('overdue', () {
+    test('flags a cron whose next occurrence never started', () async {
+      final heartbeat = everyMinute('heartbeat', () async {});
+      final scheduler = Scheduler([heartbeat]);
+      harness.clock.advance(const Duration(seconds: 30));
+      scheduler.tick();
+      await scheduler.settled();
+      harness.clock.advance(
+        const Duration(minutes: 1) + const Duration(minutes: 2),
+      );
+      expect((await scheduler.states()).single.overdue, isFalse);
+      harness.clock.advance(const Duration(seconds: 1));
+      expect((await scheduler.states()).single.overdue, isTrue);
+      await scheduler.pause(heartbeat);
+      expect(
+        (await scheduler.states()).single.overdue,
+        isFalse,
+        reason: 'a paused cron is expected not to run',
+      );
+    });
 
-  test('refuses fewer than one place, which would never let a try in', () {
-    expect(() => Slots(0), throwsArgumentError);
-    expect(() => Slots(-1), throwsArgumentError);
+    test('does not flag a cron no try was ever recorded for', () async {
+      final scheduler = Scheduler([everyMinute('newcomer', () async {})]);
+      harness.clock.advance(const Duration(days: 3));
+      expect((await scheduler.states()).single.overdue, isFalse);
+    });
   });
 }
