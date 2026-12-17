@@ -27,21 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
-
-import 'package:engine/services.dart' show ValkeyDelayedSet, ValkeyQueueKeys;
+import 'package:engine/services.dart' show QueueSendingHandle, ValkeyDelayedSet, ValkeyQueueKeys;
 
 import '../../../../../clients/valkey/connection/valkey_client.dart';
-import '../../../../../process/logging/logger.dart';
 import '../../addressing/queue_keys.dart';
 import '../../brokers/broker.dart';
 import '../../job/envelope.dart';
-import '../../loop/polling_loop.dart';
+import '../host/sending_host.dart';
 import 'delayed_jobs.dart';
-
-/// The logger of the queue package, whose lines carry `queue` as their
-/// subject.
-const Logger _log = Logger('queue');
 
 /// The jobs waiting for their time in a sorted set of Valkey, for queues
 /// opened without a database.
@@ -53,8 +46,8 @@ const Logger _log = Logger('queue');
 /// that holds it.
 ///
 /// Every job waits in one sorted set scored by its due time, indexed by its
-/// identifier so that [cancel] reaches it, and a loop publishes the due
-/// ones. The set, its index and the debounce pointers are named by [keys],
+/// identifier so that [cancel] reaches it, and a loop of the engine
+/// publishes the due ones. The set, its index and the debounce pointers are named by [keys],
 /// whose prefix is that of `QUEUE_URL`: an environment sharing the Valkey
 /// under another prefix never sees these jobs, and never publishes them to
 /// its own broker. Four guards, each against a precise failure:
@@ -94,14 +87,15 @@ final class ValkeyDelayedJobs implements DelayedJobs {
   /// The broker a due job is published to.
   final Broker _broker;
 
-  /// The loop that publishes due jobs every `DelayedJobs.idle`.
-  late final PollingLoop _loop = PollingLoop(
-    failure: 'delayed jobs not promoted',
-    recovery: 'delayed jobs promoted again',
-    turn: () async {
-      await promote();
-      return DelayedJobs.idle;
-    },
+  /// The turns and the loop of the engine, opened at their first use.
+  QueueSendingHandle? _handle;
+
+  /// The handle of the engine, opened now when it is not.
+  QueueSendingHandle get _sending => _handle ??= QueueSendingHandle(
+    SendingHost(_broker, set: _set),
+    isDurable: false,
+    prefix: keys.prefix,
+    turnTimeout: Duration.zero,
   );
 
   @override
@@ -134,108 +128,23 @@ final class ValkeyDelayedJobs implements DelayedJobs {
 
   /// Publishes the due jobs, and answers how many were published.
   ///
-  /// The due members are leased, published `DelayedJobs.publishConcurrency`
-  /// at a time, then removed in one call with their entries in the index. A
-  /// member that cannot be read is removed along with them, logged in one
-  /// warning with their count, and a member that fails to publish waits for
-  /// the end of its lease.
+  /// The due members are leased, published sixteen at a time, then removed
+  /// in one call with their entries in the index. A member that cannot be
+  /// read is removed along with them, logged in one warning with their
+  /// count, and a member that fails to publish waits for the end of its
+  /// lease.
   @override
-  Future<int> promote() async {
-    final due = await _set.claim(
-      turn: DelayedJobs.turnSize,
-      lease: DelayedJobs.lease,
-    );
-    final done = <(String, String)>[];
-    final ready = <_DueJob>[];
-    for (final member in due) {
-      if (_DueJob.read(member) case final job?) {
-        ready.add(job);
-      } else {
-        done.add((member, _idOf(member)));
-      }
-    }
-    final unreadable = done.length;
-    final published = await DelayedJobs.publishAll(_broker, [
-      for (final job in ready) (job.queue, job.body),
-    ]);
-    for (final index in published) {
-      done.add((ready[index].member, ready[index].id));
-    }
-    await _remove(done);
-    if (unreadable > 0) {
-      _log.warning(
-        'removed unreadable delayed jobs',
-        fields: {'count': unreadable},
-      );
-    }
-    return due.length == DelayedJobs.turnSize ? published.length + await promote() : published.length;
-  }
-
-  /// Removes each member of [done] from the set, with the entry of its
-  /// identifier in the index while it still names that member rather than
-  /// a retry parked since, in one call; does nothing when [done] is empty.
-  Future<void> _remove(List<(String, String)> done) => _set.remove(done);
-
-  /// The identifier of the job in [member] as far as it can be read, or an
-  /// empty string, which names no entry of the index.
-  ///
-  /// It reads only the `id` of the body, so that a member whose envelope
-  /// is refused, an attempt of zero for instance, still loses its entry in
-  /// the index along with its place in the set.
-  ///
-  /// ```dart
-  /// _idOf('{"queue":"q","body":"{\"id\":\"01a0\",\"attempt\":0}"}'); // 01a0
-  /// _idOf('not json'); // ''
-  /// ```
-  static String _idOf(String member) {
-    try {
-      final json = jsonDecode(member) as Map<String, Object?>;
-      final body = jsonDecode(json['body']! as String) as Map<String, Object?>;
-      return body['id'] as String? ?? '';
-    } on Object {
-      return '';
-    }
-  }
+  Future<int> promote() => _sending.promote();
 
   @override
-  void start() => _loop.start();
+  void start() => _sending.start(isOutbox: false);
 
   @override
-  Future<void> stop() => _loop.stop();
-}
+  Future<void> stop() async => _handle?.stop(isOutbox: false);
 
-/// A due member of the sorted set of `ValkeyDelayedJobs`, read: what
-/// `ValkeyDelayedJobs.promote` needs to publish it, then remove it.
-final class _DueJob {
-  /// The due [member], going to [queue] with [body], the job [id].
-  const _DueJob(this.member, this.queue, this.body, this.id);
-
-  /// The member [member] read, or null when it is not JSON holding a queue
-  /// and a body that is an envelope.
-  static _DueJob? read(String member) {
-    try {
-      final json = jsonDecode(member) as Map<String, Object?>;
-      final body = json['body']! as String;
-      return _DueJob(
-        member,
-        json['queue']! as String,
-        body,
-        Envelope.decode(body).id,
-      );
-    } on Object {
-      return null;
-    }
+  @override
+  void close() {
+    _handle?.close();
+    _handle = null;
   }
-
-  /// The member as the sorted set holds it, which removes it.
-  final String member;
-
-  /// The queue the job is published to.
-  final String queue;
-
-  /// The envelope of the job, as the broker carries it.
-  final String body;
-
-  /// The identifier of the job, which keys its entry in the index.
-  final String id;
 }

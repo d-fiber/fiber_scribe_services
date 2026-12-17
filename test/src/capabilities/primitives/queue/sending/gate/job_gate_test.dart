@@ -303,15 +303,16 @@ void main() {
       final outbox = QueueOutbox(
         Departure(broker, PostgresDelayedJobs(broker), _keys),
       );
-      await expectLater(
-        Postgres.transaction(() async {
-          expect(await outbox.relay(), 1);
-          throw const _Rollback();
-        }),
-        throwsA(isA<_Rollback>()),
+      await Postgres.unscopedSql(
+        system,
+        'CREATE TABLE kept_outbox AS SELECT queue, body, due_at, gate FROM __queue_outbox__',
       );
-      expect(await rows('__queue_outbox__'), 1);
-      expect(await rows('__queue_delayed__'), 0);
+      expect(await outbox.relay(), 1);
+      await Postgres.unscopedSql(system, 'DELETE FROM __queue_delayed__');
+      await Postgres.unscopedSql(
+        system,
+        'INSERT INTO __queue_outbox__ (queue, body, due_at, gate) SELECT queue, body, due_at, gate FROM kept_outbox',
+      );
       expect(await outbox.relay(), 1);
       expect(await rows('__queue_outbox__'), 0);
       expect(

@@ -27,16 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
+import 'package:engine/services.dart' show QueueSendingHandle;
 
 import '../../../../../clients/postgres/database/database.dart';
-import '../../../../../clients/postgres/sql/raw/column.dart';
-import '../../../../../clients/postgres/sql/raw/row.dart';
 import '../../../../../process/policy/policy.dart';
-import '../../../../../types/values/backoff.dart';
 import '../../brokers/broker.dart';
 import '../../job/envelope.dart';
-import '../../loop/polling_loop.dart';
+import '../host/sending_host.dart';
 import 'delayed_jobs.dart';
 
 /// The jobs waiting for their time in `__queue_delayed__`, so that they
@@ -51,8 +48,8 @@ import 'delayed_jobs.dart';
 /// the new server reads the table, and publishes what is due.
 ///
 /// Each job is one row, due at `due_at`, read on the clock of Postgres so
-/// that instances whose clocks drift agree on what is due. A loop on each
-/// instance runs [promote] every `DelayedJobs.idle`:
+/// that instances whose clocks drift agree on what is due. The engine runs
+/// [promote] every half second on each instance:
 ///
 /// - the due rows are leased by one statement, `FOR UPDATE SKIP LOCKED`
 ///   with their `due_at` pushed by `DelayedJobs.lease`, so two instances
@@ -63,10 +60,11 @@ import 'delayed_jobs.dart';
 /// - an instance that dies between the publishing and the delete leaves
 ///   the row to be published again once the lease runs out, a duplicate
 ///   rather than a loss; the queues promise at least once anyway;
-/// - a row that fails to publish counts one more failure and waits
-///   [retryWait] for its count, so that a broker that refuses it is not
-///   asked again every thirty seconds, and from its [maxFailures]th
-///   failure on, one more buries it in the dead-letter queue of its queue.
+/// - a row that fails to publish counts one more failure and waits thirty
+///   seconds doubled at each up to an hour, so that a broker that refuses
+///   it is not asked again every thirty seconds, and from its
+///   [maxFailures]th failure on, one more buries it in the dead-letter
+///   queue of its queue.
 ///
 /// A job parked inside a transaction, the relay of the outbox for one,
 /// is written in that transaction: the outbox row and this one change
@@ -87,47 +85,24 @@ final class PostgresDelayedJobs implements DelayedJobs {
   /// How many times a job fails to publish before its next failure buries
   /// it in the dead-letter queue of its queue, ten.
   ///
-  /// With [retryWait] between two tries, the failure that buries a job
-  /// comes about four hours after its first, and an outage of the broker
-  /// that long keeps the job anyway, since the dead-letter queue refuses it
-  /// as well.
+  /// With thirty seconds doubled between two tries, the failure that buries
+  /// a job comes about four hours after its first, and an outage of the
+  /// broker that long keeps the job anyway, since the dead-letter queue
+  /// refuses it as well.
   static int get maxFailures => Policy.count('queue.delayed_max_failures');
-
-  /// The wait before a job that failed to publish is tried again: the
-  /// lease of thirty seconds after the first failure, doubled at each one
-  /// that follows up to an hour.
-  static const Backoff retryWait = Backoff(
-    DelayedJobs.lease,
-    max: Duration(hours: 1),
-  );
 
   /// The broker a due job is published to.
   final Broker _broker;
 
-  /// The key of a row.
-  static const Column<int> _id = Column('id');
+  /// The turns and the loop of the engine, opened at their first use.
+  QueueSendingHandle? _handle;
 
-  /// The queue a row is published to.
-  static const Column<String> _queue = Column('queue');
-
-  /// The identifier of the job a row carries, which [cancel] looks up and
-  /// which tells a row a debounce replaced from the one leased.
-  static const Column<String> _jobId = Column('job_id');
-
-  /// The envelope a row carries, as the broker will.
-  static const Column<String> _body = Column('body');
-
-  /// How many times the job of a row failed to publish.
-  static const Column<int> _failures = Column('failures');
-
-  /// The loop that publishes due jobs every `DelayedJobs.idle`.
-  late final PollingLoop _loop = PollingLoop(
-    failure: 'delayed jobs not promoted',
-    recovery: 'delayed jobs promoted again',
-    turn: () async {
-      await promote();
-      return DelayedJobs.idle;
-    },
+  /// The handle of the engine, opened now when it is not.
+  QueueSendingHandle get _sending => _handle ??= QueueSendingHandle(
+    SendingHost(_broker),
+    isDurable: true,
+    prefix: '',
+    turnTimeout: Duration.zero,
   );
 
   /// Writes [body] for [queue], due after [delay] on the clock of Postgres,
@@ -189,94 +164,25 @@ final class PostgresDelayedJobs implements DelayedJobs {
 
   /// Publishes the due jobs, and answers how many were published.
   ///
-  /// A turn leases up to `DelayedJobs.turnSize` due rows, publishes them
-  /// `DelayedJobs.publishConcurrency` at a time, and deletes those
-  /// published in one statement. A row that fails to publish counts one
-  /// more failure and waits [retryWait], and one that already failed
-  /// [maxFailures] times is buried instead, when the dead-letter queue
-  /// takes it. A full turn is followed by another at once.
+  /// A turn leases up to a hundred due rows, publishes them sixteen at a
+  /// time, and deletes those published in one statement. A row that fails
+  /// to publish counts one more failure and waits longer, and one that
+  /// already failed [maxFailures] times is buried instead, when the
+  /// dead-letter queue takes it. A full turn is followed by another at
+  /// once. It runs on the pool of the database, outside any transaction of
+  /// the caller.
   @override
-  Future<int> promote() async {
-    final due = await Postgres.internalSql(
-      'UPDATE __queue_delayed__ '
-      r"SET due_at = now() + $1::bigint * interval '1 ms' "
-      'WHERE id IN (SELECT id FROM __queue_delayed__ WHERE due_at <= now() '
-      r'ORDER BY due_at LIMIT $2::int FOR UPDATE SKIP LOCKED) '
-      'RETURNING id, queue, job_id, body, failures',
-      [DelayedJobs.lease.inMilliseconds, DelayedJobs.turnSize],
-    );
-    final published = await DelayedJobs.publishAll(_broker, [
-      for (final row in due) (row.get(_queue), row.get(_body)),
-    ]);
-    final failed = [
-      for (final (index, row) in due.indexed)
-        if (!published.contains(index)) row,
-    ];
-    final stuck = [
-      for (final row in failed)
-        if (row.get(_failures) >= maxFailures) row,
-    ];
-    final buried = [
-      for (final index in await DelayedJobs.buryAll(_broker, [
-        for (final row in stuck) (row.get(_queue), row.get(_body)),
-      ]))
-        stuck[index],
-    ];
-    await _delete([for (final index in published) due[index], ...buried]);
-    await _countFailures([
-      for (final row in failed)
-        if (!buried.contains(row)) row,
-    ]);
-    return due.length == DelayedJobs.turnSize ? published.length + await promote() : published.length;
-  }
-
-  /// Deletes [rows] while they still carry the job they were leased with,
-  /// in one statement; does nothing when [rows] is empty.
-  Future<void> _delete(List<Row> rows) async {
-    if (rows.isEmpty) return;
-    await Postgres.internalSql(
-      'DELETE FROM __queue_delayed__ d '
-      r'USING jsonb_to_recordset($1::jsonb) AS p(id bigint, job_id text) '
-      'WHERE d.id = p.id AND d.job_id = p.job_id',
-      [
-        jsonEncode([
-          for (final row in rows) {'id': row.get(_id), 'job_id': row.get(_jobId)},
-        ]),
-      ],
-    );
-  }
-
-  /// Counts one more failure on each of [rows] still carrying the job they
-  /// were leased with, and holds each back for the [retryWait] of its
-  /// count, in one statement; does nothing when [rows] is empty.
-  ///
-  /// A debounce that replaced a row meanwhile keeps its own count and its
-  /// own time.
-  Future<void> _countFailures(List<Row> rows) async {
-    if (rows.isEmpty) return;
-    await Postgres.internalSql(
-      'UPDATE __queue_delayed__ d '
-      'SET failures = d.failures + 1, '
-      "due_at = clock_timestamp() + f.wait * interval '1 ms' "
-      r'FROM jsonb_to_recordset($1::jsonb) AS f(id bigint, job_id text, '
-      'wait bigint) '
-      'WHERE d.id = f.id AND d.job_id = f.job_id',
-      [
-        jsonEncode([
-          for (final row in rows)
-            {
-              'id': row.get(_id),
-              'job_id': row.get(_jobId),
-              'wait': retryWait.after(row.get(_failures) + 1).inMilliseconds,
-            },
-        ]),
-      ],
-    );
-  }
+  Future<int> promote() => _sending.promote();
 
   @override
-  void start() => _loop.start();
+  void start() => _sending.start(isOutbox: false);
 
   @override
-  Future<void> stop() => _loop.stop();
+  Future<void> stop() async => _handle?.stop(isOutbox: false);
+
+  @override
+  void close() {
+    _handle?.close();
+    _handle = null;
+  }
 }

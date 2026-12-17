@@ -27,15 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../process/logging/logger.dart';
-import '../../../../../process/policy/policy.dart';
-import '../../brokers/broker.dart';
-import '../../declaration/queue_name.dart';
-
-/// The logger of the queue package, whose lines carry `queue` as their
-/// subject.
-const Logger _log = Logger('queue');
-
 /// Where a job waits for its time: a push with a delay, a retry, a snooze,
 /// a job over its rate limit and a debounced job.
 ///
@@ -52,6 +43,7 @@ const Logger _log = Logger('queue');
 /// keep the same promises: a due job is published by one instance at a
 /// time, leased for [lease] while it is, and removed only once published,
 /// so an instance that dies in between leaves a duplicate, never a loss.
+/// The engine runs the turns and the loop that publish the due jobs.
 ///
 /// `QueueRuntime.open` builds one; the consumer, the outbox and the gates
 /// park through it, and `QueueClient.cancel` reaches it.
@@ -65,16 +57,6 @@ abstract interface class DelayedJobs {
   /// How long a due job stays out of the other instances' reach while one
   /// publishes it, thirty seconds.
   static const Duration lease = Duration(seconds: 30);
-
-  /// How many due jobs one turn publishes before the next.
-  static int get turnSize => Policy.count('queue.delayed_turn_size');
-
-  /// The wait between two turns that found nothing more to publish.
-  static const Duration idle = Duration(milliseconds: 500);
-
-  /// How many due jobs a turn publishes at once: enough to hide the round
-  /// trips to the broker, few enough not to open a connection per job.
-  static int get publishConcurrency => Policy.count('queue.delayed_publish_concurrency');
 
   /// Parks [body] for [queue], to be published after [delay].
   Future<void> park(String queue, String body, Duration delay);
@@ -101,80 +83,13 @@ abstract interface class DelayedJobs {
   /// Publishes the due jobs, and answers how many were published.
   Future<int> promote();
 
-  /// Starts the loop that publishes due jobs every [idle].
+  /// Starts the loop that publishes due jobs every half second.
   void start();
 
   /// Stops the loop, once its current turn is over.
   Future<void> stop();
 
-  /// Publishes each of [stuck], a queue and an envelope that failed to
-  /// publish too many times, to the dead-letter queue of its queue, and
-  /// answers the indexes of those buried.
-  ///
-  /// A job the broker refuses for good, one of a queue removed from the
-  /// provider for instance, would otherwise be published again and again
-  /// for ever. One that the dead-letter queue refuses as well, as a broker
-  /// out of reach does, is not buried, and the jobs buried are logged as
-  /// one error with their count.
-  ///
-  /// ```dart
-  /// final buried = await DelayedJobs.buryAll(broker, [('emails', body)]);
-  /// ```
-  static Future<List<int>> buryAll(
-    Broker broker,
-    List<(String, String)> stuck,
-  ) async {
-    final buried = <int>[];
-    await Future.wait([
-      for (final (index, (queue, body)) in stuck.indexed)
-        broker
-            .publish(QueueName.trusted(queue).dead, body)
-            .then<void>((_) => buried.add(index), onError: (Object _) {}),
-    ]);
-    if (buried.isNotEmpty) {
-      _log.error(
-        'delayed jobs buried after failing to publish too many times',
-        fields: {'count': buried.length},
-      );
-    }
-    return buried;
-  }
-
-  /// Publishes each of [due], a queue and an envelope, to [broker],
-  /// [publishConcurrency] at a time, and answers the indexes of those
-  /// published.
-  ///
-  /// A job that fails to publish does not stop the others, and the turn
-  /// logs its failures in one warning with their count, so that a broker
-  /// down with a hundred jobs due writes one line, not a hundred.
-  ///
-  /// ```dart
-  /// final published = await DelayedJobs.publishAll(broker, [('emails', body)]);
-  /// ```
-  static Future<List<int>> publishAll(
-    Broker broker,
-    List<(String, String)> due,
-  ) async {
-    final published = <int>[];
-    final failures = <String>[];
-    for (var start = 0; start < due.length; start += publishConcurrency) {
-      final end = start + publishConcurrency < due.length ? start + publishConcurrency : due.length;
-      await Future.wait([
-        for (var index = start; index < end; index++)
-          broker
-              .publish(due[index].$1, due[index].$2)
-              .then(
-                (_) => published.add(index),
-                onError: (Object error) => failures.add('${due[index].$1}: $error'),
-              ),
-      ]);
-    }
-    if (failures.isNotEmpty) {
-      _log.warning(
-        'delayed jobs not published, tried again later',
-        fields: {'count': failures.length, 'reason': failures.first},
-      );
-    }
-    return published;
-  }
+  /// Lets go of what the engine keeps for these jobs; the loop must be
+  /// stopped. A later [promote] or [start] opens it again.
+  void close();
 }
