@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.2.8
+
+- The engine at `engine-v1.11.0`, which runs the consumer of each queue: it asks the
+  broker for what fits in the free slots, hands the messages to the handler in groups,
+  keeps them hidden while they run, holds the queue for a job over a limit the whole queue
+  shares, and parks, buries or acknowledges each message in an order that never loses one.
+  `Worker` keeps the broker, the delayed jobs, `JobJudge` and the handler, run in the zone
+  the worker was built in, and writes the lines the engine gives it, the same as before.
+  What a queue sends to its broker and logs is that of 3.2.7, replayed against it.
+- A handler starts a little after the turn that received its message answers, once the
+  engine handed it to the isolate, rather than within that turn; `QueueCapability.drain`
+  still waits for every handler it started. `Worker.close` drops the worker of the engine,
+  which `QueueCapability` calls when it stops.
+
 ## 3.2.7
 
 - The engine at `engine-v1.10.0`, which runs the reactions to the changes of the tables:

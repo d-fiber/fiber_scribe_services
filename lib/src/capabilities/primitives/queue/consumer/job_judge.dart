@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' as kit;
+import 'package:engine/services.dart' show QueueBuried, QueueParked, QueueSettlement;
 
 import '../../../../process/logging/logger.dart';
 import '../../../../types/models/json_model.dart';
@@ -39,7 +40,6 @@ import '../job/job_id.dart';
 import '../job/job_interruption.dart';
 import '../job/queue_message.dart';
 import '../queue_client.dart';
-import 'settlement.dart';
 
 /// The logger of the queue package, whose lines carry `queue` as their
 /// subject.
@@ -111,7 +111,7 @@ final class JobJudge<T extends JsonModel> {
   /// The engine parks the job at the next attempt for a wait long enough
   /// for a rolling deployment to add the key, and buries it once its
   /// attempts are spent: the key is not coming.
-  Settlement unopened(ReceivedMessage delivery, UnknownSealKey error) {
+  QueueSettlement unopened(ReceivedMessage delivery, UnknownSealKey error) {
     final attempt = Envelope.decode(delivery.body).attempt + delivery.redeliveries;
     return _settled(
       kit.JobUnopenedCase(chosen: _chosen(error, attempt)),
@@ -142,7 +142,7 @@ final class JobJudge<T extends JsonModel> {
         message.attempt,
         {...fields, 'reason': '${error.runtimeType}'},
       );
-      return Throttle(ended.settlement as Parked, holdsQueue: ended.isHoldingQueue);
+      return Throttle(ended.settlement as QueueParked, holdsQueue: ended.isHoldingQueue);
     }
     if (wait == null) return null;
     final ended = _settled(
@@ -150,7 +150,7 @@ final class JobJudge<T extends JsonModel> {
       message.attempt,
       fields,
     );
-    return Throttle(ended.settlement as Parked, holdsQueue: ended.isHoldingQueue);
+    return Throttle(ended.settlement as QueueParked, holdsQueue: ended.isHoldingQueue);
   }
 
   /// The settlement of [message] after its handler threw [error], logged.
@@ -158,7 +158,7 @@ final class JobJudge<T extends JsonModel> {
   /// A `JobDiscarded` buries the job at once and a `JobSnoozed` parks it at
   /// the same attempt; any other error parks it at the next attempt for the
   /// retry wait, or buries it once its attempts are spent.
-  Settlement failed(
+  QueueSettlement failed(
     QueueMessage<T> message,
     Object error,
     StackTrace stackTrace,
@@ -202,7 +202,7 @@ final class JobJudge<T extends JsonModel> {
       first: _retry.first,
       max: _retry.max,
     );
-    final settlement = verdict.isParked ? Parked(verdict.attempt, verdict.delay) : Buried(verdict.reason);
+    final settlement = verdict.isParked ? QueueParked(verdict.attempt, verdict.delay) : QueueBuried(verdict.reason);
     if (verdict.line case final line?) {
       final logged = {...fields, if (line.isWithWait) 'retry_in_ms': verdict.delay.inMilliseconds};
       if (line.severity == 'error') {
@@ -250,7 +250,7 @@ final class _Ended {
   const _Ended(this.settlement, {required this.isHoldingQueue});
 
   /// How the job is settled.
-  final Settlement settlement;
+  final QueueSettlement settlement;
 
   /// Whether the queue receives nothing more until the parking is over.
   final bool isHoldingQueue;
@@ -274,7 +274,7 @@ final class Throttle {
 
   /// The parking of the job at the same attempt, for the wait until the
   /// limit comes back.
-  final Parked parking;
+  final QueueParked parking;
 
   /// Whether the queue receives nothing more until [parking] is over.
   final bool holdsQueue;

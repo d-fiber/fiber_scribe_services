@@ -155,6 +155,77 @@ final class _AckLosingBroker implements Broker {
   Future<void> close() => inner.close();
 }
 
+final class _ClosedBroker implements Broker {
+  _ClosedBroker(this.inner);
+
+  final MemoryBroker inner;
+
+  @override
+  Future<void> acknowledge(String queue, ReceivedMessage message) async =>
+      throw StateError('the broker client is closed');
+
+  @override
+  Future<void> publish(String queue, String body) => inner.publish(queue, body);
+
+  @override
+  Future<void> declare(String queue) => inner.declare(queue);
+
+  @override
+  Future<List<ReceivedMessage>> receive(
+    String queue, {
+    required int max,
+    required Duration visibility,
+    required Duration wait,
+  }) => inner.receive(queue, max: max, visibility: visibility, wait: Duration.zero);
+
+  @override
+  Future<void> extend(String queue, ReceivedMessage message, Duration visibility) async {}
+
+  @override
+  Future<int?> waiting(String queue) => inner.waiting(queue);
+
+  @override
+  Future<void> close() async {}
+}
+
+final class _GatedBroker implements Broker {
+  _GatedBroker(this.inner);
+
+  final MemoryBroker inner;
+  final Completer<void> asked = Completer();
+  final Completer<void> gate = Completer();
+
+  @override
+  Future<List<ReceivedMessage>> receive(
+    String queue, {
+    required int max,
+    required Duration visibility,
+    required Duration wait,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await gate.future;
+    return inner.receive(queue, max: max, visibility: visibility, wait: Duration.zero);
+  }
+
+  @override
+  Future<void> acknowledge(String queue, ReceivedMessage message) => inner.acknowledge(queue, message);
+
+  @override
+  Future<void> publish(String queue, String body) => inner.publish(queue, body);
+
+  @override
+  Future<void> declare(String queue) => inner.declare(queue);
+
+  @override
+  Future<void> extend(String queue, ReceivedMessage message, Duration visibility) async {}
+
+  @override
+  Future<int?> waiting(String queue) => inner.waiting(queue);
+
+  @override
+  Future<void> close() async {}
+}
+
 void main() {
   late MemoryBroker broker;
 
@@ -522,6 +593,7 @@ void main() {
         ValkeyDelayedJobs(Valkey.client, losing, _keys),
         lease: lease,
       );
+      addTearDown(worker.close);
       await queue.push(const Note('invoice'));
       expect(await worker.turn(wait: Duration.zero), 1);
       await worker.settled();
@@ -555,6 +627,7 @@ void main() {
         ValkeyDelayedJobs(Valkey.client, impatient, _keys),
         lease: lease,
       )..start();
+      addTearDown(worker.close);
       await queue.push(const Note('export'));
       while (runs.isEmpty) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -570,6 +643,7 @@ void main() {
         ValkeyDelayedJobs(Valkey.client, impatient, _keys),
         lease: lease,
       );
+      addTearDown(next.close);
       expect(await next.turn(wait: Duration.zero), 1);
       await next.settled();
       release.complete();
@@ -588,6 +662,7 @@ void main() {
       ValkeyDelayedJobs(Valkey.client, broker, _keys),
       lease: lease,
     );
+    addTearDown(worker.close);
     await queue.push(const Note('report'));
     expect(await worker.turn(wait: Duration.zero), 1);
     await Future<void>.delayed(lease * 3);
@@ -745,6 +820,7 @@ void main() {
       broker,
       ValkeyDelayedJobs(Valkey.client, broker, _keys),
     );
+    addTearDown(worker.close);
     await queue.push(const Note('first'));
     await queue.push(const Note('second'));
     expect(await worker.turn(wait: Duration.zero), 1);
@@ -753,6 +829,9 @@ void main() {
       0,
       reason: 'a turn with every slot taken received a message',
     );
+    for (var wait = 0; wait < 100 && runs == 0; wait++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     expect(runs, 1);
     release.complete();
     await worker.settled();
@@ -775,6 +854,50 @@ void main() {
       ]),
       throwsA(isA<UnregisteredModelError>()),
     );
+  });
+
+  test('logs an Error the broker throws as an error, and goes on', () async {
+    final log = LogRecorder();
+    Logger.configure(sink: log.call);
+    addTearDown(Logger.reset);
+    final closed = _ClosedBroker(broker);
+    final queue = textQueue('closed-jobs', (message) async {});
+    await QueueCapability.openWith(closed, queues: [queue]);
+    await Postgres.migrate();
+    final worker = Worker<Note>(queue, closed, ValkeyDelayedJobs(Valkey.client, closed, _keys));
+    addTearDown(worker.close);
+    await queue.push(const Note('done'));
+    expect(await worker.turn(wait: Duration.zero), 1);
+    await worker.settled();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final failures = [
+      for (final entry in log.entries)
+        if (entry['severity'] == 'ERROR' && '${entry['error']}'.contains('closed')) entry['message'],
+    ];
+    expect(failures, ['job done but not acknowledged, it will run again']);
+  });
+
+  test('hands back a message received while stopping with the deliveries it had', () async {
+    final gated = _GatedBroker(broker);
+    var runs = 0;
+    final queue = textQueue('handed-jobs', (message) async => runs++);
+    await QueueCapability.openWith(gated, queues: [queue]);
+    await Postgres.migrate();
+    await broker.publish('handed-jobs', const Envelope(id: 'job-1', data: {'text': 'x'}, attempt: 1).encode());
+    await broker.receive('handed-jobs', max: 1, visibility: Duration.zero, wait: Duration.zero);
+    final worker = Worker<Note>(queue, gated, ValkeyDelayedJobs(Valkey.client, gated, _keys))..start();
+    addTearDown(worker.close);
+    await gated.asked.future;
+    final stopping = worker.stop();
+    gated.gate.complete();
+    await stopping;
+    for (var wait = 0; wait < 100 && broker.bodies('handed-jobs').length != 1; wait++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(runs, 0);
+    expect(broker.bodies('handed-jobs'), hasLength(1));
+    expect(Envelope.decode(broker.bodies('handed-jobs').single).attempt, 2);
   });
 }
 
