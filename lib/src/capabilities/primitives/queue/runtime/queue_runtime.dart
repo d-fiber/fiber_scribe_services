@@ -238,6 +238,9 @@ final class QueueRuntime {
   /// for the jobs that run, then closes the broker.
   Future<void> stop() async {
     await Future.wait([for (final worker in _workers) worker.stop()]);
+    for (final worker in _workers) {
+      worker.close();
+    }
     await _outbox.stop();
     await _delayed.stop();
     await broker.close();

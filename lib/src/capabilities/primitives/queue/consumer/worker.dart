@@ -28,64 +28,67 @@
 // in legal action.
 
 import 'dart:async';
-import 'dart:math';
+
+import 'package:engine/services.dart'
+    show
+        QueueAdmission,
+        QueueBuried,
+        QueueLineStyle,
+        QueueSettlement,
+        QueueWorkerHandle,
+        QueueWorkerHost,
+        QueueWorkerLine;
 
 import '../../../../process/logging/logger.dart';
 import '../../../../types/models/json_model.dart';
-import '../../../shared/in_flight.dart';
+import '../../../shared/failure_log.dart';
 import '../../../shared/job_seal.dart';
 import '../brokers/broker.dart';
+import '../job/envelope.dart';
 import '../job/queue_message.dart';
-import '../loop/polling_loop.dart';
 import '../queue_client.dart';
 import '../sending/delayed/delayed_jobs.dart';
 import 'job_judge.dart';
-import 'leases.dart';
-import 'message_actions.dart';
-import 'settlement.dart';
 
 /// The logger of the queue package, whose lines carry `queue` as their
 /// subject.
 const Logger _log = Logger('queue');
 
-/// The loop that consumes one queue on this instance.
+/// The consumer of one queue on this instance.
 ///
 /// A job is only worth its push once something runs it, on whichever
 /// instance has room, without running more at once than the queue allows,
 /// and without losing it when the handler throws, the instance dies or the
 /// server stops.
 ///
-/// It keeps up to `concurrency` handlers running, asks the broker for
-/// as many messages as there are free slots, hands them to the handler in
-/// groups of its size, and settles each message once its group is done:
+/// The engine runs the loop: it keeps up to `concurrency` handlers running,
+/// asks the broker for as many messages as there are free slots, hands them
+/// to the handler in groups of its size, keeps them hidden while they run,
+/// and settles each message once its group is done:
 ///
 /// | End | Settlement |
 /// | --- | --- |
-/// | success | [Acknowledged] |
-/// | failure with attempts left | [Parked] at the next attempt, for the retry wait |
-/// | `JobSnoozed`, over the rate limit, or a rate limit not read | [Parked] at the same attempt |
-/// | sealed under a key this instance does not hold | [Parked] at the next attempt, a minute at least |
-/// | failure on the last attempt, `JobDiscarded`, unreadable | [Buried] |
+/// | success | acknowledged |
+/// | failure with attempts left | parked at the next attempt, for the retry wait |
+/// | `JobSnoozed`, over the rate limit, or a rate limit not read | parked at the same attempt |
+/// | sealed under a key this instance does not hold | parked at the next attempt, a minute at least |
+/// | failure on the last attempt, `JobDiscarded`, unreadable | buried |
 ///
-/// `JobJudge` decides the settlement of each message, and the worker
-/// applies it. A job held back by a limit that every job of the queue
-/// shares, or by a limit that cannot be read, stops the loop from
-/// receiving until the job's wait is over: every job received meanwhile
-/// would only be parked in turn. While a handler runs, its messages stay
-/// hidden by [Leases]. A handler past its timeout is settled as failed, but keeps its slot
-/// until it really ends: Dart cannot stop it, and handing its slot to the
-/// next message would run more handlers at once than the concurrency of
-/// the queue, against a provider that counts them.
-/// A message that cannot be settled at all is left to the broker, which
-/// hands it out again once its visibility runs out.
+/// This class is its hands in Dart: it calls the broker, the delayed jobs,
+/// `JobJudge` and the handler when the engine asks, in the zone it was
+/// built in, and writes the lines the engine gives it. A handler past its
+/// timeout is settled as failed but keeps its slot until it really ends:
+/// Dart cannot stop it. A message that cannot be settled at all is left to
+/// the broker, which hands it out again once its visibility runs out.
 ///
-/// `QueueClient.worker` builds one per queue, and `QueueCapability.open` starts them
-/// with the lifecycle; a test calls [turn] directly.
+/// `QueueClient.worker` builds one per queue, and `QueueCapability.open`
+/// starts them with the lifecycle; a test calls [turn] directly.
 ///
 /// ```dart
 /// final worker = Worker<Note>(queue, broker, delayed);
 /// await worker.turn(wait: Duration.zero);
 /// await worker.settled();
+/// worker.close();
 /// ```
 final class Worker<T extends JsonModel> {
   /// A worker consuming [queue] from [broker], parking in [delayed], and
@@ -95,9 +98,17 @@ final class Worker<T extends JsonModel> {
     this.broker,
     DelayedJobs delayed, {
     this.lease = defaultLease,
-  }) : _actions = MessageActions(queue.name, broker, delayed),
-       _leases = Leases(queue.name, broker, lease),
-       _judge = JobJudge(queue);
+  }) {
+    _handle = QueueWorkerHandle(
+      _Hands<T>(this, delayed),
+      queue: queue.name,
+      concurrency: queue.maxConcurrency,
+      size: queue.handler.size,
+      lease: lease,
+      wait: wait,
+      timeout: queue.processingTimeout,
+    );
+  }
 
   /// The queue consumed.
   final QueueClient<T> queue;
@@ -121,71 +132,17 @@ final class Worker<T extends JsonModel> {
   /// The longest one call to the broker waits for a first message.
   static const Duration wait = Duration(seconds: 5);
 
-  /// What this worker does to the messages it holds.
-  final MessageActions _actions;
+  /// The worker in the engine.
+  late final QueueWorkerHandle _handle;
 
-  /// The visibility of the messages whose handlers run.
-  final Leases _leases;
+  /// What the last receive threw, which [turn] throws again.
+  Object? _receiveError;
 
-  /// What becomes of each message: readable or not, held back by the rate
-  /// limit, and how it ends when its handler throws.
-  final JobJudge<T> _judge;
-
-  /// The groups whose handlers run, one future each, which wake the loop as
-  /// they end.
-  late final InFlight _running = InFlight(onDone: _wake);
-
-  /// The handlers settled as failed past their timeout and still running,
-  /// one future each, which keep their slot and wake the loop as they end.
-  ///
-  /// [settled] does not wait for them, so that a drain in a test is not
-  /// held by a handler that never returns.
-  late final InFlight _overruns = InFlight(onDone: _wake);
-
-  /// How many slots the handlers running hold, past their timeout or not.
-  int get _taken => _running.length + _overruns.length;
-
-  /// Completed when a group ends, or when the worker stops, to wake a loop
-  /// waiting for a free slot.
-  Completer<void>? _freed;
-
-  /// Whether [stop] was called since [start], after which what arrives is
-  /// handed back rather than run.
-  bool _stopping = false;
-
-  /// When the loop may receive again, after a job held back by a rate
-  /// limit the whole queue waits for, or `null` when it may now.
-  DateTime? _heldUntil;
-
-  /// Completed by [stop], to wake a loop waiting for [_heldUntil].
-  Completer<void>? _released;
-
-  /// The loop of turns, waiting for a free slot when every slot is taken.
-  late final PollingLoop _loop = PollingLoop(
-    failure: 'queue not reachable',
-    recovery: 'queue reachable again',
-    fields: {'queue': queue.name},
-    turn: () async {
-      final held = _heldUntil?.difference(DateTime.now()) ?? Duration.zero;
-      if (held > Duration.zero) {
-        await Future.any([
-          Future<void>.delayed(held),
-          (_released = Completer<void>()).future,
-        ]);
-      } else if (_taken >= queue.maxConcurrency) {
-        await (_freed = Completer<void>()).future;
-      } else {
-        await turn();
-      }
-      return Duration.zero;
-    },
-  );
+  /// The trace of [_receiveError].
+  StackTrace? _receiveTrace;
 
   /// Starts consuming.
-  void start() {
-    _stopping = false;
-    _loop.start();
-  }
+  void start() => _handle.start();
 
   /// Stops asking for messages, and waits up to [grace] for the handlers
   /// running.
@@ -194,132 +151,263 @@ final class Worker<T extends JsonModel> {
   /// than run. A handler still running after [grace] is left behind: its
   /// lease is no longer renewed, and its message comes back after one
   /// lease.
-  Future<void> stop({Duration grace = const Duration(seconds: 8)}) async {
-    if (!_loop.running) return;
-    _stopping = true;
-    final stopped = _loop.stop();
-    _wake();
-    final released = _released;
-    if (released != null && !released.isCompleted) released.complete();
-    await Future.wait([
-      stopped,
-      _running.settled(),
-    ]).timeout(grace, onTimeout: () => const []);
-    _leases.cancelAll();
-  }
+  Future<void> stop({Duration grace = const Duration(seconds: 8)}) => _handle.stop(grace);
 
   /// Runs one turn: receives what fits in the free slots and starts it.
   ///
   /// Answers how many messages were received, waiting up to [wait] for a
-  /// first one. The loop calls it, and `QueueCapability.drain` calls it without a
-  /// wait to empty a queue without starting the loop. A turn with every
-  /// slot taken answers zero at once, without asking the broker, so that
-  /// no more handlers run than the concurrency of the queue.
+  /// first one, and throws what the broker threw. The loop runs it, and
+  /// `QueueCapability.drain` calls it without a wait to empty a queue
+  /// without starting the loop. A turn with every slot taken answers zero at
+  /// once, without asking the broker, so that no more handlers run than the
+  /// concurrency of the queue.
   Future<int> turn({Duration wait = Worker.wait}) async {
-    final size = queue.handler.size;
-    final slots = queue.maxConcurrency - _taken;
-    if (slots <= 0) return 0;
-    final deliveries = await broker.receive(
-      queue.name,
-      max: min(slots * size, 10),
-      visibility: lease,
-      wait: wait,
-    );
-    if (_stopping) {
-      for (final delivery in deliveries) {
-        unawaited(_actions.release(delivery));
-      }
-      return deliveries.length;
-    }
-    for (var start = 0; start < deliveries.length; start += size) {
-      final end = min(start + size, deliveries.length);
-      _running.add(_guarded(deliveries.sublist(start, end)));
-    }
-    return deliveries.length;
+    final received = await _handle.turn(wait);
+    if (received != null) return received;
+    final error = _receiveError ?? StateError('The broker of ${queue.name} did not answer.');
+    final trace = _receiveTrace ?? StackTrace.current;
+    _receiveError = null;
+    _receiveTrace = null;
+    Error.throwWithStackTrace(error, trace);
   }
-
-  /// Settles [deliveries], logging what [_settle] throws instead of
-  /// letting it escape.
-  ///
-  /// Nothing awaits a group but [settled], so a fault left in a group
-  /// would be an unhandled error, which ends the isolate and with it the
-  /// server. The messages of a group that failed this way are left to the
-  /// broker, which hands them out again once their lease runs out, counted
-  /// as one more delivery.
-  Future<void> _guarded(List<ReceivedMessage> deliveries) => _settle(deliveries).then<void>(
-    (_) {},
-    onError: (Object error, StackTrace stackTrace) => _log.error(
-      'queue work failed, its messages are left to the broker',
-      fields: {'queue': queue.name, 'count': deliveries.length},
-      error: error,
-      stackTrace: stackTrace,
-    ),
-  );
 
   /// Waits for every handler started so far.
-  Future<void> settled() => _running.settled();
+  Future<void> settled() => _handle.settled();
 
-  /// Stops the loop from receiving for [wait], or longer when it is held
-  /// already.
-  void _hold(Duration wait) {
-    final until = DateTime.now().add(wait);
-    final held = _heldUntil;
-    if (held == null || until.isAfter(held)) _heldUntil = until;
-  }
+  /// Drops the worker in the engine, once it is stopped.
+  void close() => _handle.close();
+}
 
-  /// Wakes a loop waiting for a free slot.
-  void _wake() {
-    final freed = _freed;
-    if (freed != null && !freed.isCompleted) freed.complete();
-  }
+/// A message the worker holds: as the broker delivered it, and as it was
+/// read once admitted to run.
+final class _Held<T extends JsonModel> {
+  /// The message [delivery].
+  _Held(this.delivery);
 
-  /// Runs the handler on the readable messages of [deliveries] that the
-  /// rate limit lets through, then settles every one of them.
-  ///
-  /// The messages a handler ran are settled all at once rather than one
-  /// after the other, so that a batch of ten costs one wait on the broker,
-  /// not ten; each settlement stands alone and never throws. A handler
-  /// that failed keeps its slot in [_overruns] until it ends, which for
-  /// one past its timeout comes later.
-  Future<void> _settle(List<ReceivedMessage> deliveries) async {
-    final ready = <(ReceivedMessage, QueueMessage<T>)>[];
-    for (final delivery in deliveries) {
-      final QueueMessage<T>? message;
-      try {
-        message = _judge.read(delivery);
-      } on UnknownSealKey catch (error) {
-        await _judge.unopened(delivery, error).apply(delivery, _actions);
-        continue;
-      }
-      if (message == null) {
-        await const Buried('unreadable').apply(delivery, _actions);
-        continue;
-      }
-      if (await _judge.throttled(message) case final throttle?) {
-        if (throttle.holdsQueue) _hold(throttle.parking.delay);
-        await throttle.parking.apply(delivery, _actions);
-      } else {
-        ready.add((delivery, message));
-      }
-    }
-    if (ready.isEmpty) return;
-    final work = Future.sync(
-      () => queue.handler.run([for (final (_, message) in ready) message]),
-    );
+  /// As the broker delivered it.
+  final ReceivedMessage delivery;
+
+  /// As it was read, once admitted to run.
+  QueueMessage<T>? message;
+}
+
+/// What the engine asks of a [Worker].
+final class _Hands<T extends JsonModel> implements QueueWorkerHost {
+  /// The hands of [worker], parking in [delayed].
+  _Hands(this.worker, this.delayed) : _judge = JobJudge(worker.queue), _zone = Zone.current;
+
+  /// The worker.
+  final Worker<T> worker;
+
+  /// Where a message waits for its next attempt.
+  final DelayedJobs delayed;
+
+  /// What becomes of each message: readable or not, held back by the rate
+  /// limit, and how it ends when its handler throws.
+  final JobJudge<T> _judge;
+
+  /// The zone the worker was built in, where the code of the project runs.
+  final Zone _zone;
+
+  /// The messages held, by the number given to each.
+  final Map<int, _Held<T>> _held = {};
+
+  /// The number of the next message received.
+  int _next = 0;
+
+  /// The queue consumed.
+  QueueClient<T> get _queue => worker.queue;
+
+  /// The broker of the worker.
+  Broker get _broker => worker.broker;
+
+  /// The delivery of [id].
+  ReceivedMessage _delivery(int id) => _held[id]!.delivery;
+
+  /// Runs [step] in the zone of the worker, writing [line] when it throws.
+  Future<R> _step<R>(QueueWorkerLine? line, Future<R> Function() step) => _inZone(() async {
     try {
-      await _leases.hold(
-        [for (final (delivery, _) in ready) delivery],
-        () => work.timeout(queue.processingTimeout),
+      return await step();
+    } on Object catch (error, stackTrace) {
+      if (line != null) _write(line, error, stackTrace);
+      rethrow;
+    }
+  });
+
+  /// Runs [work] in the zone of the worker, and throws here what it threw.
+  ///
+  /// A future that fails in the zone of a test, an error zone, cannot hand
+  /// its error to the engine waiting in another: the error would be
+  /// reported as uncaught there. So the zone answers a failure as a value,
+  /// thrown again on this side.
+  Future<R> _inZone<R>(Future<R> Function() work) async {
+    final outcome = await _zone.run(
+      () => Future.sync(work).then<Object?>(_Kept.new, onError: _Thrown.new),
+    );
+    if (outcome is _Thrown) Error.throwWithStackTrace(outcome.error, outcome.stackTrace);
+    return (outcome! as _Kept).value as R;
+  }
+
+  /// Writes [line], with the [error] of the step it goes with.
+  void _write(QueueWorkerLine line, Object? error, StackTrace? stackTrace) {
+    switch (line.style) {
+      case QueueLineStyle.failure:
+        _log.failure(line.message, line.fields, error!, stackTrace!);
+      case QueueLineStyle.reason:
+        _log.warning(line.message, fields: {...line.fields, 'reason': '$error'});
+      case QueueLineStyle.info:
+        _log.info(line.message, fields: line.fields);
+      case QueueLineStyle.error:
+        final text = line.error;
+        _log.error(line.message, fields: line.fields, error: text == null ? null : _HostFault(text));
+    }
+  }
+
+  @override
+  Future<List<int>> receive(int max, Duration lease, Duration wait, QueueWorkerLine? line) async {
+    final List<ReceivedMessage> deliveries;
+    try {
+      deliveries = await _step(
+        line,
+        () => _broker.receive(_queue.name, max: max, visibility: lease, wait: wait),
       );
     } on Object catch (error, stackTrace) {
-      await Future.wait([
-        for (final (delivery, message) in ready) _judge.failed(message, error, stackTrace).apply(delivery, _actions),
-      ]);
-      _overruns.add(work.then<void>((_) {}, onError: (Object _) {}));
-      return;
+      worker
+        .._receiveError = error
+        .._receiveTrace = stackTrace;
+      rethrow;
     }
-    await Future.wait([
-      for (final (delivery, _) in ready) const Acknowledged().apply(delivery, _actions),
-    ]);
+    return [
+      for (final delivery in deliveries) _hold(delivery),
+    ];
   }
+
+  /// Holds [delivery] and answers its number.
+  int _hold(ReceivedMessage delivery) {
+    final id = _next++;
+    _held[id] = _Held(delivery);
+    return id;
+  }
+
+  @override
+  Future<void> extend(int id, Duration lease, QueueWorkerLine line) =>
+      _step(line, () => _broker.extend(_queue.name, _delivery(id), lease));
+
+  @override
+  Future<void> acknowledge(int id, QueueWorkerLine line) =>
+      _step(line, () => _broker.acknowledge(_queue.name, _delivery(id)));
+
+  @override
+  Future<void> publish(int id, {required bool isDead, required QueueWorkerLine line}) => _step(line, () {
+    final delivery = _delivery(id);
+    if (isDead) return _broker.publish(_queue.deadLetterName, delivery.body);
+    return _broker.publish(_queue.name, _handedBack(delivery));
+  });
+
+  @override
+  Future<void> park(int id, int attempt, Duration delay, QueueWorkerLine line) => _step(line, () {
+    final next = Envelope.decode(_delivery(id).body).at(attempt);
+    return delayed.park(_queue.name, next.encode(), delay);
+  });
+
+  @override
+  void log(QueueWorkerLine line) => _write(line, null, null);
+
+  @override
+  void forget(List<int> ids) {
+    for (final id in ids) {
+      _held.remove(id);
+    }
+  }
+
+  @override
+  Future<List<QueueAdmission>> admit(List<int> ids) => _inZone(() async {
+    final admissions = <QueueAdmission>[];
+    for (final id in ids) {
+      admissions.add(await _admit(_held[id]!));
+    }
+    return admissions;
+  });
+
+  /// What becomes of [held] before its group runs: unopened, unreadable,
+  /// held back by the rate limit, or ready, its message kept.
+  Future<QueueAdmission> _admit(_Held<T> held) async {
+    final QueueMessage<T>? message;
+    try {
+      message = _judge.read(held.delivery);
+    } on UnknownSealKey catch (error) {
+      return QueueAdmission.settled(_judge.unopened(held.delivery, error));
+    }
+    if (message == null) return const QueueAdmission.settled(QueueBuried('unreadable'));
+    if (await _judge.throttled(message) case final throttle?) {
+      return QueueAdmission.settled(throttle.parking, isHoldingQueue: throttle.holdsQueue);
+    }
+    held.message = message;
+    return const QueueAdmission.ready();
+  }
+
+  /// The messages of [ids], admitted to run.
+  List<QueueMessage<T>> _messages(List<int> ids) => [for (final id in ids) _held[id]!.message!];
+
+  @override
+  Future<void> run(List<int> ids) => _inZone(() {
+    final messages = _messages(ids);
+    return Future.sync(() => _queue.handler.run(messages));
+  });
+
+  @override
+  List<QueueSettlement> failed(List<int> ids, Object error, StackTrace stackTrace) => _zone.run(
+    () => [for (final message in _messages(ids)) _judge.failed(message, error, stackTrace)],
+  );
+
+  /// The body a stopping worker publishes back for [message]: its envelope
+  /// at the attempt of this delivery, the attempt of its envelope plus the
+  /// deliveries the broker made without an acknowledgement, or the body as
+  /// it came when it is not one or the broker counts no delivery before.
+  ///
+  /// Published as it came, it would start a new count: a job that ends
+  /// every instance it runs on, received again during a deploy, would
+  /// forget those deliveries and never reach the dead-letter queue.
+  static String _handedBack(ReceivedMessage message) {
+    if (message.redeliveries == 0) return message.body;
+    try {
+      final envelope = Envelope.decode(message.body);
+      return envelope.at(envelope.attempt + message.redeliveries).encode();
+    } on FormatException {
+      return message.body;
+    }
+  }
+}
+
+/// What a step answered in the zone of the worker.
+final class _Kept {
+  /// The answer [value].
+  const _Kept(this.value);
+
+  /// What the step answered.
+  final Object? value;
+}
+
+/// What a step threw in the zone of the worker.
+final class _Thrown {
+  /// The [error] thrown, with its [stackTrace].
+  const _Thrown(this.error, this.stackTrace);
+
+  /// What it threw.
+  final Object error;
+
+  /// Where.
+  final StackTrace stackTrace;
+}
+
+/// A failure of the engine around a group, written with its text.
+final class _HostFault {
+  /// The failure of [text].
+  const _HostFault(this.text);
+
+  /// What the engine said.
+  final String text;
+
+  @override
+  String toString() => text;
 }
