@@ -88,7 +88,7 @@ void main() {
       await started.future;
       harness.clock.advance(const Duration(seconds: 90));
       first.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.store.extended == 1);
       harness.clock.advance(const Duration(seconds: 90));
       second.tick();
       await second.settled();
@@ -126,7 +126,7 @@ void main() {
       );
       harness.clock.advance(const Duration(seconds: 90));
       first.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.store.extended == 1);
       harness.clock.advance(const Duration(seconds: 90));
       second.tick();
       await second.settled();
@@ -140,7 +140,7 @@ void main() {
         contains('previous occurrence still running elsewhere, skipped'),
       );
       release.complete();
-      await pumpEventQueue();
+      await harness.eventually(() => harness.messages.contains('cron work ended after its timeout'));
       final late = harness.log.entries.singleWhere(
         (e) => e['message'] == 'cron work ended after its timeout',
       );
@@ -175,7 +175,7 @@ void main() {
       await started.future;
       harness.clock.advance(const Duration(minutes: 2, seconds: 1));
       survivor.tick();
-      await pumpEventQueue();
+      await harness.eventually(() => runs == 2);
       expect(runs, 2);
     },
   );

@@ -12,7 +12,7 @@ dependencies:
     git:
       url: https://github.com/d-fiber/fiber_scribe.git
       path: engine
-      ref: engine-v1.13.0
+      ref: engine-v1.13.1
   fiber_observable: ^1.0.0
   meta: ^1.19.0
   path: ^1.9.1

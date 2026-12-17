@@ -2,7 +2,7 @@
 
 ## 3.2.10
 
-- The engine at `engine-v1.13.0`, which runs the scheduler of the crons: it takes the
+- The engine at `engine-v1.13.1`, which runs the scheduler of the crons: it takes the
   occurrences and the retries due at each tick, renews the running leases, takes the lock
   of an occurrence and the running lease of a cron, reads its pause, runs the work in
   the slots up to its timeout, tries a failure again later and tells the observers each
