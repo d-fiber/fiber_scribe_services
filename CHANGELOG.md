@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.2.11
+
+- The engine at `engine-v1.14.0`, which runs the cache: the keys of a namespace, which
+  entry a read serves and when a hit is computed again early, the computations the
+  callers of a key share for fifty milliseconds, the lock that gives a computation to one
+  instance, the wait for the value of another instance, the extension of the lock, the
+  generation an entry is written in and the lifetime with its jitter. `CacheClient` reads
+  and writes the store of `CacheStore.current`, reads its model and runs the computation
+  of the caller, in the zone the caller started it in, when the engine asks; what it
+  reads, takes, extends, writes and gives back is that of 3.2.10, replayed against it.
+  `LocalFlight`, `refreshesEarly`, `CacheEntry` and the fill of the stampede are gone,
+  their logic runs in the engine; none of them was exported.
+- An early refresh starts once `upsert` answered the value it refreshes, rather than
+  before: its claim of the lock, its computation and its write come a few turns of the
+  event loop later. A test that reads the refreshed value waits for it.
+- An extension of the lock that the store fails with an error, not an exception, is
+  logged as the failure of `extend`, where it escaped the timer as an uncaught error of
+  the zone of the caller.
+- An extension still in flight when the computation ends is waited for before the value
+  is written.
+- `setMany` encodes its values before it touches the store: a model whose `toJson`
+  throws now throws before the locks are removed and the generation read.
+- The lines `cache store failed, answering as a miss` of the steps of a fill or a refresh
+  and `early refresh failed, the current value is still served` are written by the engine
+  through the logger of the scope `cache`, in the zone of the caller, as before.
+- The locks and the generations carry a token made by the engine, a UUID v7 as before.
+
 ## 3.2.10
 
 - The engine at `engine-v1.13.1`, which runs the scheduler of the crons: it takes the

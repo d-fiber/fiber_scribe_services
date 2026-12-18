@@ -141,6 +141,19 @@ final class _Count extends JsonModel {
   String toString() => '_Count($n)';
 }
 
+/// What [read] answers once it answers [expected], or after two seconds of
+/// asking, since a value the engine writes lands a few turns of the event
+/// loop after its computation answered.
+Future<Object?> _eventually(Future<Object?> Function() read, Object expected) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  var value = await read();
+  while (value != expected && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    value = await read();
+  }
+  return value;
+}
+
 CacheClientBuilder<_Count> _counter({
   Duration ttl = const Duration(minutes: 1),
   double beta = 0,
@@ -528,8 +541,7 @@ void main() {
         const _Count(1),
       );
       await refreshed.future;
-      await Future<void>.delayed(Duration.zero);
-      expect(await cache.get('k'), const _Count(2));
+      expect(await _eventually(() => cache.get('k'), const _Count(2)), const _Count(2));
     });
 
     test(
