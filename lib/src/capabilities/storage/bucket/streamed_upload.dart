@@ -27,7 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:engine/kit.dart' as kit;
@@ -49,21 +48,21 @@ import 'visibility.dart';
 /// be abandoned.
 const Logger _log = Logger('bucket');
 
-/// One run of `BucketClient.uploadStream` on a store that writes in parts:
-/// the bytes cut into parts as they arrive, the last full part held back
-/// until more arrive, and the hash of the whole computed on the way.
+/// One run of `BucketClient.uploadStream` on a store that writes in parts.
 ///
-/// Holding a part back is what lets the last part be the one that
-/// completes the upload, and a file no larger than one part be written in
-/// one call, without knowing the size in advance. The upload in parts opens
-/// once a second part fills, or once the stream ends after a full first
-/// part.
+/// The kit counts the bytes against the largest size and the size
+/// announced, removes the metadata as they pass, hashes the file and cuts
+/// it into parts, holding the last full part back until more bytes arrive,
+/// so that the last part completes the upload and a file no larger than
+/// one part is written in one call (`kit.UploadStream`). This run sends
+/// what the kit hands it to the store: the upload in parts opens with the
+/// first part sent.
 @internal
 final class StreamedUpload {
   /// A run that writes at [_path] in the bucket of [visibility], through
   /// [_store], a file of [type] of at most [maxSize], announced as [length]
   /// bytes, or of a size not announced when it is null, its metadata
-  /// removed by [cleaner] unless it is null.
+  /// removed when [isCleaned].
   StreamedUpload(
     this._store,
     this._path, {
@@ -71,12 +70,12 @@ final class StreamedUpload {
     required Visibility visibility,
     required Size maxSize,
     required int? length,
-    required kit.MetadataStream? cleaner,
+    required bool isCleaned,
   }) : _type = type,
        _visibility = visibility,
        _maxSize = maxSize,
        _length = length,
-       _cleaner = cleaner;
+       _isCleaned = isCleaned;
 
   /// The bucket the file goes to.
   final Visibility _visibility;
@@ -96,26 +95,11 @@ final class StreamedUpload {
   /// The size the sender announced, or null.
   final int? _length;
 
-  /// The removal of the metadata of the file as it streams, or null when
-  /// the declaration keeps them or the type holds none.
-  final kit.MetadataStream? _cleaner;
+  /// Whether the metadata of the file are removed as it streams.
+  final bool _isCleaned;
 
-  /// The bytes of the part being filled.
-  final BytesBuilder _pending = BytesBuilder();
-
-  /// The last full part, sent once more bytes arrive, or null before the
-  /// first part is full.
-  Uint8List? _held;
-
-  /// The upload in parts, once a second part started.
+  /// The upload in parts, once a part was sent.
   PartUpload? _upload;
-
-  /// How many bytes arrived so far.
-  int _received = 0;
-
-  /// How many bytes of the cleaned file were written so far, its size once
-  /// the stream ends.
-  int _stored = 0;
 
   /// Reads [body] to its end, writes it with [blurHash] as its preview,
   /// and answers what the upload ended as.
@@ -123,122 +107,75 @@ final class StreamedUpload {
   /// Every early return and every error abandons the upload in parts, so
   /// that only a completed one leaves an object.
   Future<UploadResult> run(Stream<List<int>> body, String? blurHash) async {
-    final whole = kit.Sha256Stream();
-    final limit = _maxSize;
+    final stream = kit.UploadStream(
+      kind: _type.name,
+      largest: _maxSize.bytes,
+      length: _length,
+      clean: _isCleaned,
+    );
     var written = false;
     try {
       await for (final chunk in body) {
-        _received += chunk.length;
-        if (_received > limit.bytes) return TooLarge(limit);
-        if (_length case final length? when _received > length) {
-          return UploadRefusals.notAsAnnounced;
-        }
-        final part = _cleaner?.feed(chunk);
-        if (_refusalOf(part) case final refusal?) return refusal;
-        if (!await _keep(_bytesOf(part, chunk), whole)) {
-          return UploadRefusals.notOfType(_type);
+        switch (stream.feed(chunk)) {
+          case kit.UploadStreamParts(:final parts):
+            for (final part in parts) {
+              await _send(part);
+            }
+          case kit.UploadStreamRejected(:final rejection):
+            return _refusalOf(rejection);
         }
       }
-      if (_length case final length? when _received != length) {
-        return UploadRefusals.notAsAnnounced;
+      final kit.UploadStreamWritten file;
+      switch (stream.finish()) {
+        case kit.UploadStreamRejected(:final rejection):
+          return _refusalOf(rejection);
+        case final kit.UploadStreamWritten written:
+          file = written;
       }
-      if (_cleaner case final cleaner?) {
-        final part = cleaner.finish();
-        if (_refusalOf(part) case final refusal?) return refusal;
-        if (!await _keep(_bytesOf(part, const []), whole)) {
-          return UploadRefusals.notOfType(_type);
-        }
+      for (final part in file.sent) {
+        await _send(part);
       }
-      final checksum = whole.finish();
-      final last = _pending.takeBytes();
       final previous = await findObject(_path);
-      switch (_held) {
-        case null when !_type.matches(last):
+      switch (file) {
+        case kit.UploadStreamWhole(isOfType: false):
           return UploadRefusals.notOfType(_type);
-        case null:
-          await writeObject(_path, last, checksum: checksum, type: _type, visibility: _visibility);
-        case final held:
+        case kit.UploadStreamWhole(:final bytes):
+          await writeObject(_path, bytes, checksum: file.checksum, type: _type, visibility: _visibility);
+        case kit.UploadStreamInParts(:final then, :final complete):
+          if (then != null) await _send(then);
           final upload = _upload ??= await _open();
-          if (last.isEmpty) {
-            await upload.complete(held, sha256: await sha256Hex(held));
-          } else {
-            await upload.send(held, sha256: await sha256Hex(held));
-            await upload.complete(last, sha256: await sha256Hex(last));
-          }
+          await upload.complete(complete, sha256: await sha256Hex(complete));
       }
       written = true;
       return await indexObjectWritten(
         _path,
         previous: previous,
         type: _type,
-        size: _stored,
-        checksum: checksum,
+        size: file.stored,
+        checksum: file.checksum,
         blurHash: blurHash,
         visibility: _visibility,
       );
     } finally {
-      whole.close();
-      _cleaner?.close();
+      stream.close();
       if (!written) await _abandon();
     }
   }
 
-  /// The refusal of the upload when the cleaner refused the file with
-  /// [part]: [TooLarge] for a block larger than the bound of the declaration, and
-  /// the refusal of a file whose metadata cannot be removed otherwise; null
-  /// when it was not refused.
-  UploadResult? _refusalOf(kit.MetadataPart? part) => switch (part) {
-    kit.RefusedPart(refusal: kit.MetadataRefusal.tooLarge) => TooLarge(
-      _maxSize,
-    ),
-    kit.RefusedPart() => UploadRefusals.metadataUnreadable,
-    _ => null,
-  };
-
-  /// The bytes of the cleaned file [part] gave, or [chunk] itself when the
-  /// file is not cleaned.
-  List<int> _bytesOf(kit.MetadataPart? part, List<int> chunk) => switch (part) {
-    kit.CleanedPart(:final bytes) => bytes,
-    _ => chunk,
-  };
-
-  /// Adds [bytes], the next bytes of the cleaned file, to the hash [whole]
-  /// and to the parts; false when the first part is not of the type.
-  Future<bool> _keep(List<int> bytes, kit.Sha256Stream whole) {
-    _stored += bytes.length;
-    whole.add(bytes);
-    return _take(bytes);
+  /// Sends [part] through the upload in parts, opened first when it is the
+  /// first part.
+  Future<void> _send(Uint8List part) async {
+    final upload = _upload ??= await _open();
+    await upload.send(part, sha256: await sha256Hex(part));
   }
 
-  /// Adds [chunk] to the parts, sending the part held back each time a
-  /// new one fills, and answers false when the first part does not carry
-  /// the signature of [_type].
-  Future<bool> _take(List<int> chunk) async {
-    var offset = 0;
-    while (offset < chunk.length) {
-      final take = min(
-        uploadPartBytes - _pending.length,
-        chunk.length - offset,
-      );
-      _pending.add(
-        take == chunk.length ? chunk : chunk.sublist(offset, offset + take),
-      );
-      offset += take;
-      if (_pending.length < uploadPartBytes) continue;
-      final part = _pending.takeBytes();
-      switch (_held) {
-        case null when !_type.matches(part):
-          return false;
-        case null:
-          break;
-        case final held:
-          final upload = _upload ??= await _open();
-          await upload.send(held, sha256: await sha256Hex(held));
-      }
-      _held = part;
-    }
-    return true;
-  }
+  /// The refusal of the upload the kit turned down for [rejection].
+  UploadResult _refusalOf(kit.UploadRejection rejection) => switch (rejection) {
+    kit.UploadRejection.tooLarge => TooLarge(_maxSize),
+    kit.UploadRejection.notAsAnnounced => UploadRefusals.notAsAnnounced,
+    kit.UploadRejection.metadataUnreadable => UploadRefusals.metadataUnreadable,
+    kit.UploadRejection.notOfType => UploadRefusals.notOfType(_type),
+  };
 
   /// Opens the upload in parts in the bucket of the declaration.
   Future<PartUpload> _open() => _store.openUpload(
