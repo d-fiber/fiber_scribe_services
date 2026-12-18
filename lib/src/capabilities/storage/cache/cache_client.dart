@@ -28,23 +28,17 @@
 // in legal action.
 
 import 'dart:async';
-import 'dart:math';
+import 'dart:convert';
+
+import 'package:engine/services.dart' show CacheCall, CacheHandle, CacheLevel, CacheLine;
 
 import '../../../process/logging/logger.dart';
-import '../../../process/policy/policy.dart';
 import '../../../types/errors/programming_error.dart';
 import '../../../types/models/json_model.dart';
 import '../../../types/values/clock.dart';
-import '../../../types/values/identifier.dart';
 import '../../shared/declaration_seal.dart';
 import 'cache_capability.dart';
-import 'cache_entry.dart';
 import 'cache_store.dart';
-import 'distributed_lock.dart';
-import 'stampede/early_refresh.dart';
-import 'stampede/local_flight.dart';
-
-part 'stampede/cache_fill.dart';
 
 /// The log every cache writes its store failures to.
 const Logger _log = Logger('cache');
@@ -79,8 +73,13 @@ final RegExp _namespaceShape = RegExp(r'^[a-z0-9][a-z0-9:_-]{0,99}$');
 ///   other instances wait for its value instead of computing it again,
 ///   unless it takes longer than that;
 /// - an entry close to its expiry is recomputed by a reader drawn at random
-///   while the old value keeps being served, so nobody waits for an expiry
-///   ([refreshesEarly]).
+///   while the old value keeps being served, so nobody waits for an expiry.
+///
+/// The engine decides all of it (`CacheHandle` of `package:engine`): the
+/// keys, which entry a read serves and when it is computed again, the
+/// computations shared by the callers of a key, the lock and the wait, and
+/// the generation an entry is written in. This class reads and writes the
+/// store, reads the model and runs the computation where the engine asks.
 ///
 /// A value is a [JsonModel]: it is stored as its `toJson()` and read back
 /// by `Models.read`, which `Services.initialize()` fills with every model of
@@ -114,21 +113,6 @@ final class CacheClient<T extends JsonModel> {
     }
   }
 
-  /// The computations of this process, shared by every cache.
-  static final LocalFlight _flight = LocalFlight();
-
-  /// The source of the extra part of each lifetime, which needs no security.
-  static final Random _random = Random();
-
-  /// How long the generation of a namespace lives once drawn, ten years.
-  ///
-  /// The generation is read with every entry, so it stays among the most
-  /// used keys and an eviction by recency or frequency reaches the entries
-  /// first. A generation lost anyway makes every entry of its namespace a
-  /// miss, never a stale hit, so a shorter life would only empty the
-  /// namespace at once each time it ran out.
-  static Duration get _generationLife => Policy.duration('cache.generation_life_ms');
-
   /// The namespace of every key of this cache.
   final String key;
 
@@ -154,63 +138,39 @@ final class CacheClient<T extends JsonModel> {
   /// How eagerly entries are refreshed before they expire.
   double get beta => _beta ?? 1;
 
-  /// The store key of the entry of [id], `c:{<namespace>/<id>}`, which
-  /// seals the settings of this cache.
-  ///
-  /// The letter in front keeps the entries, the locks and the generations
-  /// apart: a `c:` key never meets an `l:` or a `g:` one, whatever the
-  /// namespace and the id, and none meets a key of the cron or of the mail,
-  /// whose first word is longer. The braces are the hash tag of a Valkey
-  /// cluster: the entry and its lock ([_lockKeyOf]) hash on the same text,
-  /// so they share a slot and the script of [CacheStore.releaseAfter] may
-  /// touch both, while two ids still spread over the whole cluster. An id
-  /// holding braces itself keeps the two keys together, since both cut the
-  /// tag at the same first closing brace.
-  String _keyOf(String id) {
+  /// The cache of the engine, which seals the settings of this cache.
+  CacheHandle get _engine {
     _seal.seal();
-    return 'c:{$key/$id}';
+    return CacheHandle.current;
   }
-
-  /// The key of the lock an [upsert] of [id] holds while it computes,
-  /// `l:{<namespace>/<id>}`, in the slot of the entry of [id].
-  String _lockKeyOf(String id) => 'l:{$key/$id}';
-
-  /// The key that holds the generation of this namespace, `g:<namespace>`.
-  String get _generationKey {
-    _seal.seal();
-    return 'g:$key';
-  }
-
-  /// The lock an [upsert] of [id] holds while it computes.
-  DistributedLock _lockOf(String id) => DistributedLock(_lockKeyOf(id), hold: CacheCapability.lockHold);
 
   /// The value under [id], or `null` on a miss.
   ///
   /// The entry and the generation of this namespace are read together, in
   /// one round trip.
-  Future<T?> get(String id) async {
-    final (_, entry) = await _read(id);
-    return entry == null ? null : _decode(entry.value);
-  }
+  Future<T?> get(String id) async => (await getMany([id])).single;
 
   /// The values under [ids], in order, in one round trip.
   Future<List<T?>> getMany(List<String> ids) async {
+    final engine = _engine;
     final List<String?> texts;
     try {
-      texts = await CacheStore.current.getMany([
-        _generationKey,
-        for (final id in ids) _keyOf(id),
-      ]);
+      texts = await CacheStore.current.getMany(engine.keys(key, ids));
     } on Exception catch (error) {
       _failed('read', error);
       return List.filled(ids.length, null);
     }
-    final generation = texts.first;
+    final looks = engine.look(
+      now: Clock.now(),
+      ttl: ttl,
+      generation: texts.first,
+      entries: texts.sublist(1),
+    );
     return [
-      for (final text in texts.skip(1))
-        switch (_served(text, generation)) {
+      for (final look in looks)
+        switch (look.json) {
           null => null,
-          final entry => _decode(entry.value),
+          final json => _decode(json),
         },
     ];
   }
@@ -230,14 +190,11 @@ final class CacheClient<T extends JsonModel> {
   ///
   /// Throws what the store throws, as [set] does.
   Future<void> setMany(Map<String, T> values) async {
-    final store = CacheStore.current;
-    final [generation as String, _] = await Future.wait<Object?>([
-      _generation(null),
-      store.delete([for (final id in values.keys) _lockKeyOf(id)]),
-    ]);
-    await store.setMany([
-      for (final MapEntry(key: id, :value) in values.entries) _entry(_keyOf(id), value, Duration.zero, generation),
-    ]);
+    final engine = _engine;
+    final jsons = {
+      for (final MapEntry(key: id, :value) in values.entries) id: jsonEncode(value.toJson()),
+    };
+    await engine.setMany(_Call(this, null), namespace: key, ttl: ttl, now: Clock.now(), values: jsons);
   }
 
   /// Removes the entry under [id].
@@ -261,9 +218,7 @@ final class CacheClient<T extends JsonModel> {
   /// await todos.update(todo);
   /// await Cache.stats.delete(todo.ownerId);
   /// ```
-  Future<void> deleteMany(List<String> ids) => CacheStore.current.delete([
-    for (final id in ids) ...[_lockKeyOf(id), _keyOf(id)],
-  ]);
+  Future<void> deleteMany(List<String> ids) => CacheStore.current.delete(_engine.keys(key, ids, isRemoval: true));
 
   /// The value under [id], computed by [compute] and stored on a miss.
   ///
@@ -279,19 +234,40 @@ final class CacheClient<T extends JsonModel> {
   /// [deleteMany], [set] or [clear], is answered to this caller but not
   /// written: it was read from the source before the change.
   Future<T> upsert(String id, Future<T> Function() compute) async {
-    final (generation, entry) = await _read(id);
-    final cached = entry == null ? null : _decode(entry.value);
-    if (entry != null && cached != null) {
-      final due = refreshesEarly(
-        now: Clock.now(),
-        expiresAt: entry.expiresAt,
-        cost: entry.cost,
-        beta: beta,
-      );
-      if (due) unawaited(_refresh(id, generation, compute));
-      return cached;
+    final engine = _engine;
+    String? generation;
+    String? text;
+    try {
+      final texts = await CacheStore.current.getMany(engine.keys(key, [id]));
+      generation = texts[0];
+      text = texts[1];
+    } on Exception catch (error) {
+      _failed('read', error);
     }
-    return _flight.run(_keyOf(id), () => _fill(id, generation, compute));
+    final look = engine
+        .look(now: Clock.now(), ttl: ttl, generation: generation, entries: [text], isRefreshAsked: true, beta: beta)
+        .single;
+    if (look.json case final json?) {
+      if (_decode(json) case final cached?) {
+        if (look.isRefreshDue) {
+          unawaited(
+            engine
+                .refresh(_Call(this, compute), namespace: key, id: id, ttl: ttl, now: Clock.now(), seen: generation)
+                .catchError(_refreshFailed),
+          );
+        }
+        return cached;
+      }
+    }
+    final value = await engine.fill(
+      _Call(this, compute),
+      namespace: key,
+      id: id,
+      ttl: ttl,
+      now: Clock.now(),
+      seen: generation,
+    );
+    return value as T;
   }
 
   /// Removes every entry of this namespace, in one write whatever its size.
@@ -308,77 +284,17 @@ final class CacheClient<T extends JsonModel> {
   /// ```dart
   /// await Cache.stats.clear();
   /// ```
-  Future<void> clear() => CacheStore.current.set(
-    _generationKey,
-    Identifier.next(),
-    _generationLife,
-  );
+  Future<void> clear() {
+    final clearing = _engine.clearing(key, Clock.now());
+    return CacheStore.current.set(clearing.key, clearing.generation, clearing.life);
+  }
 
-  /// The generation of this namespace and the entry under [id] it still
-  /// serves, read in one round trip.
-  ///
-  /// A miss has a null entry, a namespace that has no generation yet a
-  /// null generation, and a failure of the store, which is logged, both.
-  Future<(String?, CacheEntry?)> _read(String id) async {
+  /// The model the JSON [json] holds, or null when its model cannot read
+  /// it, which is logged: an entry written before a deploy that changed the
+  /// model is a miss, not a failure of the call.
+  T? _decode(String json) {
     try {
-      final texts = await CacheStore.current.getMany([
-        _generationKey,
-        _keyOf(id),
-      ]);
-      return (texts[0], _served(texts[1], texts[0]));
-    } on Exception catch (error) {
-      _failed('read', error);
-      return (null, null);
-    }
-  }
-
-  /// The generation of this namespace: [seen] when a read just found one,
-  /// otherwise the one in the store, drawn and written first when there is
-  /// none.
-  ///
-  /// Two instances drawing at once agree, since only the first claim of the
-  /// key writes and the other one reads it back. Throws what the store
-  /// throws.
-  Future<String> _generation(String? seen) async {
-    if (seen != null) return seen;
-    final store = CacheStore.current;
-    if (await store.get(_generationKey) case final stored?) return stored;
-    final drawn = Identifier.next();
-    if (await store.claim(_generationKey, drawn, _generationLife)) return drawn;
-    return await store.get(_generationKey) ?? drawn;
-  }
-
-  /// The entry [text] encodes as this cache serves it now, while its
-  /// namespace is in [generation], or null when it is no entry, has
-  /// expired or belongs to another generation.
-  CacheEntry? _served(String? text, String? generation) => CacheEntry.decode(
-    text,
-  )?.servedAt(Clock.now(), ttl: ttl, current: generation);
-
-  /// The write of [value] under [storeKey], in [generation], its lifetime
-  /// being [ttl] and up to a tenth more, drawn at random.
-  CacheWrite _entry(
-    String storeKey,
-    T value,
-    Duration cost,
-    String generation,
-  ) {
-    final lifetime = ttl + ttl * (_random.nextDouble() * 0.1);
-    final entry = CacheEntry(
-      value.toJson(),
-      Clock.now().add(lifetime),
-      cost,
-      generation,
-    );
-    return (storeKey, entry.encode(), lifetime);
-  }
-
-  /// The model [json] holds, or null when its model cannot read it, which
-  /// is logged: an entry written before a deploy that changed the model is
-  /// a miss, not a failure of the call.
-  T? _decode(Object? json) {
-    try {
-      return Models.read<T>(json);
+      return Models.read<T>(jsonDecode(json));
     } on FormatException catch (error) {
       _log.warning(
         'cache entry unreadable, answering as a miss',
@@ -388,11 +304,87 @@ final class CacheClient<T extends JsonModel> {
     }
   }
 
+  /// Logs as a warning that a refresh could not even start, such as when
+  /// the mailbox of the engine is closed.
+  void _refreshFailed(Object error) => _log.warning(
+    'early refresh failed, the current value is still served',
+    fields: {'cache_key': key, 'reason': '$error'},
+  );
+
   /// Logs as a warning that the store failed [operation] with [error].
   void _failed(String operation, Object error) => _log.warning(
     'cache store failed, answering as a miss',
     fields: {'cache_key': key, 'operation': operation, 'reason': '$error'},
   );
+}
+
+/// One call of a cache, as the engine reaches it: the store of
+/// [CacheStore.current], the clock, the model of the cache and the
+/// computation of the caller.
+final class _Call<T extends JsonModel> implements CacheCall {
+  /// A call of [cache], computing with [_compute] when it computes.
+  _Call(this.cache, this._compute);
+
+  /// The cache of the call.
+  final CacheClient<T> cache;
+
+  /// The computation of the caller, null for a write.
+  final Future<T> Function()? _compute;
+
+  @override
+  DateTime now() => Clock.now();
+
+  @override
+  Future<List<String?>> read(List<String> keys) => CacheStore.current.getMany(keys);
+
+  @override
+  Future<String?> get(String key) => CacheStore.current.get(key);
+
+  @override
+  Future<bool> claim(String key, String token, Duration hold) => CacheStore.current.claim(key, token, hold);
+
+  @override
+  Future<bool> release(String key, String token) => CacheStore.current.release(key, token);
+
+  @override
+  Future<bool> extend(String key, String token, Duration hold) => CacheStore.current.extend(key, token, hold);
+
+  @override
+  Future<bool> releaseAfter(String entryKey, String text, Duration ttl, String key, String token) =>
+      CacheStore.current.releaseAfter((entryKey, text, ttl), key, token);
+
+  @override
+  Future<void> delete(List<String> keys) => CacheStore.current.delete(keys);
+
+  @override
+  Future<void> setMany(Map<String, String> texts, List<Duration> lifetimes) {
+    var index = 0;
+    return CacheStore.current.setMany([
+      for (final MapEntry(:key, :value) in texts.entries) (key, value, lifetimes[index++]),
+    ]);
+  }
+
+  @override
+  Future<Object> compute() => _compute!();
+
+  @override
+  String encode(Object value) => jsonEncode((value as T).toJson());
+
+  @override
+  Object? decode(String json) => cache._decode(json);
+
+  @override
+  void log(CacheLine line) {
+    final logger = Logger(line.scope);
+    switch (line.level) {
+      case CacheLevel.info:
+        logger.info(line.message, fields: line.fields);
+      case CacheLevel.warning:
+        logger.warning(line.message, fields: line.fields);
+      case CacheLevel.error:
+        logger.error(line.message, fields: line.fields);
+    }
+  }
 }
 
 /// The settings of a cache, which its declaration writes by cascade before
