@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.2.13
+
+- The engine at `engine-v1.16.0`, which runs the realtime of the tables: the topics a
+  change of a row goes out on, its event with the row, the row before or the key alone
+  within 64 KiB, the line `change not announced on its key`, the publication tried again
+  after 50, 200 and 800 milliseconds, the line `change not announced` and the metrics of
+  an event sent or lost; and what a follower sees of an event, before and after its row
+  is read again. `TableRealtime` hands the engine the bus, its log and its metrics, and
+  keeps the reads under the rights of each caller, which still gather in one
+  transaction per turn of the event loop. The events are those of 3.2.12 byte for byte,
+  replayed against it. Its API does not change.
+- Each publication of a change reaches the bus a few turns of the event loop later than
+  in 3.2.12, through the lane of the table, and the waits between its tries run on the
+  clock of the engine. The delay of an event is measured when the engine hears that the
+  bus took it.
+- A row whose `toJson` `jsonEncode` cannot write, such as one with a double that is not
+  finite, throws before anything is logged, even for a change no topic takes; in 3.2.12
+  it threw after the lines of the keys, only when a topic took the change.
+- The value of the key column is read from the row as `jsonEncode` writes it: a value
+  that is an object with its own `toJson` is keyed by what it writes rather than by its
+  `toString()`. The generated models write plain values, whose topics do not change.
+
 ## 3.2.12
 
 - The engine at `engine-v1.15.0`, which runs the presences: what a join, a track and a

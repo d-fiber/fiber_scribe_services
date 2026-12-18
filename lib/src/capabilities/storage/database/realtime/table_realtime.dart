@@ -34,6 +34,19 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:engine/services.dart'
+    show
+        TableChangeKind,
+        TableRealtimeDropped,
+        TableRealtimeEvent,
+        TableRealtimeHandle,
+        TableRealtimeHost,
+        TableRealtimeLevel,
+        TableRealtimeLine,
+        TableRealtimeNothing,
+        TableRealtimeRead,
+        TableRealtimeSame,
+        TableRealtimeSettings;
 import 'package:meta/meta.dart';
 
 import '../../../../clients/postgres/reaction/reactions.dart';
@@ -202,6 +215,20 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
   /// sockets of one caller.
   final Expando<Map<String, Future<RealtimeEvent?>>> _seen = Expando();
 
+  /// The realtime of this table in the engine, which decides the topics
+  /// and the event of a change and what each follower sees of it.
+  late final TableRealtimeHandle _engine = TableRealtimeHandle.open(
+    TableRealtimeSettings(
+      name: name,
+      key: key,
+      primaryKey: primaryKey,
+      isWholeTable: wholeTable,
+      isPerCaller: perCaller,
+      retryWaits: retryWaits,
+    ),
+    _Host(name),
+  );
+
   /// The waits before each new try of an event Valkey did not take: 50,
   /// 200 and 800 milliseconds, a little over a second in all.
   ///
@@ -319,65 +346,31 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
     Filter<W>? filter,
     List<Condition> conditions,
   ) async {
-    final published = _decoded(event.data);
-    if (published case {
-      'change': final int change,
-      'kind': final String kind,
-      'primaryKey': final Map<String, Object?> key,
-    } when key.keys.toSet().containsAll(primaryKey)) {
-      final row = published['row'];
-      if (!perCaller && conditions.isEmpty) {
-        return published.containsKey('before') ? RealtimeEvent(event.topicId, _shown(change, kind, key, row)) : event;
-      }
-      if (kind == 'deleted') {
-        return RealtimeEvent(
-          event.topicId,
-          _shown(change, kind, key, perCaller ? null : row),
+    switch (_engine.view(event.data, isNarrowed: conditions.isNotEmpty)) {
+      case TableRealtimeDropped():
+        _log.warning(
+          'event dropped, it is not a change of the table',
+          fields: {'topic': event.topicId},
         );
-      }
-      final read = await CallerReads.read(
-        perCaller ? caller : Caller.anonymous,
-        () => this.read((o) => _matchingKey(filter?.call(o) ?? o, key)),
-      );
-      if (read != null) {
-        return RealtimeEvent(
-          event.topicId,
-          _withRow(change, kind, key, read.toJson()),
-        );
-      }
-      if (kind != 'updated' || (!perCaller && _stayedOut(conditions, published['before'], row))) {
         return null;
-      }
-      return RealtimeEvent(event.topicId, _head(change, 'left', key));
+      case TableRealtimeSame():
+        return event;
+      case TableRealtimeEvent(:final data):
+        return RealtimeEvent(event.topicId, data);
+      case TableRealtimeRead(:final key):
+        final read = await CallerReads.read(
+          perCaller ? caller : Caller.anonymous,
+          () => this.read((o) => _matchingKey(filter?.call(o) ?? o, key)),
+        );
+        final view = _engine.viewed(
+          event.data,
+          row: read == null ? null : jsonEncode(read.toJson()),
+          columns: read != null || perCaller ? const [] : columnsRead(Conjunction(conditions))?.toList(),
+        );
+        return view is TableRealtimeEvent ? RealtimeEvent(event.topicId, view.data) : null;
+      case TableRealtimeNothing():
+        return null;
     }
-    _log.warning(
-      'event dropped, it is not a change of the table',
-      fields: {'topic': event.topicId},
-    );
-    return null;
-  }
-
-  /// Whether an update from [before] to [after] left unchanged every
-  /// column [conditions] read, so that a row they do not hold for now did
-  /// not hold before either; false when a row is missing, too large for
-  /// the event, or a condition reads more than columns.
-  static bool _stayedOut(
-    List<Condition> conditions,
-    Object? before,
-    Object? after,
-  ) {
-    if (before is! Map<String, Object?> || after is! Map<String, Object?>) {
-      return false;
-    }
-    final read = columnsRead(Conjunction(conditions));
-    if (read == null) return false;
-    for (final column in read) {
-      if (!before.containsKey(column) && !after.containsKey(column)) {
-        return false;
-      }
-      if (jsonEncode(before[column]) != jsonEncode(after[column])) return false;
-    }
-    return true;
   }
 
   /// The text and the values of [conditions] as SQL, which tells two
@@ -386,15 +379,6 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
     if (conditions.isEmpty) return '';
     final compiled = compileCondition(Conjunction(conditions));
     return '${compiled.sql} ${compiled.parameters}';
-  }
-
-  /// [data] read as JSON, or null when it is not.
-  static Object? _decoded(String data) {
-    try {
-      return jsonDecode(data);
-    } on FormatException {
-      return null;
-    }
   }
 
   /// [o] narrowed to the row whose primary key is [key], as an event
@@ -437,138 +421,29 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
   /// the delivery of its reactions. It never throws: an event Valkey does
   /// not take after [retryWaits] is logged, counted and dropped.
   @internal
-  Future<void> announce(RowChange<T> change) async {
-    final (kind, rows) = switch (change) {
-      CreatedRow(:final row) => ('created', [row]),
-      UpdatedRow(:final before, :final after) => ('updated', [before, after]),
-      DeletedRow(:final row) => ('deleted', [row]),
-    };
-    final row = rows.last.toJson();
-    final topics = {
-      if (wholeTable) Topic(name),
-      for (final each in rows) ?_keyTopic(each.toJson(), change),
-    };
-    if (topics.isEmpty) return;
-    final key = {for (final column in primaryKey) column: row[column]};
-    final payload = perCaller
-        ? _head(change.id, kind, key)
-        : _published(
-            change.id,
-            kind,
-            key,
-            row,
-            before: change is UpdatedRow<T> ? change.before.toJson() : null,
-          );
-    await Future.wait([
-      for (final topic in topics) _publish(topic, payload, change),
-    ]);
-  }
-
-  /// The topic of the value [row] holds in [key], or null when it holds
-  /// none or one no topic key can hold, which is logged.
-  Topic? _keyTopic(Map<String, Object?> row, RowChange<T> change) {
-    final value = row[key];
-    if (value == null) return null;
-    if (Topic.isKey('$value')) return Topic(name, '$value');
-    _log.warning(
-      'change not announced on its key',
-      fields: {'topic': name, 'change': change.id, 'column': key},
+  Future<void> announce(RowChange<T> change) {
+    final TableChangeKind kind;
+    final T row;
+    T? before;
+    switch (change) {
+      case CreatedRow(row: final created):
+        kind = TableChangeKind.created;
+        row = created;
+      case UpdatedRow(before: final previous, :final after):
+        kind = TableChangeKind.updated;
+        row = after;
+        before = previous;
+      case DeletedRow(row: final deleted):
+        kind = TableChangeKind.deleted;
+        row = deleted;
+    }
+    return _engine.announce(
+      id: change.id,
+      kind: kind,
+      at: change.at,
+      row: jsonEncode(row.toJson()),
+      before: before == null ? null : jsonEncode(before.toJson()),
     );
-    return null;
-  }
-
-  /// The event the bus carries of the change numbered [id], of [kind], to
-  /// [row] of the primary key [key], from [before] for an update: with
-  /// both rows, which lets a view tell a row that stayed out of a
-  /// condition, or with [row] alone, or with the key alone, the first that
-  /// fits `RealtimeBus.maxEventBytes`.
-  static String _published(
-    int id,
-    String kind,
-    Map<String, Object?> key,
-    Map<String, Object?> row, {
-    Map<String, Object?>? before,
-  }) {
-    if (before != null) {
-      final both = jsonEncode({
-        'change': id,
-        'kind': kind,
-        'primaryKey': key,
-        'row': row,
-        'before': before,
-      });
-      if (utf8.encode(both).length <= RealtimeBus.maxEventBytes) return both;
-    }
-    return _withRow(id, kind, key, row);
-  }
-
-  /// The event a client receives of the change numbered [id], of [kind],
-  /// to the row of the primary key [key]: with [row] when it is one, with
-  /// the key alone otherwise.
-  static String _shown(
-    int id,
-    String kind,
-    Map<String, Object?> key,
-    Object? row,
-  ) => row is Map<String, Object?> ? _withRow(id, kind, key, row) : _head(id, kind, key);
-
-  /// The event of the change numbered [id], of [kind], to the row of the
-  /// primary key [key], without the row.
-  static String _head(int id, String kind, Map<String, Object?> key) =>
-      jsonEncode({'change': id, 'kind': kind, 'primaryKey': key});
-
-  /// The event of the change numbered [id], of [kind], to [row] of the
-  /// primary key [key]: with the row, or without it past
-  /// `RealtimeBus.maxEventBytes`.
-  static String _withRow(
-    int id,
-    String kind,
-    Map<String, Object?> key,
-    Map<String, Object?> row,
-  ) {
-    final whole = jsonEncode({
-      'change': id,
-      'kind': kind,
-      'primaryKey': key,
-      'row': row,
-    });
-    if (utf8.encode(whole).length <= RealtimeBus.maxEventBytes) return whole;
-    return _head(id, kind, key);
-  }
-
-  /// Sends [payload] on [topic], trying again after each of [retryWaits],
-  /// and logs and counts the event instead of throwing when the bus never
-  /// takes it.
-  Future<void> _publish(
-    Topic topic,
-    String payload,
-    RowChange<T> change,
-  ) async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        await RealtimeBus.current.publishEncoded(topic, payload);
-        _delays.observe(
-          DateTime.now().difference(change.at).inMicroseconds / Duration.microsecondsPerSecond,
-          [name],
-        );
-        return;
-      } on Object catch (error) {
-        if (attempt == retryWaits.length) {
-          _lost.add([name]);
-          _log.error(
-            'change not announced',
-            fields: {
-              'topic': topic.id,
-              'change': change.id,
-              'attempts': attempt + 1,
-              'reason': '$error',
-            },
-          );
-          return;
-        }
-        await Future<void>.delayed(retryWaits[attempt]);
-      }
-    }
   }
 
   /// The events Valkey never took, by family of topics.
@@ -587,4 +462,37 @@ final class TableRealtime<T extends JsonModel, W extends Where<W>> {
         'realtime event, in seconds.',
     labels: ['family'],
   );
+}
+
+/// The bus, the log and the metrics of the realtime of the table [_name],
+/// as the engine asks them.
+final class _Host implements TableRealtimeHost {
+  /// The host of the topics named [_name].
+  _Host(this._name);
+
+  /// The name of the topics, the family of the metrics.
+  final String _name;
+
+  @override
+  Future<void> publish(String name, String? key, String payload) =>
+      RealtimeBus.current.publishEncoded(Topic(name, key), payload);
+
+  @override
+  void log(TableRealtimeLine line) {
+    final logger = Logger(line.scope);
+    switch (line.level) {
+      case TableRealtimeLevel.info:
+        logger.info(line.message, fields: line.fields);
+      case TableRealtimeLevel.warning:
+        logger.warning(line.message, fields: line.fields);
+      case TableRealtimeLevel.error:
+        logger.error(line.message, fields: line.fields);
+    }
+  }
+
+  @override
+  void delayed(double seconds) => TableRealtime._delays.observe(seconds, [_name]);
+
+  @override
+  void lost() => TableRealtime._lost.add([_name]);
 }
