@@ -31,9 +31,9 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:engine/kit.dart' show presenceField, presenceJoin, presenceLeave, readPresenceChange, readPresenceField;
+import 'package:engine/services.dart'
+    show PresenceBoardHandle, PresenceHost, PresenceLevel, PresenceLine, readPresenceHeard;
 import 'package:meta/meta.dart';
 
 import '../../../process/logging/logger.dart';
@@ -57,9 +57,12 @@ const Logger _log = Logger('realtime');
 /// and the one whose removal took tells their departure, so a ghost lasts
 /// a minute at most and is told once.
 ///
-/// The field and the changes are written and read by `engine-kit`, the same
-/// for every binding, so the instances of a fleet see each other's
-/// presences; a state is handed on as the JSON it was written in.
+/// The engine keeps the presences of this instance, renews them and
+/// removes the lapsed ones, through the transport and the log this board
+/// hands it; the field and the changes are written and read by the engine,
+/// the same for every binding, so the instances of a fleet see each
+/// other's presences, and a state is handed on as the JSON it was written
+/// in.
 ///
 /// The bus owns one, which `Subscription` reaches through it:
 ///
@@ -70,8 +73,8 @@ const Logger _log = Logger('realtime');
 /// ```
 @internal
 final class PresenceBoard {
-  /// The board over [_transport].
-  PresenceBoard(this._transport);
+  /// The board over [transport].
+  PresenceBoard(RealtimeTransport transport) : _host = _Host(transport);
 
   /// How long a presence lasts unless held again, forty-five seconds.
   static Duration get lease => Policy.duration('presence.lease_ms');
@@ -80,19 +83,12 @@ final class PresenceBoard {
   /// lapsed ones, fifteen seconds.
   static Duration get renewal => Policy.duration('presence.renewal_ms');
 
-  /// How long the hash of a topic lasts once nobody holds a presence on
-  /// it, a minute.
-  static Duration get _keep => Policy.duration('presence.keep_ms');
+  /// Where presences are held and told, and where lines go.
+  final _Host _host;
 
-  /// The largest change of presence read from Valkey, past which it is
-  /// dropped: a state and what goes around it.
-  static const int _maxChangeBytes = Presence.maxStateBytes + 512;
-
-  /// Where presences are held and changes go.
-  final RealtimeTransport _transport;
-
-  /// The presences of the sockets of this instance, by reference.
-  final Map<String, _Held> _held = {};
+  /// The presences of this instance in the engine, opened at their first
+  /// use.
+  late final PresenceBoardHandle _board = PresenceBoardHandle.open(_host);
 
   /// The listeners of the changes of each topic.
   final Map<String, Set<StreamController<PresenceChange>>> _listeners = {};
@@ -100,45 +96,27 @@ final class PresenceBoard {
   /// The timer that holds the presences again, while one is held.
   Timer? _renewing;
 
-  /// The renewal under way, or null between two.
-  Future<void>? _renewal;
-
-  /// How many topics one renewal holds again at once, 32.
-  static int get _renewedAtOnce => Policy.count('presence.renewed_at_once');
-
   /// Holds [presence] for the socket [ref], tells its arrival, and answers
   /// who is on its topic now, this socket included, by reference.
   ///
   /// Throws a `Refusal.unavailable` when Valkey does not take it.
   Future<Map<String, PresenceJoin>> join(Presence presence, String ref) async {
-    final held = _Held(presence.topic.id, presence.key, presence.state);
-    _held[ref] = held;
-    _renewing ??= Timer.periodic(renewal, (_) => unawaited(renewNow()));
-    await _hold(held.topicId, {ref: held});
-    await _transport.publishPresence(held.topicId, _joinOf(ref, held));
-    return _members(held.topicId);
+    final joined = _board.join(reference: ref, topic: presence.topic.id, key: presence.key, state: presence.state);
+    _followHolding();
+    final members = await joined;
+    return {for (final member in members) member.reference: PresenceJoin(member.reference, member.key, member.state)};
   }
 
   /// Replaces the state of the presence of [ref] by [state], encoded as
   /// JSON, and tells it; does nothing for a socket that holds none.
-  Future<void> track(String ref, String state) async {
-    final held = _held[ref];
-    if (held == null) return;
-    held.state = state;
-    await _hold(held.topicId, {ref: held});
-    await _transport.publishPresence(held.topicId, _joinOf(ref, held));
-  }
+  Future<void> track(String ref, String state) => _board.track(reference: ref, state: state);
 
   /// Removes the presence of [ref] and tells its departure; does nothing
   /// for a socket that holds none.
-  Future<void> leave(String ref) async {
-    final held = _held.remove(ref);
-    if (held == null) return;
-    if (_held.isEmpty) {
-      _renewing?.cancel();
-      _renewing = null;
-    }
-    await _drop(held.topicId, ref, held.key);
+  Future<void> leave(String ref) {
+    final left = _board.leave(reference: ref);
+    _followHolding();
+    return left;
   }
 
   /// The changes of who is on [topicId] from now on, until the stream is
@@ -162,14 +140,18 @@ final class PresenceBoard {
   void received(String topicId, String payload) {
     final listeners = _listeners[topicId];
     if (listeners == null) return;
-    final change = _changeOf(payload);
-    if (change == null) {
+    final heard = readPresenceHeard(payload);
+    if (heard == null) {
       _log.warning(
         'presence dropped, it is not a change of presence',
         fields: {'topic': topicId},
       );
       return;
     }
+    final state = heard.state;
+    final change = state == null
+        ? PresenceLeave(heard.reference, heard.key)
+        : PresenceJoin(heard.reference, heard.key, state);
     for (final controller in [...listeners]) {
       controller.add(change);
     }
@@ -180,11 +162,11 @@ final class PresenceBoard {
   void close() {
     _renewing?.cancel();
     _renewing = null;
-    _held.clear();
+    _board.close();
   }
 
   /// Holds again every presence of this instance and removes the lapsed
-  /// ones, as the timer does every [renewal]; answers the renewal under
+  /// ones, as the timer does every [renewal]; waits for the renewal under
   /// way when one is, rather than starting a second.
   ///
   /// An instance whose sockets are on many topics may take longer than
@@ -192,106 +174,52 @@ final class PresenceBoard {
   /// tick would then run them side by side, each adding its round trips
   /// to Valkey while the one before it is still at work.
   @visibleForTesting
-  Future<void> renewNow() => _renewal ??= _renew().whenComplete(() => _renewal = null);
+  Future<void> renewNow() => _board.renew();
 
-  /// Holds again every presence of this instance, then removes and tells
-  /// the lapsed presences of the topics its sockets are on, [_renewedAtOnce]
-  /// topics at a time, so that the round trips of one topic do not wait for
-  /// those of the topics before it.
-  Future<void> _renew() async {
-    final byTopic = <String, Map<String, _Held>>{};
-    for (final MapEntry(key: ref, value: held) in _held.entries) {
-      byTopic.putIfAbsent(held.topicId, () => {})[ref] = held;
+  /// Runs the timer of the renewals while the engine holds a presence of
+  /// this instance, and stops it once it holds none.
+  void _followHolding() {
+    final holding = _board.holding();
+    if (!holding.isHolding) {
+      _renewing?.cancel();
+      _renewing = null;
+      return;
     }
-    final topics = byTopic.entries.toList();
-    for (var start = 0; start < topics.length; start += _renewedAtOnce) {
-      await Future.wait([
-        for (final MapEntry(key: topicId, value: entries) in topics.skip(start).take(_renewedAtOnce))
-          _renewTopic(topicId, entries),
-      ]);
-    }
-  }
-
-  /// Holds again [entries] on [topicId], then removes and tells its lapsed
-  /// presences; a failure is logged, and the next renewal tries again.
-  Future<void> _renewTopic(String topicId, Map<String, _Held> entries) async {
-    try {
-      await _hold(topicId, entries);
-      await _members(topicId);
-    } on Object catch (error) {
-      _log.warning(
-        'presences not held again',
-        fields: {'topic': topicId, 'reason': '$error'},
-      );
-    }
-  }
-
-  /// Writes [entries] on [topicId], each lapsing [lease] from now.
-  Future<void> _hold(String topicId, Map<String, _Held> entries) {
-    final until = DateTime.now().add(lease).millisecondsSinceEpoch;
-    return _transport.holdPresence(topicId, {
-      for (final MapEntry(key: ref, value: held) in entries.entries) ref: presenceField(held.key, held.state, until),
-    }, keep: _keep);
-  }
-
-  /// Who is on [topicId] now, by reference, after removing and telling the
-  /// presences that lapsed.
-  Future<Map<String, PresenceJoin>> _members(String topicId) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final members = <String, PresenceJoin>{};
-    for (final MapEntry(key: ref, :value) in (await _transport.presenceOn(
-      topicId,
-    )).entries) {
-      switch (readPresenceField(value)) {
-        case (:final key, state: _, :final until) when until < now:
-          await _drop(topicId, ref, key);
-        case (:final key, :final state, until: _):
-          members[ref] = PresenceJoin(ref, key, state);
-        case null:
-          await _transport.dropPresence(topicId, ref);
-      }
-    }
-    return members;
-  }
-
-  /// Removes the presence [ref] of [key] from [topicId], and tells its
-  /// departure when this removal took it.
-  Future<void> _drop(String topicId, String ref, String key) async {
-    if (await _transport.dropPresence(topicId, ref)) {
-      await _transport.publishPresence(topicId, presenceLeave(ref, key));
-    }
-  }
-
-  /// The change that tells the arrival of [ref], [held].
-  static String _joinOf(String ref, _Held held) => presenceJoin(ref, held.key, held.state);
-
-  /// The change [payload] reads as, or null for another shape or one
-  /// past [_maxChangeBytes].
-  static PresenceChange? _changeOf(String payload) {
-    if (utf8.encode(payload).length > _maxChangeBytes) return null;
-    return switch (readPresenceChange(payload)) {
-      (:final ref, :final key, state: final String state) => PresenceJoin(
-        ref,
-        key,
-        state,
-      ),
-      (:final ref, :final key, state: null) => PresenceLeave(ref, key),
-      null => null,
-    };
+    _renewing ??= Timer.periodic(holding.renewal, (_) => unawaited(renewNow()));
   }
 }
 
-/// The presence one socket of this instance holds.
-final class _Held {
-  /// The presence on [topicId] under [key], with [state].
-  _Held(this.topicId, this.key, this.state);
+/// The transport and the log of a board, as the engine asks them.
+final class _Host implements PresenceHost {
+  /// The host over [_transport].
+  _Host(this._transport);
 
-  /// The topic it is on.
-  final String topicId;
+  /// Where presences are held and changes go.
+  final RealtimeTransport _transport;
 
-  /// Whose presence it is.
-  final String key;
+  @override
+  Future<void> hold(String topic, Map<String, String> fields, Duration keep) =>
+      _transport.holdPresence(topic, fields, keep: keep);
 
-  /// Its state, encoded as JSON, which `track` replaces.
-  String state;
+  @override
+  Future<Map<String, String>> presenceOn(String topic) => _transport.presenceOn(topic);
+
+  @override
+  Future<bool> drop(String topic, String reference) => _transport.dropPresence(topic, reference);
+
+  @override
+  Future<void> publish(String topic, String payload) => _transport.publishPresence(topic, payload);
+
+  @override
+  void log(PresenceLine line) {
+    final logger = Logger(line.scope);
+    switch (line.level) {
+      case PresenceLevel.info:
+        logger.info(line.message, fields: line.fields);
+      case PresenceLevel.warning:
+        logger.warning(line.message, fields: line.fields);
+      case PresenceLevel.error:
+        logger.error(line.message, fields: line.fields);
+    }
+  }
 }
