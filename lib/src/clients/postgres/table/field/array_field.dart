@@ -98,7 +98,7 @@ final class ArrayField<W extends Where<W>, E> extends Field<W, List<E>> with _Ar
         decode,
         encodeItem == null
             ? null
-            : (List<E> values) => [
+            : (values) => [
                 for (final value in values) encodeItem(value),
               ],
       );
@@ -124,7 +124,7 @@ final class NullableArrayField<W extends Where<W>, E> extends Field<W, List<E>?>
         decode,
         encodeItem == null
             ? null
-            : (List<E>? values) => [
+            : (values) => [
                 for (final value in values!) encodeItem(value),
               ],
       );

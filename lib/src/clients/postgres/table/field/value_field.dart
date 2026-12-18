@@ -122,7 +122,7 @@ final class NullableField<W extends Where<W>, V> extends Field<W, V?> with _Null
         where,
         name,
         decode,
-        encode == null ? null : (V? value) => encode(value as V),
+        encode == null ? null : (value) => encode(value as V),
       );
 }
 
@@ -204,6 +204,6 @@ base class NullableOrderedField<W extends Where<W>, V> extends OrderedField<W, V
         where,
         name,
         decode,
-        encode == null ? null : (V? value) => encode(value as V),
+        encode == null ? null : (value) => encode(value as V),
       );
 }
