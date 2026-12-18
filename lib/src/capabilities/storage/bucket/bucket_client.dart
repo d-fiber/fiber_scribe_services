@@ -29,8 +29,6 @@
 
 import 'dart:typed_data';
 
-import 'package:engine/kit.dart' as kit;
-
 import '../../../clients/cloud/signing/payload_hash.dart';
 import '../../../clients/postgres/table/write/write_result.dart';
 import '../../../types/errors/programming_error.dart';
@@ -204,13 +202,14 @@ final class BucketClient {
   /// A route that reads a video of a gigabyte through [upload] holds a
   /// gigabyte per request. Here the bytes go to the bucket in parts of
   /// [uploadPartBytes] as they arrive, through the multipart upload of S3
-  /// or the resumable upload of Cloud Storage, and an upload holds at most
-  /// two parts, 16 MiB. The checks are those of [upload]: the size against
-  /// [maxSize], counted as the bytes arrive, the type by the signature of
-  /// the first part, the preview. [length], the size the sender announced,
-  /// such as the `Content-Length` of the request, refuses a file too large
-  /// before a byte is read, and a body that ends shorter or longer than it
-  /// is refused. The SHA-256 of the index is computed as the bytes arrive.
+  /// or the resumable upload of Cloud Storage, and an upload holds two parts,
+  /// 16 MiB, beside the chunks of its body. The checks are those of
+  /// [upload]: the size against [maxSize], counted as the bytes arrive,
+  /// the type by the signature of the first part, the preview. [length],
+  /// the size the sender announced, such as the `Content-Length` of the
+  /// request, refuses a file too large before a byte is read, and a body
+  /// that ends shorter or longer than it is refused. The SHA-256 of the
+  /// index is computed as the bytes arrive.
   ///
   /// A file no larger than one part is written in one call. The metadata of
   /// the file are removed as it streams, unless this declaration keeps them
@@ -261,7 +260,6 @@ final class BucketClient {
         _ => upload(bytes, arguments, filename: filename, blurHash: blurHash),
       };
     }
-    final cleaner = _keepsMetadata || !carriesMetadata(type) ? null : kit.MetadataStream(limit: maxSize.bytes);
     return StreamedUpload(
       store,
       path,
@@ -269,7 +267,7 @@ final class BucketClient {
       visibility: visibility,
       maxSize: maxSize,
       length: length,
-      cleaner: cleaner,
+      isCleaned: !_keepsMetadata && carriesMetadata(type),
     ).run(body, blurHash);
   }
 

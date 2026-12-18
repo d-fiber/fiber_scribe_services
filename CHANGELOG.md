@@ -7,6 +7,21 @@
   `.toObservable()` on an observable of this package calls `.observable()` instead.
   `ServiceScope.isInitialized` and `ServicesStartup.isInitialized` do not change.
 
+## 3.2.14
+
+- The engine at `engine-v1.17.0`, which streams a file to a bucket: the bytes counted
+  against the largest size and the size announced, the metadata removed as they pass,
+  the SHA-256 of the file as stored, the parts of 8 MiB with the last full part held
+  back, and the signature of the first part. `BucketClient.uploadStream` hands the
+  engine each chunk and sends the parts it answers to the store; the calls of the store,
+  the refusals and the objects are those of 3.2.13, replayed against it. Its API does
+  not change.
+- A chunk that fills several parts at once hands them to the store one after the other
+  once the engine cut them all, where 3.2.13 cut the next part only once the one before
+  was sent: a body of one large chunk holds its parts in memory until they are sent.
+- The token of an upload sent in parts to a route `Upload` is drawn by the engine from
+  the random bytes of the system, 43 characters of base64url as before.
+
 ## 3.2.13
 
 - The engine at `engine-v1.16.0`, which runs the realtime of the tables: the topics a

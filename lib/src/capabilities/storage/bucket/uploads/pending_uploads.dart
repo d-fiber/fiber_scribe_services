@@ -28,7 +28,6 @@
 // in legal action.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -38,6 +37,7 @@ import 'package:engine/kit.dart'
         UploadHeld,
         UploadRefusal,
         UploadRefused,
+        newUploadSession,
         planUploadChunk,
         uploadChunkBytes,
         uploadSessionOf,
@@ -71,8 +71,8 @@ const String stagingPrefix = '.uploads/';
 /// the parts go straight into the private bucket as one resumable upload
 /// of the store, under `.uploads/<id>`, and the count of what arrived lives
 /// in the row `__storage_uploads__` of the upload. The client holds a token
-/// of 32 random bytes; the row is keyed by its SHA-256, so a copy of the
-/// database lets nobody resume an upload.
+/// of 32 random bytes the kit draws from the system; the row is keyed by
+/// its SHA-256, so a copy of the database lets nobody resume an upload.
 ///
 /// [start] opens an upload, [find] reads it back from its token, [receive]
 /// takes one part, [bytesOf] reads the whole file once its last part
@@ -112,9 +112,6 @@ final class PendingUploads {
   /// quick.
   static int get _sweptPerStart => Policy.count('uploads.swept_per_start');
 
-  /// The source of the tokens.
-  static final Random _random = Random.secure();
-
   /// The store the parts go to.
   final ResumableObjectStore _store;
 
@@ -144,8 +141,7 @@ final class PendingUploads {
     required String? data,
   }) async {
     await _sweep();
-    final token = base64Url.encode([for (var i = 0; i < 32; i++) _random.nextInt(256)]).replaceAll('=', '');
-    final session = uploadSessionOf(token)!;
+    final session = newUploadSession();
     final handle = await _store.openResumable(session.stagingKey);
     final expiresAt = Clock.now().add(lifetime);
     final written = await pendingUploadTable.insert(
@@ -164,7 +160,7 @@ final class PendingUploads {
       await _store.abortResumable(session.stagingKey, handle);
       throw StateError('The upload was not recorded: ${refusal.message}');
     }
-    return StartedUpload(token, expiresAt: expiresAt);
+    return StartedUpload(session.token, expiresAt: expiresAt);
   }
 
   /// The upload [token] names, sent to [path] by [account].
