@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.2.12
+
+- The engine at `engine-v1.15.0`, which runs the presences: what a join, a track and a
+  leave hold, tell and read, the renewal of every presence held, 32 topics at a time and
+  one renewal at a time, the removal and the departure of the presences another instance
+  let lapse, and the line `presences not held again`. `PresenceBoard` hands the engine
+  its transport and its log, keeps the listeners of the changes and runs the timer of
+  the renewals only while the engine holds a presence; what it holds, reads, removes and
+  tells is that of 3.2.11, replayed against it. Its API does not change.
+- `RealtimeBus` asks the engine how an event goes out, what a client that connects
+  again replays, whether an event that came in is JSON and what a change of presence
+  that came in reads as; the limits and the messages are those of 3.2.11.
+- The board reads the wall clock in the engine rather than `DateTime.now()`: the same
+  clock, read when the call is submitted, so a leave right after a join of the same
+  socket still removes the field the join held.
+- Each call of the transport reaches it a few turns of the event loop later than in
+  3.2.11, through the lane of the board: calls running side by side may reach Valkey in
+  another order, and a listener added right after a join may hear it.
+
 ## 3.2.11
 
 - The engine at `engine-v1.14.0`, which runs the cache: the keys of a namespace, which

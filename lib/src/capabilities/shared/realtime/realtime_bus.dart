@@ -34,6 +34,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:engine/services.dart' show isRealtimeEvent, realtimeReplayLimit, realtimeRoute;
 import 'package:meta/meta.dart';
 
 import '../../../clients/valkey/connection/valkey_client.dart';
@@ -202,19 +203,21 @@ final class RealtimeBus {
   /// ```
   @internal
   Future<void> publishEncoded(Topic topic, String payload) {
-    if (utf8.encode(payload).length > maxEventBytes) {
+    final route = realtimeRoute(payload, isKept: _keeps.containsKey(topic.name));
+    if (route.isTooLarge) {
       throw ArgumentError.value(
         topic.id,
         'data',
-        'The event is over $maxEventBytes bytes once encoded',
+        'The event is over ${route.limit} bytes once encoded',
       );
     }
-    if (_keeps.containsKey(topic.name)) {
+    final keep = route.keep;
+    if (keep != null) {
       return _transport.publishKept(
         topic.id,
         payload,
         family: topic.name,
-        keep: maxKept,
+        keep: keep,
       );
     }
     return _transport.publish(topic.id, payload);
@@ -260,14 +263,10 @@ final class RealtimeBus {
   /// stream writes one, is missed too.
   Future<KeptEvents> replay(String family, String after) async {
     const missed = (events: <RealtimeEvent>[], complete: false);
-    final keep = _keeps[family];
-    if (keep == null || !RealtimeEvent.isId(after)) return missed;
-    final kept = int.tryParse(after.split('-').first);
-    if (kept == null || DateTime.now().millisecondsSinceEpoch - kept > keep.inMilliseconds) {
-      return missed;
-    }
+    final limit = realtimeReplayLimit(after, keep: _keeps[family], now: DateTime.now());
+    if (limit == null) return missed;
     try {
-      return await _transport.keptAfter(family, after, limit: replayLimit);
+      return await _transport.keptAfter(family, after, limit: limit);
     } on Object catch (error) {
       _log.warning(
         'events not replayed',
@@ -444,7 +443,7 @@ final class RealtimeBus {
   void _deliver(String topicId, String payload, String? id) {
     final listeners = _listeners[topicId];
     if (listeners == null) return;
-    if (!_isJson(payload)) {
+    if (!isRealtimeEvent(payload)) {
       _log.warning(
         'event dropped, its payload is not JSON',
         fields: {'topic': topicId},
@@ -454,21 +453,6 @@ final class RealtimeBus {
     final event = RealtimeEvent(topicId, payload, id: id);
     for (final controller in [...listeners]) {
       controller.add(event);
-    }
-  }
-
-  /// Whether [payload] is one JSON value, as `jsonEncode` writes it.
-  ///
-  /// ```dart
-  /// RealtimeBus._isJson('{"done":true}'); // true
-  /// RealtimeBus._isJson('1,"type":"error"'); // false
-  /// ```
-  static bool _isJson(String payload) {
-    try {
-      jsonDecode(payload);
-      return true;
-    } on FormatException {
-      return false;
     }
   }
 }
