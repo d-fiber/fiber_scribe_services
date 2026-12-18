@@ -67,7 +67,7 @@ abstract final class ServicesStartup {
 
   /// Whether [initialize] completed and [close] was not called since, now and
   /// as it changes; a failed [initialize] leaves it `false`.
-  static final Observable<bool> isInitialized = _isInitialized.toObservable();
+  static final Observable<bool> isInitialized = _isInitialized.observable();
 
   /// Opens the capabilities [capabilities] declares, then runs
   /// [createServices], which creates the services of the generated

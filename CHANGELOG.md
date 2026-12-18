@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.0
+
+- Breaking: depends on `fiber_observable` 2.0.0, which it exports, and where the read-only
+  view of an observable is `observable()` instead of `toObservable()`. Code that calls
+  `.toObservable()` on an observable of this package calls `.observable()` instead.
+  `ServiceScope.isInitialized` and `ServicesStartup.isInitialized` do not change.
+
 ## 3.2.13
 
 - The engine at `engine-v1.16.0`, which runs the realtime of the tables: the topics a
