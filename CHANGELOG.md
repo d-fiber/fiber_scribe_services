@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.1.0
+
+- The engine at `engine-v1.18.0`, which decides the delivery of an email step by step:
+  the marker of an email a retry already sent, the recipients held back outside
+  `MAIL_ALLOW` and those on the suppression list, the attachments gone from their
+  bucket, the send again to the others when a server refuses some recipients only,
+  the addresses a refusal puts on the suppression list, the lines of the log and the
+  callbacks. The delivery of the mail queue does the reading and the writing it asks
+  for; the calls of the cache, of the suppression list, of the buckets and of the
+  `Mailer`, the lines of the log and the callbacks are those of 4.0.0, replayed against
+  it. Its API does not change.
+- `lib/lints.yaml` turns on `avoid_types_on_closure_parameters` as a warning: a closure
+  takes the types of its parameters from where it is passed. A project that includes
+  the file removes those types, which `dart fix --apply` does.
+
 ## 4.0.0
 
 - Breaking: depends on `fiber_observable` 2.0.0, which it exports, and where the read-only

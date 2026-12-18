@@ -38,13 +38,9 @@ import '../../primitives/queue/queue_client.dart';
 import '../../shared/job_seal.dart';
 import 'address/allowed_domains.dart';
 import 'address/mail_address.dart';
-import 'delivery/allow_list_guard.dart';
 import 'delivery/delivery.dart';
 import 'delivery/delivery_callbacks.dart';
-import 'delivery/delivery_log.dart';
 import 'delivery/mail_event.dart';
-import 'delivery/sent_marker.dart';
-import 'delivery/suppression_guard.dart';
 import 'drivers/smtp_mailer.dart';
 import 'message/email.dart';
 import 'suppression/postgres_suppression_list.dart';
@@ -224,23 +220,13 @@ abstract final class SmtpCapability {
   }) {
     Models.register<MailEvent>(MailEvent.fromJson);
     _state.seal = seal ?? JobSeal.ephemeral();
-    const marker = SentMarker();
-    final suppression = suppressions == null ? null : SuppressionGuard(suppressions);
     _state.suppressions = suppressions;
     _state.delivery = Delivery(
       mailer,
       from: from,
-      guards: [
-        marker.admit,
-        if (allow != null) AllowListGuard(allow).admit,
-        ?suppression?.admit,
-      ],
-      observers: [
-        marker.heard,
-        const DeliveryLog().heard,
-        ?suppression?.heard,
-        _state.callbacks.heard,
-      ],
+      callbacks: _state.callbacks,
+      allow: allow,
+      suppressions: suppressions,
     );
     _log.info('opened', fields: {'from': from.email});
   }

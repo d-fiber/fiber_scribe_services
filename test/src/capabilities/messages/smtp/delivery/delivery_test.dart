@@ -26,11 +26,9 @@
 // Unauthorized copying or reproduction of this script, in whole or in part,
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
-
 import 'package:fiber_scribe_services/capabilities.dart';
 import 'package:fiber_scribe_services/src/capabilities/messages/smtp/delivery/delivery.dart';
-import 'package:fiber_scribe_services/src/capabilities/messages/smtp/delivery/delivery_log.dart';
-import 'package:fiber_scribe_services/src/capabilities/messages/smtp/delivery/delivery_outcome.dart';
+import 'package:fiber_scribe_services/src/capabilities/messages/smtp/delivery/delivery_callbacks.dart';
 import 'package:fiber_scribe_services/testing.dart';
 
 import '../support/delivery_harness.dart';
@@ -38,136 +36,122 @@ import '../support/delivery_harness.dart';
 void main() {
   final h = useDeliveryHarness();
 
-  test(
-    'runs its guards in order, each on what the previous let through',
-    () async {
-      final seen = <String>[];
-      final mailer = MemoryMailer();
-      final bob = MailAddress('bob@example.com');
-      final delivery = Delivery(
-        mailer,
-        from: h.sender,
-        guards: [
-          (email) async {
-            seen.add('first ${email.to.length}');
-            return email.onlyFor({bob});
-          },
-          (email) async {
-            seen.add('second ${email.to.single.email}');
-            return email;
-          },
-        ],
-      );
-      await delivery.deliver(
-        Email(to: [h.ada, bob], subject: 'Hello', text: 'Hi Ada'),
-      );
-      expect(seen, ['first 2', 'second bob@example.com']);
-      expect(mailer.sent.single.to.single, bob);
-      expect(mailer.sent.single.from, h.sender);
-    },
-  );
+  List<String> recordOutcomes(DeliveryCallbacks callbacks) {
+    final heard = <String>[];
+    callbacks.sent.add((event) async => heard.add('sent ${event.recipients}'));
+    callbacks.refused.add((event) async => heard.add('refused ${event.recipients}'));
+    callbacks.failed.add((event) async => heard.add('failed ${event.recipients}'));
+    return heard;
+  }
 
-  test('stops at the first guard that holds the email back', () async {
+  test('sends from its sender to the recipients the allowed domains let through', () async {
+    // Arrange
     final mailer = MemoryMailer();
-    var reached = false;
-    await Delivery(
+    final delivery = Delivery(
       mailer,
       from: h.sender,
-      guards: [
-        (email) async => null,
-        (email) async {
-          reached = true;
-          return email;
-        },
-      ],
-    ).deliver(h.hello.render('Ada', to: h.ada));
-    expect(mailer.sent, isEmpty);
-    expect(reached, isFalse);
+      callbacks: DeliveryCallbacks(),
+      allow: AllowedDomains(const ['example.com']),
+    );
+
+    // Act
+    await delivery.deliver(
+      Email(to: [h.ada, MailAddress('eve@other.net')], subject: 'Hello', text: 'Hi'),
+    );
+
+    // Assert
+    expect(mailer.sent.single.recipients, [h.ada]);
+    expect(mailer.sent.single.from, h.sender);
   });
 
-  test('tells its observers each outcome, in order', () async {
-    final heard = <String>[];
-    List<DeliveryObserver> observers() => [
-      for (final name in ['one', 'two']) (outcome) async => heard.add('$name ${outcome.runtimeType}'),
-    ];
+  test('sends nothing when the marker says the email went out', () async {
+    // Arrange
+    final mailer = MemoryMailer();
     final email = h.hello.render('Ada', to: h.ada);
-    await Delivery(
-      MemoryMailer(),
-      from: h.sender,
-      observers: observers(),
-    ).deliver(email);
+    await CacheStore.current.set('mail:sent:${email.id}', '1', const Duration(minutes: 1));
+
+    // Act
+    await Delivery(mailer, from: h.sender, callbacks: DeliveryCallbacks()).deliver(email);
+
+    // Assert
+    expect(mailer.sent, isEmpty);
+    expect(h.messages, ['email already sent, not sent again']);
+  });
+
+  test('tells the callbacks each outcome, and throws again a service unavailable', () async {
+    // Arrange
+    final callbacks = DeliveryCallbacks();
+    final heard = recordOutcomes(callbacks);
+    final email = h.hello.render('Ada', to: h.ada);
+
+    // Act
+    await Delivery(MemoryMailer(), from: h.sender, callbacks: callbacks).deliver(email);
+    await CacheStore.current.delete(['mail:sent:${email.id}']);
     await Delivery(
       FailingMailer(const MailRefused('550 [redacted] unknown')),
       from: h.sender,
-      observers: observers(),
+      callbacks: callbacks,
     ).deliver(email);
-    await expectLater(
-      Delivery(
-        FailingMailer(const MailUnavailable('421 later')),
-        from: h.sender,
-        observers: observers(),
-      ).deliver(email),
-      throwsA(isA<MailUnavailable>()),
-    );
-    expect(heard, [
-      'one DeliverySent',
-      'two DeliverySent',
-      'one DeliveryRefused',
-      'two DeliveryRefused',
-      'one DeliveryFailed',
-      'two DeliveryFailed',
-    ]);
+    final unavailable = Delivery(
+      FailingMailer(const MailUnavailable('421 later')),
+      from: h.sender,
+      callbacks: callbacks,
+    ).deliver(email);
+
+    // Assert
+    await expectLater(unavailable, throwsA(isA<MailUnavailable>()));
+    expect(heard, ['sent 1', 'refused 1', 'failed 1']);
   });
 
-  test(
-    'refuses the whole email once when the message is refused and an address comes twice',
-    () async {
-      final heard = <DeliveryOutcome>[];
-      final mailer = FailingMailer(const MailRefused('554 message refused'));
-      await Delivery(
-        mailer,
-        from: h.sender,
-        observers: [(outcome) async => heard.add(outcome)],
-      ).deliver(
-        Email(to: [h.ada], cc: [h.ada], subject: 'Hello', text: 'Hi Ada'),
-      );
-      expect(mailer.attempts, 1, reason: 'a refused message is not resent');
-      expect(heard, hasLength(1));
-      final refused = heard.single as DeliveryRefused;
-      expect(refused.email.recipients, [h.ada, h.ada]);
-    },
-  );
+  test('refuses the whole email once when the message is refused and an address comes twice', () async {
+    // Arrange
+    final callbacks = DeliveryCallbacks();
+    final heard = recordOutcomes(callbacks);
+    final mailer = FailingMailer(const MailRefused('554 message refused'));
 
-  test(
-    'sends again to the others when the refused address also comes twice',
-    () async {
-      final bob = MailAddress('bob@example.com');
-      final heard = <DeliveryOutcome>[];
-      final mailer = _RefusingOnce(
-        MailRefused('550 5.1.1 [redacted] unknown', recipients: [bob, bob]),
-      );
-      await Delivery(
-        mailer,
-        from: h.sender,
-        observers: [(outcome) async => heard.add(outcome)],
-      ).deliver(
-        Email(to: [h.ada, bob], cc: [bob], subject: 'Hello', text: 'Hi'),
-      );
-      expect(mailer.sent.single.recipients, [h.ada]);
-      expect(heard.map((outcome) => outcome.runtimeType), [
-        DeliveryRefused,
-        DeliverySent,
-      ]);
-    },
-  );
+    // Act
+    await Delivery(mailer, from: h.sender, callbacks: callbacks).deliver(
+      Email(to: [h.ada], cc: [h.ada], subject: 'Hello', text: 'Hi Ada'),
+    );
+
+    // Assert
+    expect(mailer.attempts, 1, reason: 'a refused message is not resent');
+    expect(heard, ['refused 2']);
+  });
+
+  test('sends again to the others when the refused address also comes twice', () async {
+    // Arrange
+    final bob = MailAddress('bob@example.com');
+    final callbacks = DeliveryCallbacks();
+    final heard = recordOutcomes(callbacks);
+    final mailer = _RefusingOnce(
+      MailRefused('550 5.1.1 [redacted] unknown', recipients: [bob, bob]),
+    );
+
+    // Act
+    await Delivery(mailer, from: h.sender, callbacks: callbacks).deliver(
+      Email(to: [h.ada, bob], cc: [bob], subject: 'Hello', text: 'Hi'),
+    );
+
+    // Assert
+    expect(mailer.sent.single.recipients, [h.ada]);
+    expect(heard, ['refused 2', 'sent 1']);
+  });
 
   test('logs a refusal for good by its count, never an address', () async {
-    final email = h.hello.render('Ada', to: h.ada);
-    await const DeliveryLog().heard(
-      DeliveryRefused(email, const MailRefused('550 [redacted] unknown')),
+    // Arrange
+    final delivery = Delivery(
+      FailingMailer(const MailRefused('550 [redacted] unknown')),
+      from: h.sender,
+      callbacks: DeliveryCallbacks(),
     );
-    await const DeliveryLog().heard(DeliverySent(email));
+
+    // Act
+    await delivery.deliver(h.hello.render('Ada', to: h.ada));
+
+    // Assert
     expect(h.messages, ['email refused for good, not tried again']);
+    expect(h.log.entries.single['recipients'], 1);
     expect('${h.log.entries}', isNot(contains('ada@')));
   });
 }
@@ -179,12 +163,12 @@ final class _RefusingOnce implements Mailer {
 
   final List<Email> sent = [];
 
-  var _refused = false;
+  var _isRefused = false;
 
   @override
   Future<void> send(Email email) async {
-    if (!_refused) {
-      _refused = true;
+    if (!_isRefused) {
+      _isRefused = true;
       throw refusal;
     }
     sent.add(email);

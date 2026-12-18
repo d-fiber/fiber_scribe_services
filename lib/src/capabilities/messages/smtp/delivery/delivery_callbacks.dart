@@ -27,9 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show MailDeliveryOutcome;
+
 import '../../../../process/logging/logger.dart';
 import '../../../shared/callbacks.dart';
-import 'delivery_outcome.dart';
+import '../message/email.dart';
 import 'mail_event.dart';
 
 /// The logger of mail, whose lines carry the scope `mail`.
@@ -41,18 +43,19 @@ const Logger _log = Logger('mail');
 /// A project counts its emails or alerts on refusals with a callback, without
 /// mail knowing what it does with them.
 ///
-/// [heard] tells one list per outcome a [MailEvent], built only when a
+/// [tell] tells one list per outcome a [MailEvent], built only when a
 /// callback listens, with the identifier, template, tag and number of
 /// recipients of the email, never an address. A callback that throws is
 /// logged as `callback failed` and the delivery goes on.
 ///
 /// `SmtpCapability` holds one, adds to it through `onSent`, `onRefused` and
-/// `onFailed`, and gives [heard] to the delivery, last among the observers.
+/// `onFailed`, and gives it to the delivery, which tells it last of what an
+/// outcome leaves behind.
 ///
 /// ```dart
 /// final callbacks = DeliveryCallbacks();
 /// callbacks.refused.add((event) async => alerts.send('${event.template} refused'));
-/// await callbacks.heard(DeliveryRefused(email, refusal));
+/// await callbacks.tell(MailDeliveryOutcome.refused, email: email, reason: '550 unknown');
 /// ```
 final class DeliveryCallbacks {
   /// The callbacks told when the service took an email.
@@ -64,14 +67,14 @@ final class DeliveryCallbacks {
   /// The callbacks told when the service could not take an email now.
   final Callbacks<MailEvent> failed = Callbacks('failed', _log);
 
-  /// Calls the callbacks of [outcome], each in turn, logging rather than
-  /// throwing what one throws.
-  Future<void> heard(DeliveryOutcome outcome) {
-    final email = outcome.email;
+  /// Calls the callbacks of [outcome] for [email], each in turn, logging
+  /// rather than throwing what one throws; [reason] is the words of the
+  /// service for a refusal or a failure.
+  Future<void> tell(MailDeliveryOutcome outcome, {required Email email, String? reason}) {
     final callbacks = switch (outcome) {
-      DeliverySent() => sent,
-      DeliveryRefused() => refused,
-      DeliveryFailed() => failed,
+      MailDeliveryOutcome.sent => sent,
+      MailDeliveryOutcome.refused => refused,
+      MailDeliveryOutcome.failed => failed,
     };
     return callbacks.tell(
       () => MailEvent(
@@ -79,7 +82,7 @@ final class DeliveryCallbacks {
         recipients: email.recipients.length,
         template: email.template,
         tag: email.tag,
-        reason: outcome.reason,
+        reason: reason,
       ),
       {'id': email.id},
     );

@@ -27,169 +27,193 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/logging/logger.dart';
+import '../../../storage/cache/cache_store.dart';
+import '../address/allowed_domains.dart';
 import '../address/mail_address.dart';
 import '../message/email.dart';
 import '../message/mail_attachment.dart';
+import '../suppression/suppression_list.dart';
 import '../transport/mailer.dart';
-import 'delivery_outcome.dart';
+import 'delivery_callbacks.dart';
 
 /// The logger of mail, whose lines carry the scope `mail`.
 const Logger _log = Logger('mail');
 
-/// A check an email passes before it reaches the service: it answers the email
-/// with the recipients it lets through, or null to hold it back.
+/// Hands an email to the service, as the engine decides it step by step.
 ///
-/// It is a function type because a guard has one thing to say, and the
-/// analyser asks for a function where an interface would have one method.
-/// Each guard is a method of the class that holds its state, passed by
-/// tear-off. A guard logs what it holds back, by count, never by address.
+/// The engine says which recipients the email still goes to, when it is
+/// not sent at all, how a refusal of some recipients sends it again to the
+/// others, and what each outcome leaves behind; this class does the
+/// reading and the writing it asks for, on the cache, the suppression list,
+/// the buckets of the attachments, the [Mailer], the log and the callbacks.
 ///
-/// ```dart
-/// final DeliveryGuard guard = AllowListGuard(AllowedDomains(['example.com'])).admit;
-/// await guard(email); // the email, fewer recipients, or null
-/// ```
-typedef DeliveryGuard = Future<Email?> Function(Email email);
-
-/// What hears how a try to send an email ended, and never throws.
-///
-/// An observer reads the `DeliveryOutcome` and acts on its own subject: the
-/// sent marker, the log, the suppression list, the callbacks. A new reader of the
-/// outcomes, such as a metrics exporter, is one more observer.
+/// Before the send, a marker in the cache says whether a retry of the job
+/// already sent the email, the recipients outside [AllowedDomains] are held
+/// back, then those the [SuppressionList] holds. After it, a sent email is
+/// marked, the addresses a refusal names go on the suppression list, and
+/// the callbacks hear the outcome. A cache or a list that fails is logged
+/// and the email still goes out; a service that cannot be reached throws
+/// again, so the queue tries the job later.
 ///
 /// ```dart
-/// final DeliveryObserver count = (outcome) async => metrics.count('mail.${outcome.runtimeType}');
-/// ```
-typedef DeliveryObserver = Future<void> Function(DeliveryOutcome outcome);
-
-/// The way of an email from the queue to the service: its guards, its files,
-/// the mailer, and what is told of the outcome.
-///
-/// Sending an email is several decisions, each with its own subject: was
-/// it already sent, may it go to these recipients, are they suppressed, are its
-/// files still there, did the service take it, and who hears of it. Kept as a
-/// chain of guards and observers, each decision lives in its own class, and a
-/// new one is added without touching the others.
-///
-/// An email goes through five steps, in this order:
-///
-/// 1. the guards run one after the other, each on what the previous one let
-///    through, and any of them can hold the email back;
-/// 2. the email takes the default sender when it names none;
-/// 3. the bytes of its stored attachments are read from the storage; one
-///    gone holds the email back, logged;
-/// 4. the mailer sends it, its attachments with it;
-/// 5. the observers hear the outcome, `DeliverySent`, `DeliveryRefused` or
-///    `DeliveryFailed`, in their order; a `DeliveryFailed` is then thrown
-///    again for the queue to retry. A refusal of some recipients only is
-///    told for them, and the email goes again to the others, from step 4.
-///
-/// `SmtpCapability.open` assembles it; a test builds one with its own guards:
-///
-/// ```dart
-/// final delivery = Delivery(
-///   mailer,
-///   from: MailAddress('no-reply@fiber.dev'),
-///   guards: [const SentMarker().admit],
-///   observers: [const SentMarker().heard, const DeliveryLog().heard],
-/// );
+/// final delivery = Delivery(mailer, from: MailAddress('no-reply@example.com'), callbacks: DeliveryCallbacks());
 /// await delivery.deliver(email);
 /// ```
 final class Delivery {
-  /// A delivery through [mailer], sending as [from] the emails that name no
-  /// sender.
+  /// Delivers through [mailer], from [from] when an email names no sender,
+  /// to the domains of [allow] only unless null, through [suppressions]
+  /// unless null, telling [callbacks] each outcome.
   Delivery(
     this._mailer, {
     required MailAddress from,
-    List<DeliveryGuard> guards = const [],
-    List<DeliveryObserver> observers = const [],
+    required DeliveryCallbacks callbacks,
+    AllowedDomains? allow,
+    SuppressionList? suppressions,
   }) : _from = from,
-       _guards = guards,
-       _observers = observers;
+       _callbacks = callbacks,
+       _allow = allow,
+       _suppressions = suppressions;
 
-  /// The service the emails go through.
+  /// The service that sends.
   final Mailer _mailer;
 
-  /// The sender of the emails that name none.
+  /// The sender of an email that names none.
   final MailAddress _from;
 
-  /// The guards, in the order they run.
-  final List<DeliveryGuard> _guards;
+  /// The callbacks told each outcome.
+  final DeliveryCallbacks _callbacks;
 
-  /// The observers, in the order they hear.
-  final List<DeliveryObserver> _observers;
+  /// The domains a staging server sends to, or null for every domain.
+  final AllowedDomains? _allow;
 
-  /// The service the emails go through.
+  /// The addresses never sent to again, or null without a list.
+  final SuppressionList? _suppressions;
+
+  /// The service, for closing it at shutdown.
   Mailer get mailer => _mailer;
 
-  /// Sends [email] unless a guard holds it back.
+  /// Delivers [email].
   ///
-  /// Throws a [MailUnavailable] when the service cannot take it now, for the
-  /// queue to try again; a refusal for good is told, not thrown.
+  /// Throws the [MailUnavailable] of a service that cannot be reached, after
+  /// its callbacks heard it, and what a [Mailer] throws besides a
+  /// [MailException].
   Future<void> deliver(Email email) async {
-    var admitted = email;
-    for (final guard in _guards) {
-      final next = await guard(admitted);
-      if (next == null) return;
-      admitted = next;
-    }
-    final addressed = admitted.from == null ? admitted.sentBy(_from) : admitted;
-    final files = await _files(addressed);
-    if (files == null) return;
-    await _send(files.isEmpty ? addressed : addressed.withAttachments(files));
-  }
-
-  /// Hands [email] to the mailer and tells the outcome.
-  ///
-  /// A refusal that names some of the recipients only is told for them,
-  /// and [email] goes again to the others: an address that does not exist
-  /// does not cost the email to the rest. A refusal that names none of
-  /// them, or all of them, is one of the whole email, so each round drops
-  /// at least one recipient and the rounds end. The recipients are
-  /// compared as a set: an address named both in `to` and in `cc` is one
-  /// recipient, and a refusal of the message itself stays a refusal of the
-  /// whole email.
-  Future<void> _send(Email email) async {
+    final recipients = email.recipients;
+    final delivery = kit.MailDelivery(
+      id: email.id,
+      recipients: [for (final address in recipients) _address(address)],
+      allowed: _allow?.domains.toList(),
+      isSuppressed: _suppressions != null,
+    );
     try {
-      await _mailer.send(email);
-    } on MailRefused catch (refusal) {
-      final recipients = email.recipients.toSet();
-      final refused = refusal.recipients.toSet().intersection(recipients);
-      if (refused.isEmpty || refused.length == recipients.length) {
-        return _tell(DeliveryRefused(email, refusal));
-      }
-      await _tell(DeliveryRefused(email.onlyFor(refused), refusal));
-      return _send(email.onlyFor(recipients.difference(refused)));
-    } on MailUnavailable catch (failure) {
-      await _tell(DeliveryFailed(email, failure));
-      rethrow;
+      await _run(delivery, email.from == null ? email.sentBy(_from) : email, recipients);
+    } finally {
+      delivery.close();
     }
-    await _tell(DeliverySent(email));
   }
 
-  /// The attachments of [email] with their bytes, read from the storage for
-  /// the stored files, or null when one is gone, which no retry would bring
-  /// back: the email is then logged and not sent.
-  Future<List<BytesAttachment>?> _files(Email email) async {
-    final files = <BytesAttachment>[];
-    for (final attachment in email.attachments) {
-      final file = await attachment.load();
-      if (file == null) {
-        _log.error(
-          'attachment gone from its bucket, email not sent',
-          fields: {'id': email.id, 'filename': attachment.filename},
-        );
-        return null;
+  /// Runs the steps of [delivery] for [email], sent to [recipients] by
+  /// their position.
+  Future<void> _run(kit.MailDelivery delivery, Email email, List<MailAddress> recipients) async {
+    var answer = const kit.MailDeliveryAnswer.nothing();
+    var sending = email;
+    MailRefused? refusal;
+    MailUnavailable? failure;
+    StackTrace? failedAt;
+    Email only(List<int> positions) =>
+        positions.length == recipients.length ? sending : sending.onlyFor({for (final at in positions) recipients[at]});
+    while (true) {
+      switch (delivery.next(answer)) {
+        case kit.MailDeliveryReadMarker(:final key):
+          answer = await _readMarker(key);
+        case final kit.MailDeliveryLog line:
+          _write(line);
+          answer = const kit.MailDeliveryAnswer.nothing();
+        case kit.MailDeliveryReadSuppressed(recipients: final positions):
+          answer = await _readSuppressed([for (final at in positions) recipients[at]]);
+        case kit.MailDeliveryLoadFiles():
+          final files = <BytesAttachment>[];
+          answer = const kit.MailDeliveryAnswer.loaded();
+          for (final attachment in email.attachments) {
+            final file = await attachment.load();
+            if (file == null) {
+              answer = kit.MailDeliveryAnswer.gone(attachment.filename);
+              break;
+            }
+            files.add(file);
+          }
+          if (files.isNotEmpty) sending = email.withAttachments(files);
+        case kit.MailDeliverySend(recipients: final positions):
+          try {
+            await _mailer.send(only(positions));
+            answer = const kit.MailDeliveryAnswer.sent();
+          } on MailRefused catch (refused) {
+            refusal = refused;
+            answer = kit.MailDeliveryAnswer.refused(
+              refused.message,
+              recipients: [for (final address in refused.recipients) _address(address)],
+            );
+          } on MailUnavailable catch (unavailable, stackTrace) {
+            failure = unavailable;
+            failedAt = stackTrace;
+            answer = kit.MailDeliveryAnswer.unavailable(unavailable.message);
+          }
+        case kit.MailDeliveryWriteMarker(:final key, :final lifetime):
+          answer = await _attempt(() => CacheStore.current.set(key, '1', lifetime));
+        case kit.MailDeliverySuppress(:final refused, :final reason):
+          final address = refusal!.recipients[refused];
+          answer = await _attempt(() => _suppressions!.suppress(address, reason));
+        case kit.MailDeliveryTell(:final outcome, recipients: final positions, :final reason):
+          await _callbacks.tell(outcome, email: only(positions), reason: reason);
+          answer = const kit.MailDeliveryAnswer.nothing();
+        case kit.MailDeliveryEnd(:final isRethrown):
+          if (isRethrown) Error.throwWithStackTrace(failure!, failedAt!);
+          return;
       }
-      files.add(file);
     }
-    return files;
   }
 
-  /// Tells each observer [outcome], in their order.
-  Future<void> _tell(DeliveryOutcome outcome) async {
-    for (final observer in _observers) {
-      await observer(outcome);
+  /// Whether the marker [key] of a sent email is in the cache.
+  Future<kit.MailDeliveryAnswer> _readMarker(String key) async {
+    try {
+      return await CacheStore.current.get(key) == null
+          ? const kit.MailDeliveryAnswer.missing()
+          : const kit.MailDeliveryAnswer.found();
+    } on Exception catch (error) {
+      return kit.MailDeliveryAnswer.failed('$error');
+    }
+  }
+
+  /// Which of [addresses] the suppression list holds.
+  Future<kit.MailDeliveryAnswer> _readSuppressed(List<MailAddress> addresses) async {
+    try {
+      final suppressed = await _suppressions!.suppressedAmong(addresses);
+      return kit.MailDeliveryAnswer.suppressed([for (final address in suppressed) _address(address)]);
+    } on Exception catch (error) {
+      return kit.MailDeliveryAnswer.failed('$error');
     }
   }
 }
+
+/// Runs [write], answering how it went.
+Future<kit.MailDeliveryAnswer> _attempt(Future<void> Function() write) async {
+  try {
+    await write();
+    return const kit.MailDeliveryAnswer.nothing();
+  } on Exception catch (error) {
+    return kit.MailDeliveryAnswer.failed('$error');
+  }
+}
+
+/// Writes [line] to the log of mail.
+void _write(kit.MailDeliveryLog line) => switch (line.level) {
+  kit.MailDeliveryLevel.info => _log.info(line.message, fields: line.fields),
+  kit.MailDeliveryLevel.warning => _log.warning(line.message, fields: line.fields),
+  kit.MailDeliveryLevel.error => _log.error(line.message, fields: line.fields),
+};
+
+/// [address] as the engine names a recipient.
+kit.MailDeliveryAddress _address(MailAddress address) => kit.MailDeliveryAddress(address.email, name: address.name);
