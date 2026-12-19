@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.7
+
+- The engine at `engine-v1.24.0`, which keeps the sessions an instance knows are alive:
+  `Sessions.isAlive` asks it whether a session checked less than ten seconds ago is trusted,
+  reads the row otherwise and hands it what it found; a refresh and the revocations tell it the
+  same as before. The 17 limits of `auth` read their count, window and penalties from the
+  policy table of the engine; their keys, buckets and closing when Valkey cannot measure them
+  stay here. The public API, the rows and the answers do not change.
+
 ## 4.1.6
 
 - The order of the checks of a sign-in through Google, Apple or an OpenID Connect provider, and
