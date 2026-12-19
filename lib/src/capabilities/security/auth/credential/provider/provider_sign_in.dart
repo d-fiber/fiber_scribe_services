@@ -27,21 +27,20 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../clients/cloud/http/cloud_exception.dart';
 import '../../../../../clients/postgres/table/write/write_result.dart';
 import '../../../../../types/values/clock.dart';
 import '../../../../../types/values/identifier.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
 import '../../account/admission.dart';
 import '../../account/lifecycle/account_creation.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
-import '../../contact/contact.dart';
 import '../../device/device_proof.dart';
-import '../../limits/auth_limits.dart';
-import '../../session/session_opening.dart';
+import '../../sign_in/provider_way.dart';
 import '../../sign_in/sign_in_result.dart';
+import '../../sign_in/sign_in_steps.dart';
 import '../../tables/gen/database.dart';
 import '../../token/token_purpose.dart';
 import 'apple/apple_tokens.dart';
@@ -58,7 +57,7 @@ import 'verified_identity.dart';
 /// minutes, held by the device that asked, and spent by the first sign-in
 /// that presents it, so the same pair opens one session at most. A new
 /// nonce for the same device replaces the one before. The limiter of the
-/// caller counts each call as a sign-in.
+/// caller counts each call as a sign-in, in the order the kit decides.
 ///
 /// ```dart
 /// final issued = await providerNonceOf(role, device) as NonceIssued;
@@ -66,22 +65,7 @@ import 'verified_identity.dart';
 Future<SignInResult> providerNonceOf(
   AuthClient role,
   DeviceProof device,
-) async {
-  if (await RateLimiter.port(
-        AuthLimits.signInCaller(role.name),
-        AuthLimits.callerBucket(),
-      )
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  return NonceIssued(
-    await AuthCapability.runtime.tokens.challenge(
-      role: role.name,
-      purpose: TokenPurpose.providerNonce,
-      deviceKey: device.id,
-    ),
-  );
-}
+) async => (await runSignIn(role, const kit.SignInEntry.nonce(), device))!;
 
 /// Signs in to [role] with the identity token [provider] gave the client
 /// for the sign-in of [nonce], the nonce [providerNonceOf] issued to
@@ -115,6 +99,10 @@ Future<SignInResult> providerNonceOf(
 /// another person, [SignInRefusal.invalidCredentials]. A sign-in refused
 /// after the trade revokes the token it got.
 ///
+/// The kit of the engine decides the order of these checks and what each
+/// answer leads to, the same in every language; this function reads and
+/// writes the tables, checks the token, and talks to Apple.
+///
 /// The limiter of the caller counts every call. A null [provider], an
 /// OpenID Connect provider the role does not name, a provider the project
 /// has no client identifier for, or a token that does not verify, answers
@@ -134,175 +122,225 @@ Future<SignInResult> signInWithProvider(
   String? code,
   String? redirectUri,
 }) async {
-  final runtime = AuthCapability.runtime;
-  if (await RateLimiter.port(
-        AuthLimits.signInCaller(role.name),
-        AuthLimits.callerBucket(),
-      )
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
   final apple = switch (provider) {
-    AppleProvider() => runtime.apple,
+    AppleProvider() => AuthCapability.runtime.apple,
     _ => null,
   };
-  if (apple != null && (code == null || code.isEmpty)) {
-    return const SignInRefused(SignInRefusal.invalidInput);
-  }
-  final VerifiedIdentity identity;
-  final AppleGrant? grant;
-  try {
-    final verifier = provider == null ? null : runtime.verifier(provider);
-    final verified = await verifier?.verify(idToken, nonce: nonce);
-    if (verified == null) {
-      return const SignInRefused(SignInRefusal.invalidCredentials);
+  final way = _Presented(
+    role,
+    provider,
+    device,
+    idToken: idToken,
+    nonce: nonce,
+    apple: apple,
+    code: code,
+    redirectUri: redirectUri,
+    fields: fields,
+  );
+  return (await runSignIn(
+    role,
+    kit.SignInEntry.provider(isApple: apple != null, hasCode: code != null && code.isNotEmpty),
+    device,
+    way: way,
+  ))!;
+}
+
+/// What a sign-in through [provider] presented, and what it read on the
+/// way: the identity, Apple's grant, the credential linked, and the new
+/// account.
+///
+/// A refresh token Apple handed out and the server did not keep could
+/// never be revoked, so the kit asks [drop] after every refusal that
+/// follows the trade.
+final class _Presented implements ProviderWay {
+  /// The sign-in to [role] through [provider] from [device].
+  _Presented(
+    this.role,
+    this.provider,
+    this.device, {
+    required this.idToken,
+    required this.nonce,
+    required this.apple,
+    required this.code,
+    required this.redirectUri,
+    required this.fields,
+  });
+
+  /// The role it opens.
+  final AuthClient role;
+
+  /// The provider, or null when the role names none by that name.
+  final IdentityProvider? provider;
+
+  /// The device it comes from.
+  final DeviceProof device;
+
+  /// The identity token presented.
+  final String idToken;
+
+  /// The nonce presented.
+  final String nonce;
+
+  /// The calls to Apple, or null outside Apple or when the project set no
+  /// key of Sign in with Apple.
+  final AppleTokens? apple;
+
+  /// Apple's authorization code, if any.
+  final String? code;
+
+  /// The address a sign-in with Apple on the web named.
+  final String? redirectUri;
+
+  /// The fields of a sign-up.
+  final Map<String, Object?> fields;
+
+  /// The identity the token names, once checked.
+  VerifiedIdentity? identity;
+
+  /// Apple's grant, once traded.
+  AppleGrant? grant;
+
+  /// The credential that already links the person.
+  Credential? credential;
+
+  /// The account a creation writes.
+  Account? fresh;
+
+  @override
+  late SignInResult created;
+
+  /// The identity checked.
+  VerifiedIdentity get _held => identity!;
+
+  @override
+  Future<kit.SignInAnswer> identify() async {
+    final found = provider;
+    final verifier = found == null ? null : AuthCapability.runtime.verifier(found);
+    try {
+      identity = await verifier?.verify(idToken, nonce: nonce);
+    } on CloudUnavailable {
+      return const kit.SignInAnswer.unavailable();
     }
-    if (await runtime.tokens.spendChallenge(
+    final checked = identity;
+    return kit.SignInAnswer.identity(
+      checked == null
+          ? null
+          : kit.SignInIdentity(
+              checked.provider.name,
+              subject: checked.subject,
+              email: checked.email,
+              isEmailVerified: checked.emailVerified,
+            ),
+    );
+  }
+
+  @override
+  Future<kit.SignInAnswer> spendNonce() async => kit.SignInAnswer.whether(
+    isTrue:
+        await AuthCapability.runtime.tokens.spendChallenge(
           nonce,
           role: role.name,
           purpose: TokenPurpose.providerNonce,
           deviceKey: device.id,
-        ) ==
-        null) {
-      return const SignInRefused(SignInRefusal.invalidCredentials);
+        ) !=
+        null,
+  );
+
+  @override
+  Future<kit.SignInAnswer> exchange() async {
+    try {
+      grant = await apple!.exchange(code!, clientId: _held.clientId, redirectUri: redirectUri);
+    } on CloudUnavailable {
+      return const kit.SignInAnswer.unavailable();
     }
-    identity = verified;
-    grant = apple == null
-        ? null
-        : await apple.exchange(
-            code!,
-            clientId: identity.clientId,
-            redirectUri: redirectUri,
-          );
-  } on CloudUnavailable {
-    return const SignInRefused(SignInRefusal.providerUnavailable);
+    return kit.SignInAnswer.grant(grant?.subject);
   }
-  final kept = _AppleGrantKept(apple, identity.clientId, grant);
-  if (apple != null && grant?.subject != identity.subject) {
-    return kept.refuse(SignInRefusal.invalidCredentials);
+
+  @override
+  Future<kit.SignInAnswer> linked(String method, {required String subject}) async {
+    credential = await credentialTable
+        .where(
+          (o) => o
+            ..role.eq(role.name)
+            ..provider.eq(method)
+            ..subject.eq(subject),
+        )
+        .one();
+    return kit.SignInAnswer.linked(credential?.accountId);
   }
-  final method = identity.provider.name;
-  final linked = await credentialTable
-      .where(
-        (o) => o
-          ..role.eq(role.name)
-          ..provider.eq(method)
-          ..subject.eq(identity.subject),
-      )
-      .one();
-  if (linked != null) {
-    final account = await accountTable.find(linked.accountId);
-    if (account == null) {
-      return kept.refuse(SignInRefusal.invalidCredentials);
-    }
-    if (kept.sealFor(account.id) case final secret?) {
+
+  @override
+  Future<void> reseal(Account account) async {
+    if (_sealFor(account.id) case final secret?) {
       await credentialTable
-          .where((o) => o.id.eq(linked.id))
+          .where((o) => o.id.eq(credential!.id))
           .update(
             (o) => o
               ..secret(secret)
               ..updatedAt(Clock.now()),
           );
     }
-    return openSession(
-      role,
-      account,
-      device,
-      check: DeviceCheck.notice,
-      method: method,
-    );
   }
-  final email = identity.emailVerified ? normalizeEmail(identity.email ?? '') : null;
-  final holder = email == null ? null : await Contact.email.holder(role.name, email);
-  final now = Clock.now();
-  if (holder != null) {
-    if (holder.emailVerifiedAt == null) {
-      return kept.refuse(SignInRefusal.invalidCredentials);
-    }
+
+  @override
+  Future<kit.SignInAnswer> link(Account holder) async {
     final written = await credentialTable.insert(
       CredentialDraft(
         id: CredentialId(Identifier.next()),
         accountId: holder.id,
         role: role.name,
-        provider: method,
-        subject: identity.subject,
-        secret: kept.sealFor(holder.id),
-        updatedAt: now,
+        provider: _held.provider.name,
+        subject: _held.subject,
+        secret: _sealFor(holder.id),
+        updatedAt: Clock.now(),
       ),
     );
-    if (written case Rejected()) {
-      return kept.refuse(SignInRefusal.invalidCredentials);
-    }
-    return openSession(
-      role,
-      holder,
-      device,
-      check: DeviceCheck.notice,
-      method: method,
+    return kit.SignInAnswer.whether(isTrue: written is! Rejected);
+  }
+
+  @override
+  Future<kit.SignInAnswer> admit({String? email}) async {
+    final now = Clock.now();
+    final account = Account(
+      id: AccountId(Identifier.next()),
+      role: role.name,
+      email: email,
+      emailVerifiedAt: email == null ? null : now,
+      createdAt: now,
     );
+    fresh = account;
+    return kit.SignInAnswer.reason(switch (await role.admission(account)) {
+      NotAdmitted(:final reason) => reason,
+      Admitted() => null,
+    });
   }
-  final account = Account(
-    id: AccountId(Identifier.next()),
-    role: role.name,
-    email: email,
-    emailVerifiedAt: email == null ? null : now,
-    createdAt: now,
-  );
-  if (await role.admission(account) case NotAdmitted(:final reason)) {
-    return kept.refuse(SignInRefusal.notAdmitted, detail: reason);
-  }
-  final created = await createAccount(
-    role,
-    account,
-    NewCredential(
+
+  @override
+  Future<kit.SignInAnswer> create() async {
+    final account = fresh!;
+    final method = _held.provider.name;
+    created = await createAccount(
+      role,
+      account,
+      NewCredential(method, subject: _held.subject, secret: _sealFor(account.id)),
+      device,
+      fields,
       method,
-      subject: identity.subject,
-      secret: kept.sealFor(account.id),
-    ),
-    device,
-    fields,
-    method,
-  );
-  if (created is SignInRefused) await kept.drop();
-  return created;
-}
+    );
+    return kit.SignInAnswer.whether(isTrue: created is SignInRefused);
+  }
 
-/// The refresh token a sign-in with Apple got for its authorization code,
-/// on its way to the credential, or revoked when the sign-in is refused.
-///
-/// A token Apple handed out and the server did not keep could never be
-/// revoked, so every refusal after the trade passes through [refuse].
-final class _AppleGrantKept {
-  /// The [grant] of [clientId] traded by [apple]; both null outside Apple
-  /// or when the project set no key.
-  const _AppleGrantKept(this.apple, this.clientId, this.grant);
-
-  /// The calls to Apple, or null.
-  final AppleTokens? apple;
-
-  /// The client of the project the grant was issued to.
-  final String clientId;
-
-  /// The grant, or null.
-  final AppleGrant? grant;
+  @override
+  Future<void> drop() async {
+    if ((apple, grant) case (final apple?, final grant?)) {
+      await apple.revoke(_held.clientId, grant.refreshToken);
+    }
+  }
 
   /// The grant sealed for the credential of [accountId], or null when
   /// there is none.
-  String? sealFor(AccountId accountId) => switch ((apple, grant)) {
-    (final apple?, final grant?) => apple.seal(accountId, clientId, grant),
+  String? _sealFor(AccountId accountId) => switch ((apple, grant)) {
+    (final apple?, final grant?) => apple.seal(accountId, _held.clientId, grant),
     _ => null,
   };
-
-  /// Revokes the grant, when there is one.
-  Future<void> drop() async {
-    if ((apple, grant) case (final apple?, final grant?)) {
-      await apple.revoke(clientId, grant.refreshToken);
-    }
-  }
-
-  /// The refusal [refusal], with [detail], once the grant is revoked.
-  Future<SignInResult> refuse(SignInRefusal refusal, {String? detail}) async {
-    await drop();
-    return SignInRefused(refusal, detail: detail);
-  }
 }
