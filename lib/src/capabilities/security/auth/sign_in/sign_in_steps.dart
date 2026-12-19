@@ -53,6 +53,7 @@ import '../runtime/auth_runtime.dart';
 import '../session/token/session_tokens.dart';
 import '../tables/gen/database.dart';
 import '../token/token_purpose.dart';
+import 'provider_way.dart';
 import 'sign_in_result.dart';
 
 /// The journal of `auth`, which names a password hashed again with the
@@ -77,7 +78,8 @@ const Set<TokenPurpose> _codes = {
 /// the ticket, sends the codes and the notices, and opens the session.
 /// [account] is the account a way in already proved, [password] the
 /// password presented, [secret] the code or the ticket presented with its
-/// [challenge], and [payload] the fields a sign-up keeps until its code.
+/// [challenge], [payload] the fields a sign-up keeps until its code, and
+/// [way] the work of a sign-in through a provider.
 ///
 /// ```dart
 /// final result = await runSignIn(role, kit.SignInEntry.password(email), device, password: password);
@@ -91,6 +93,7 @@ Future<SignInResult?> runSignIn(
   String? challenge,
   String? secret,
   String? payload,
+  ProviderWay? way,
 }) async {
   final run = _SignInRun(
     role,
@@ -100,6 +103,7 @@ Future<SignInResult?> runSignIn(
     challenge: challenge,
     secret: secret,
     payload: payload,
+    way: way,
   );
   final steps = kit.SignInSteps(signInRole(role), entry);
   try {
@@ -152,6 +156,7 @@ final class _SignInRun {
     required this.challenge,
     required this.secret,
     required this.payload,
+    required this.way,
   });
 
   /// The role it opens.
@@ -171,6 +176,9 @@ final class _SignInRun {
 
   /// The fields of a sign-up, in JSON.
   final String? payload;
+
+  /// The work of a sign-in through a provider.
+  final ProviderWay? way;
 
   /// The account read or proven.
   Account? account;
@@ -306,6 +314,24 @@ final class _SignInRun {
         return kit.SignInAnswer.whether(isTrue: await runtime.tokens.remove(token!.id));
       case kit.SignInNewRecoveryCodesStep():
         recoveryCodes = await runtime.factors.newRecoveryCodes(held.id);
+      case kit.SignInIdentifyStep():
+        return way!.identify();
+      case kit.SignInSpendNonceStep():
+        return way!.spendNonce();
+      case kit.SignInExchangeStep():
+        return way!.exchange();
+      case kit.SignInLinkedStep(:final method, :final subject):
+        return way!.linked(method, subject: subject);
+      case kit.SignInResealStep():
+        await way!.reseal(held);
+      case kit.SignInLinkStep():
+        return way!.link(held);
+      case kit.SignInAdmitIdentityStep(:final email):
+        return way!.admit(email: email);
+      case kit.SignInCreateIdentityStep():
+        return way!.create();
+      case kit.SignInDropStep():
+        await way!.drop();
       case kit.SignInLastStep():
         throw StateError('A last step of a sign-in is not an intermediate one: $step.');
     }
@@ -376,9 +402,16 @@ final class _SignInRun {
           kit.SignInDenial.banned => SignInRefusal.banned,
           kit.SignInDenial.notAdmitted => SignInRefusal.notAdmitted,
           kit.SignInDenial.invalidInput => SignInRefusal.invalidInput,
+          kit.SignInDenial.providerUnavailable => SignInRefusal.providerUnavailable,
         }, detail: detail);
       case kit.SignInRefuseLimitedStep():
         return SignInRefused.limited(decision! as Limited);
+      case kit.SignInIssueNonceStep():
+        return NonceIssued(
+          await runtime.tokens.challenge(role: role.name, purpose: TokenPurpose.providerNonce, deviceKey: device.id),
+        );
+      case kit.SignInCreatedStep():
+        return way!.created;
     }
   }
 

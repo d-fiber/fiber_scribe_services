@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.1.6
+
+- The order of the checks of a sign-in through Google, Apple or an OpenID Connect provider, and
+  of the nonce it spends, runs in the engine at `engine-v1.23.0`: the limiter of the caller,
+  Apple's authorization code, the identity token checked before the nonce is spent, the trade of
+  the code at Apple, the credential already linked, the link to an account whose email both sides
+  proved, the admission and the creation of a new account, and the revocation of Apple's grant
+  after every refusal that follows the trade. `auth` checks the token, reads and writes the
+  credentials, talks to Apple and creates the account. The public API, the rows, the calls to
+  Apple and the answers do not change.
+
 ## 4.1.5
 
 - The order of the checks of a sign-in runs in the engine at `engine-v1.22.0`: a password, an
