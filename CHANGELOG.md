@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.3
+
+- The one-time tokens run in the engine at `engine-v1.20.0`: it makes each code, link, ticket
+  and passkey challenge, and judges each guess, while `OneTimeTokens` reads and writes the
+  rows it asks for. `OneTimeTokens.maxAttempts` and `TokenPurpose.lifetime` read the policy
+  table of the engine. The public API, the rows and the answers do not change.
+
 ## 4.1.2
 
 - The engine at `engine-v1.19.1`, and the latest versions of `decimal` (^3.2.7),

@@ -27,12 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:math';
+import 'dart:convert';
+
+import 'package:engine/kit.dart' as kit;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
+import '../../../../process/policy/policy.dart';
 import '../../../../types/values/clock.dart';
-import '../crypto/digests.dart';
-import '../crypto/encoding/base64_url.dart';
 import '../tables/gen/database.dart';
 import 'token_purpose.dart';
 
@@ -54,6 +55,10 @@ import 'token_purpose.dart';
 /// Spending removes the row, in one statement that only one caller can
 /// win, so a token presented twice finds nothing the second time.
 ///
+/// The engine makes each token and judges each guess, so every instance
+/// applies the same rules; this class reads and writes the rows it asks
+/// for.
+///
 /// ```dart
 /// final tokens = OneTimeTokens(settings.tokenSecret);
 /// final link = await tokens.link(accountId, 'user', TokenPurpose.passwordReset, 'ada@example.com');
@@ -62,16 +67,14 @@ import 'token_purpose.dart';
 /// ```
 final class OneTimeTokens {
   /// Tokens keyed with the token secret of the server.
-  OneTimeTokens(this._secret);
+  OneTimeTokens(String secret) : _key = utf8.encode(secret);
 
-  /// How many wrong secrets a token takes before it is removed.
-  static const int maxAttempts = 5;
-
-  /// The source of the codes and secrets, drawn from the system.
-  static final Random _random = Random.secure();
+  /// How many wrong secrets a token takes before it is removed, as the
+  /// engine holds it.
+  static int get maxAttempts => Policy.count('tokens.max_attempts');
 
   /// The token secret of the server, the key of the HMAC.
-  final String _secret;
+  final List<int> _key;
 
   /// The challenge that names a new code of six digits for [purpose] in
   /// [role], sent to [target] for the device [deviceKey], and the code
@@ -89,22 +92,22 @@ final class OneTimeTokens {
     AccountId? accountId,
     String? payload,
   }) async {
-    final challenge = PendingTokenId(_randomText(16));
-    final code = _random.nextInt(1000000).toString().padLeft(6, '0');
+    final issued = _issue(kit.TokenKind.code, purpose);
+    final challenge = PendingTokenId(issued.id);
     await _replace(
       PendingTokenDraft(
         id: challenge,
         accountId: accountId,
         role: role,
         purpose: purpose,
-        secretHash: hmacHex(_secret, code),
+        secretHash: issued.secretHash,
         target: target,
         deviceKey: deviceKey,
         payload: payload,
-        expiresAt: Clock.now().add(purpose.lifetime),
+        expiresAt: issued.expiresAt,
       ),
     );
-    return (challenge, code);
+    return (challenge, issued.presented);
   }
 
   /// A challenge shaped like the ones [code] answers, which names no code.
@@ -112,7 +115,7 @@ final class OneTimeTokens {
   /// A flow that must not say whether an address is in use answers it
   /// where it sends no code, so the two answers cannot be told apart, and
   /// confirming it fails as a wrong code does.
-  PendingTokenId decoy() => PendingTokenId(_randomText(16));
+  PendingTokenId decoy() => PendingTokenId(kit.tokenDecoy());
 
   /// A link token for [accountId] of [role] and [purpose], sent to
   /// [target], `<id>.<secret>`.
@@ -124,20 +127,19 @@ final class OneTimeTokens {
     TokenPurpose purpose,
     String target,
   ) async {
-    final id = PendingTokenId(_randomText(16));
-    final secret = _randomText(32);
+    final issued = _issue(kit.TokenKind.link, purpose);
     await _replace(
       PendingTokenDraft(
-        id: id,
+        id: PendingTokenId(issued.id),
         accountId: accountId,
         role: role,
         purpose: purpose,
-        secretHash: hmacHex(_secret, secret),
+        secretHash: issued.secretHash,
         target: target,
-        expiresAt: Clock.now().add(purpose.lifetime),
+        expiresAt: issued.expiresAt,
       ),
     );
-    return '$id.$secret';
+    return issued.presented;
   }
 
   /// A ticket of [purpose] for [accountId] of [role], held by the device
@@ -154,22 +156,21 @@ final class OneTimeTokens {
     required String deviceKey,
     String? payload,
   }) async {
-    final id = PendingTokenId(_randomText(16));
-    final secret = _randomText(32);
+    final issued = _issue(kit.TokenKind.link, purpose);
     await _replace(
       PendingTokenDraft(
-        id: id,
+        id: PendingTokenId(issued.id),
         accountId: accountId,
         role: role,
         purpose: purpose,
-        secretHash: hmacHex(_secret, secret),
+        secretHash: issued.secretHash,
         target: accountId,
         deviceKey: deviceKey,
         payload: payload,
-        expiresAt: Clock.now().add(purpose.lifetime),
+        expiresAt: issued.expiresAt,
       ),
     );
-    return '$id.$secret';
+    return issued.presented;
   }
 
   /// The token of the ticket [ticket], of one of [purposes] in [role], held
@@ -189,24 +190,16 @@ final class OneTimeTokens {
     required String role,
     required Set<TokenPurpose> purposes,
     required String deviceKey,
-  }) async {
-    final dot = ticket.indexOf('.');
-    if (dot < 1) return null;
-    final id = PendingTokenId(ticket.substring(0, dot));
-    final token = await pendingTokenTable.find(id);
-    if (token == null ||
-        !purposes.contains(token.purpose) ||
-        token.role != role ||
-        token.deviceKey != deviceKey ||
-        token.attempts >= maxAttempts ||
-        !Clock.now().isBefore(token.expiresAt)) {
-      return null;
-    }
-    final secret = hmacHex(_secret, ticket.substring(dot + 1));
-    if (sameDigest(token.secretHash, secret)) return token;
-    await _miss(id);
-    return null;
-  }
+  }) => _judge(
+    kit.TokenSpend.ticket(
+      ticket,
+      purposes: _names(purposes),
+      role: role,
+      deviceKey: deviceKey,
+      key: _key,
+      now: Clock.now(),
+    ),
+  );
 
   /// A new challenge of [purpose] in [role], for [accountId] when it is
   /// known, held by [deviceKey], as the base64url of 32 random bytes that a
@@ -223,20 +216,20 @@ final class OneTimeTokens {
     required String deviceKey,
     AccountId? accountId,
   }) async {
-    final challenge = _randomText(32);
+    final issued = _issue(kit.TokenKind.challenge, purpose);
     await _replace(
       PendingTokenDraft(
-        id: _challengeId(challenge),
+        id: PendingTokenId(issued.id),
         accountId: accountId,
         role: role,
         purpose: purpose,
-        secretHash: hmacHex(_secret, challenge),
+        secretHash: issued.secretHash,
         target: deviceKey,
         deviceKey: deviceKey,
-        expiresAt: Clock.now().add(purpose.lifetime),
+        expiresAt: issued.expiresAt,
       ),
     );
-    return challenge;
+    return issued.presented;
   }
 
   /// Spends the [challenge] a passkey signed or an identity token carried,
@@ -250,20 +243,16 @@ final class OneTimeTokens {
     required String role,
     required TokenPurpose purpose,
     required String deviceKey,
-  }) {
-    if (challenge.isEmpty || challenge.length > 128) return Future.value();
-    return spend(
-      _challengeId(challenge),
-      {purpose},
+  }) => _judge(
+    kit.TokenSpend.challenge(
       challenge,
+      purposes: [purpose.name],
       role: role,
       deviceKey: deviceKey,
-    );
-  }
-
-  /// The identifier of the token of [challenge]: the start of its SHA-256,
-  /// which says nothing of the challenge.
-  static PendingTokenId _challengeId(String challenge) => PendingTokenId('pk${sha256Hex(challenge).substring(0, 30)}');
+      key: _key,
+      now: Clock.now(),
+    ),
+  );
 
   /// Spends the token [id] a check let through, and answers whether this
   /// call is the one that spent it.
@@ -298,30 +287,23 @@ final class OneTimeTokens {
     String secret, {
     String? role,
     String? deviceKey,
-  }) async {
-    final token = await _reserve(
+  }) => _judge(
+    kit.TokenSpend.secret(
       id,
-      purposes,
+      secret: secret,
+      purposes: _names(purposes),
       role: role,
       deviceKey: deviceKey,
-    );
-    if (token == null || !await _matches(token, secret)) return null;
-    final removed = await pendingTokenTable.where((o) => o.id.eq(id)).delete();
-    if (removed case Written(value: 1)) return token;
-    return null;
-  }
+      key: _key,
+      now: Clock.now(),
+    ),
+  );
 
   /// Spends the link token [link] of [purpose], `<id>.<secret>`, as
   /// [spend] does, or answers null when [link] has no identifier.
-  Future<PendingToken?> spendLink(String link, TokenPurpose purpose) {
-    final dot = link.indexOf('.');
-    if (dot < 1) return Future.value();
-    return spend(
-      PendingTokenId(link.substring(0, dot)),
-      {purpose},
-      link.substring(dot + 1),
-    );
-  }
+  Future<PendingToken?> spendLink(String link, TokenPurpose purpose) => _judge(
+    kit.TokenSpend.link(link, purposes: [purpose.name], key: _key, now: Clock.now()),
+  );
 
   /// Removes every token of [accountId] for one of [purposes], once what
   /// they were sent for no longer holds, such as the codes and reset links
@@ -337,58 +319,85 @@ final class OneTimeTokens {
     Rejected() => 0,
   };
 
-  /// The token [id] for one of [purposes], of [role] when given, held by
-  /// [deviceKey], with one more attempt counted on it, or null when no such
-  /// token is live or it has spent its [maxAttempts].
+  /// A new token of [kind] for [purpose], made by the engine now.
+  kit.IssuedToken _issue(kit.TokenKind kind, TokenPurpose purpose) =>
+      kit.issueToken(kind, purpose: purpose.name, key: _key, now: Clock.now());
+
+  /// Runs the guess [spend] of the engine on the table: reserves the
+  /// attempts, reads the tickets, counts the misses and removes the tokens
+  /// it asks for, and answers the token it accepts, or null.
   ///
-  /// The attempt is taken in the one statement that finds the token, before
-  /// any secret is compared: a token takes its [maxAttempts] comparisons
-  /// and no more, however many guesses arrive at once, where reading the
-  /// row and counting the miss after the comparison let every guess sent
-  /// together be compared before the first one counted.
-  Future<PendingToken?> _reserve(
-    PendingTokenId id,
-    Set<TokenPurpose> purposes, {
-    String? role,
-    String? deviceKey,
-  }) async {
-    final reserved = await pendingTokenTable
-        .where((o) {
-          o
-            ..id.eq(id)
-            ..purpose.isIn(purposes)
-            ..attempts.lt(maxAttempts)
-            ..expiresAt.gt(Clock.now());
-          if (role != null) o.role.eq(role);
-          return deviceKey == null ? o.deviceKey.isNull() : o.deviceKey.eq(deviceKey);
-        })
-        .updateReturning((o) => o.incrementAttempts(1));
-    return switch (reserved) {
-      Written(value: [final token]) => token,
-      _ => null,
-    };
-  }
-
-  /// Counts one wrong secret on the ticket [id], and removes it at the
-  /// attempt that reaches [maxAttempts].
-  Future<void> _miss(PendingTokenId id) async {
-    final counted = await pendingTokenTable.where((o) => o.id.eq(id)).updateReturning((o) => o.incrementAttempts(1));
-    if (counted case Written(
-      :final value,
-    ) when value.any((token) => token.attempts >= maxAttempts)) {
-      await pendingTokenTable.where((o) => o.id.eq(id)).delete();
+  /// The attempt of a code, a link or a challenge is taken in the one
+  /// statement that finds the token, before any secret is compared: a
+  /// token takes its [maxAttempts] comparisons and no more, however many
+  /// guesses arrive at once.
+  Future<PendingToken?> _judge(kit.TokenSpend spend) async {
+    try {
+      var answer = const kit.TokenSpendAnswer.nothing();
+      PendingToken? token;
+      while (true) {
+        switch (spend.next(answer)) {
+          case kit.TokenSpendReserve(
+            :final id,
+            :final purposes,
+            :final role,
+            :final deviceKey,
+            :final belowAttempts,
+            :final after,
+          ):
+            final reserved = await pendingTokenTable
+                .where((o) {
+                  o
+                    ..id.eq(PendingTokenId(id))
+                    ..purpose.isIn({for (final purpose in purposes) TokenPurpose.values.byName(purpose)})
+                    ..attempts.lt(belowAttempts)
+                    ..expiresAt.gt(after);
+                  if (role != null) o.role.eq(role);
+                  return deviceKey == null ? o.deviceKey.isNull() : o.deviceKey.eq(deviceKey);
+                })
+                .updateReturning((o) => o.incrementAttempts(1));
+            token = switch (reserved) {
+              Written(value: [final row]) => row,
+              _ => null,
+            };
+            answer = token == null
+                ? const kit.TokenSpendAnswer.missing()
+                : kit.TokenSpendAnswer.reserved(secretHash: token.secretHash, attempts: token.attempts);
+          case kit.TokenSpendFind(:final id):
+            token = await pendingTokenTable.find(PendingTokenId(id));
+            answer = token == null
+                ? const kit.TokenSpendAnswer.missing()
+                : kit.TokenSpendAnswer.found(
+                    token.purpose.name,
+                    role: token.role,
+                    deviceKey: token.deviceKey,
+                    attempts: token.attempts,
+                    expiresAt: token.expiresAt,
+                    secretHash: token.secretHash,
+                  );
+          case kit.TokenSpendMiss(:final id):
+            final counted = await pendingTokenTable
+                .where((o) => o.id.eq(PendingTokenId(id)))
+                .updateReturning((o) => o.incrementAttempts(1));
+            answer = switch (counted) {
+              Written(value: [final row, ...]) => kit.TokenSpendAnswer.missed(attempts: row.attempts),
+              _ => const kit.TokenSpendAnswer.missing(),
+            };
+          case kit.TokenSpendRemove(:final id):
+            answer = kit.TokenSpendAnswer.removed(isRemoved: await remove(PendingTokenId(id)));
+          case kit.TokenSpendAccept():
+            return token;
+          case kit.TokenSpendRefuse():
+            return null;
+        }
+      }
+    } finally {
+      spend.close();
     }
   }
 
-  /// Whether [secret] is the secret of [token], whose attempt [_reserve]
-  /// took; a wrong one that spent the last attempt removes the token.
-  Future<bool> _matches(PendingToken token, String secret) async {
-    if (sameDigest(token.secretHash, hmacHex(_secret, secret))) return true;
-    if (token.attempts >= maxAttempts) {
-      await pendingTokenTable.where((o) => o.id.eq(token.id)).delete();
-    }
-    return false;
-  }
+  /// The names of [purposes], as their rows keep them.
+  static List<String> _names(Set<TokenPurpose> purposes) => [for (final purpose in purposes) purpose.name];
 
   /// Writes [token], and removes the tokens of the same role, purpose and
   /// address it replaces.
@@ -408,7 +417,4 @@ final class OneTimeTokens {
       throw StateError('A token could not be written: ${refusal.message}');
     }
   }
-
-  /// [bytes] random bytes in base64url.
-  static String _randomText(int bytes) => encodeBase64Url(List.generate(bytes, (_) => _random.nextInt(256)));
 }
