@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.8
+
+- The engine at `engine-v1.25.0`, which also orders the checks of the authentication middlewares
+  of `fiber_scribe_backend`. Nothing changes here.
+
 ## 4.1.7
 
 - The engine at `engine-v1.24.0`, which keeps the sessions an instance knows are alive:
