@@ -27,7 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:engine/kit.dart' as kit;
@@ -176,7 +175,8 @@ final class Sessions {
   /// so that a token never carries a role the account no longer has. Two
   /// refreshes at once are settled by an update conditioned on the current
   /// hash: one turns the secret, the other is answered as a retry. An old
-  /// secret of the session revokes it, as the class says.
+  /// secret of the session revokes it, as the class says. The kit of the
+  /// engine judges each step; this method reads and writes the table.
   ///
   /// A token whose session part is not an identifier scribe writes answers
   /// null before any query, as a token that names no session, rather than
@@ -189,54 +189,56 @@ final class Sessions {
     String presented,
     Future<String?> Function(AccountId accountId) roleOf,
   ) async {
-    final dot = presented.indexOf('.');
-    if (dot < 1) return null;
-    final id = SessionId(presented.substring(0, dot));
-    if (!Identifier.isValid(id)) return null;
-    final secret = presented.substring(dot + 1);
-    final now = Clock.now();
-    for (var attempt = 0; attempt < 2; attempt++) {
-      final session = await sessionTable.find(id);
-      if (session == null || !now.isBefore(session.expiresAt)) return null;
-      final role = await roleOf(session.accountId);
-      if (role == null) return null;
-      final hash = sha256Hex(secret);
-      if (sameDigest(session.refreshHash, hash)) {
-        final next = _next(secret);
-        final turned = await sessionTable
-            .where((o) => o.id.eq(id)..refreshHash.eq(hash))
-            .update(
-              (o) => o.refreshHash(sha256Hex(next))
-                ..refreshedAt(now)
-                ..expiresAt(now.add(refreshLifetime)),
+    final refresh = kit.SessionRefresh(presented: presented, key: keys.refresh, now: Clock.now());
+    try {
+      var answer = const kit.SessionRefreshAnswer.nothing();
+      var id = const SessionId('');
+      while (true) {
+        switch (refresh.next(answer)) {
+          case kit.SessionRefreshFind(id: final read):
+            id = SessionId(read);
+            final session = await sessionTable.find(id);
+            answer = session == null
+                ? const kit.SessionRefreshAnswer.missing()
+                : kit.SessionRefreshAnswer.found(
+                    session.accountId,
+                    refreshHash: session.refreshHash,
+                    refreshedAt: session.refreshedAt,
+                    expiresAt: session.expiresAt,
+                  );
+          case kit.SessionRefreshRoleOf(:final account):
+            answer = kit.SessionRefreshAnswer.role(await roleOf(AccountId(account)));
+          case kit.SessionRefreshTurn(:final hash, :final nextHash, :final refreshedAt, :final expiresAt):
+            final turned = await sessionTable
+                .where((o) => o.id.eq(id)..refreshHash.eq(hash))
+                .update(
+                  (o) => o.refreshHash(nextHash)
+                    ..refreshedAt(refreshedAt)
+                    ..expiresAt(expiresAt),
+                );
+            answer = kit.SessionRefreshAnswer.turned(
+              isTurned: switch (turned) {
+                Written(value: 1) => true,
+                _ => false,
+              },
             );
-        if (turned case Written(value: 1)) {
-          _alive[id] = now;
-          return _tokens(session.accountId, role, id, next, now, null);
+          case kit.SessionRefreshRevoke(:final account, :final turns):
+            _log.warning(
+              'refresh token reused, session revoked',
+              fields: {'account': account, 'turns': turns},
+            );
+            await revoke(id);
+            answer = const kit.SessionRefreshAnswer.nothing();
+          case kit.SessionRefreshIssue(:final account, :final role, :final secret, :final from, :final isTurned):
+            if (isTurned) _alive[id] = from;
+            return _tokens(AccountId(account), role, id, secret, from, null);
+          case kit.SessionRefreshRefuse():
+            return null;
         }
-        continue;
       }
-      final turns = _turnsBehind(secret, session.refreshHash);
-      if (turns == 1 && now.difference(session.refreshedAt) <= retryGrace) {
-        return _tokens(
-          session.accountId,
-          role,
-          id,
-          _next(secret),
-          session.refreshedAt,
-          null,
-        );
-      }
-      if (turns != null) {
-        _log.warning(
-          'refresh token reused, session revoked',
-          fields: {'account': session.accountId, 'turns': turns},
-        );
-        await revoke(id);
-      }
-      return null;
+    } finally {
+      refresh.close();
     }
-    return null;
   }
 
   /// The sessions of [accountId], the most recently refreshed first,
@@ -366,19 +368,4 @@ final class Sessions {
       deviceToken: deviceToken,
     );
   }
-
-  /// How many turns of the chain lead from [secret] to the secret whose
-  /// digest is [current], up to [reuseDepth], or null when none does.
-  int? _turnsBehind(String secret, String? current) {
-    var walked = secret;
-    for (var turns = 1; turns <= reuseDepth; turns++) {
-      walked = _next(walked);
-      if (sameDigest(current, sha256Hex(walked))) return turns;
-    }
-    return null;
-  }
-
-  /// The refresh secret that follows [secret], derived with the refresh
-  /// key so that a retry derives the same one.
-  String _next(String secret) => encodeBase64Url(kit.hmacSha256(utf8.encode(secret), key: keys.refresh));
 }

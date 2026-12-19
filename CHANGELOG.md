@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.1.1
+
+- The engine at `engine-v1.19.0`, which decides the refresh of a session step by
+  step: the shape of the refresh token, the chain of its secrets, the turn of the
+  current secret under a write conditioned on its digest, the retry answered the
+  same within the grace, and the revocation of a session when an older secret of
+  the chain comes back. `Sessions.refresh` does the reading and the writing it asks
+  for; the roles asked, the tokens issued, the access tokens, the lines of the log
+  and the rows left behind are those of 4.1.0, replayed against Postgres on 2000
+  refreshes of a frozen seed and of two random seeds.
+
 ## 4.1.0
 
 - The engine at `engine-v1.18.0`, which decides the delivery of an email step by step:
