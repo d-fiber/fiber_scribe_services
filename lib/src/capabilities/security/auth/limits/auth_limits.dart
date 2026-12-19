@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import '../../../../process/policy/policy.dart';
 import '../../../../types/scope/request_scope.dart';
 import '../../../primitives/rate_limit/rate_bucket.dart';
 import '../../../primitives/rate_limit/rate_decision.dart';
@@ -50,45 +51,18 @@ import '../crypto/digests.dart';
 /// ceiling, since an address is shared by an office or a school.
 abstract final class AuthLimits {
   /// Sign-in attempts from one address.
-  static RateLimit signInCaller(String role) => RateLimit(
-    key: 'auth:$role:sign-in:caller',
-    limit: 10,
-    window: const Duration(minutes: 1),
-    maxPenalty: const Duration(minutes: 15),
-    failOpen: false,
-  );
+  static RateLimit signInCaller(String role) => _read('sign_in_caller', key: 'auth:$role:sign-in:caller');
 
   /// Failed sign-ins against one account; a sign-in that succeeds gives
   /// its attempt back, so it costs its target nothing.
-  static RateLimit signInTarget(String role) => RateLimit(
-    key: 'auth:$role:sign-in:target',
-    limit: 10,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit signInTarget(String role) => _read('sign_in_target', key: 'auth:$role:sign-in:target');
 
   /// Sign-ups from one address, tighter than sign-ins: a sign-up sends an
   /// email, so it costs and reaches someone.
-  static RateLimit signUpCaller(String role) => RateLimit(
-    key: 'auth:$role:sign-up:caller',
-    limit: 5,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit signUpCaller(String role) => _read('sign_up_caller', key: 'auth:$role:sign-up:caller');
 
   /// Sign-ups for one address.
-  static RateLimit signUpTarget(String role) => RateLimit(
-    key: 'auth:$role:sign-up:target',
-    limit: 3,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(minutes: 15),
-    failOpen: false,
-  );
+  static RateLimit signUpTarget(String role) => _read('sign_up_target', key: 'auth:$role:sign-up:target');
 
   /// Sign-in codes sent to one account, keyed on the account.
   ///
@@ -97,90 +71,38 @@ abstract final class AuthLimits {
   /// codes an hour give twenty-five guesses, one chance in forty thousand
   /// to find a code of six digits. It also keeps someone who knows the
   /// password from flooding the owner's inbox with codes.
-  static RateLimit codeSent(String role) => RateLimit(
-    key: 'auth:$role:code:target',
-    limit: 5,
-    window: const Duration(hours: 1),
-    penalty: const Duration(hours: 1),
-    maxPenalty: const Duration(hours: 6),
-    failOpen: false,
-  );
+  static RateLimit codeSent(String role) => _read('code_sent', key: 'auth:$role:code:target');
 
   /// Wrong current passwords given to change the password of one account,
   /// or to prove its owner again, keyed on the account: a stolen access
   /// token must not let its holder guess the password at will.
-  static RateLimit passwordChange(String role) => RateLimit(
-    key: 'auth:$role:password-change:target',
-    limit: 5,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit passwordChange(String role) => _read('password_change', key: 'auth:$role:password-change:target');
 
   /// Email proofs sent to one account, keyed on the account, so that a
   /// route exposing the request cannot flood an inbox.
-  static const RateLimit emailVerification = RateLimit(
-    key: 'auth:email-verification:target',
-    limit: 3,
-    window: Duration(minutes: 15),
-    penalty: Duration(minutes: 15),
-    maxPenalty: Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit get emailVerification => _read('email_verification', key: 'auth:email-verification:target');
 
   /// Sign-in codes asked from one address, tighter than sign-ins with a
   /// password: each one sends an email.
-  static RateLimit emailCodeCaller(String role) => RateLimit(
-    key: 'auth:$role:email-code:caller',
-    limit: 10,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit emailCodeCaller(String role) => _read('email_code_caller', key: 'auth:$role:email-code:caller');
 
   /// Sign-in codes sent to one address, keyed on its digest, whether an
   /// account holds it or not: five an hour bound the guesses against it
   /// to twenty-five, and keep anyone from flooding its inbox.
-  static RateLimit emailCodeTarget(String role) => RateLimit(
-    key: 'auth:$role:email-code:target',
-    limit: 5,
-    window: const Duration(hours: 1),
-    penalty: const Duration(hours: 1),
-    maxPenalty: const Duration(hours: 6),
-    failOpen: false,
-  );
+  static RateLimit emailCodeTarget(String role) => _read('email_code_target', key: 'auth:$role:email-code:target');
 
   /// SMS codes asked from one address, an SMS costing money: five an hour.
-  static RateLimit phoneCodeCaller(String role) => RateLimit(
-    key: 'auth:$role:phone-code:caller',
-    limit: 5,
-    window: const Duration(hours: 1),
-    penalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit phoneCodeCaller(String role) => _read('phone_code_caller', key: 'auth:$role:phone-code:caller');
 
   /// SMS codes sent to one number, keyed on its digest: three a quarter of
   /// an hour, so that nobody floods a phone or runs up a bill on one
   /// number.
-  static RateLimit phoneCodeTarget(String role) => RateLimit(
-    key: 'auth:$role:phone-code:target',
-    limit: 3,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit phoneCodeTarget(String role) => _read('phone_code_target', key: 'auth:$role:phone-code:target');
 
   /// Every SMS of one role in an hour, all numbers and addresses together,
   /// [perHour] at most: the last guard against a fraud that rotates both.
-  static RateLimit smsBudget(String role, int perHour) => RateLimit(
-    key: 'auth:$role:sms:budget',
-    limit: perHour,
-    window: const Duration(hours: 1),
-    maxPenalty: const Duration(minutes: 15),
-    failOpen: false,
-  );
+  static RateLimit smsBudget(String role, int perHour) =>
+      _read('sms_budget', key: 'auth:$role:sms:budget', limit: perHour);
 
   /// The one bucket of [smsBudget], which every SMS of the role shares.
   static const String everyone = 'role';
@@ -188,57 +110,22 @@ abstract final class AuthLimits {
   /// Changes of the email or the phone asked for one account, keyed on the
   /// account: three an hour, so a session cannot send codes to addresses in
   /// a loop.
-  static RateLimit contactChange(String role) => RateLimit(
-    key: 'auth:$role:contact-change:target',
-    limit: 3,
-    window: const Duration(hours: 1),
-    penalty: const Duration(hours: 1),
-    maxPenalty: const Duration(hours: 6),
-    failOpen: false,
-  );
+  static RateLimit contactChange(String role) => _read('contact_change', key: 'auth:$role:contact-change:target');
 
   /// Wrong second factors given for one account, keyed on the account: a
   /// code of six digits accepted over three steps leaves three chances in a
   /// million per guess, and five guesses a quarter of an hour keep it that
   /// way for whoever stole the password.
-  static RateLimit secondFactor(String role) => RateLimit(
-    key: 'auth:$role:second-factor:target',
-    limit: 5,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit secondFactor(String role) => _read('second_factor', key: 'auth:$role:second-factor:target');
 
   /// Passkeys started for one account, keyed on the account: ten an hour.
-  static RateLimit passkeyRegistration(String role) => RateLimit(
-    key: 'auth:$role:passkey:target',
-    limit: 10,
-    window: const Duration(hours: 1),
-    penalty: const Duration(hours: 1),
-    maxPenalty: const Duration(hours: 6),
-    failOpen: false,
-  );
+  static RateLimit passkeyRegistration(String role) => _read('passkey_registration', key: 'auth:$role:passkey:target');
 
   /// Password reset requests from one address.
-  static RateLimit resetCaller(String role) => RateLimit(
-    key: 'auth:$role:reset:caller',
-    limit: 5,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(hours: 1),
-    failOpen: false,
-  );
+  static RateLimit resetCaller(String role) => _read('reset_caller', key: 'auth:$role:reset:caller');
 
   /// Password reset requests for one address.
-  static RateLimit resetTarget(String role) => RateLimit(
-    key: 'auth:$role:reset:target',
-    limit: 3,
-    window: const Duration(minutes: 15),
-    penalty: const Duration(minutes: 15),
-    maxPenalty: const Duration(minutes: 15),
-    failOpen: false,
-  );
+  static RateLimit resetTarget(String role) => _read('reset_target', key: 'auth:$role:reset:target');
 
   /// The decision of the first of [limits] that refuses its bucket, or null
   /// when every one lets the call through.
@@ -263,6 +150,18 @@ abstract final class AuthLimits {
     }
     return null;
   }
+
+  /// The limit [name] of the policy table of the engine, counted on [key],
+  /// closed when it cannot be measured; [limit] when given, otherwise the
+  /// count of the table.
+  static RateLimit _read(String name, {required String key, int? limit}) => RateLimit(
+    key: key,
+    limit: limit ?? Policy.count('auth.$name.limit'),
+    window: Policy.duration('auth.$name.window_ms'),
+    penalty: Policy.duration('auth.$name.penalty_ms'),
+    maxPenalty: Policy.duration('auth.$name.max_penalty_ms'),
+    failOpen: false,
+  );
 
   /// The bucket of the caller of the request in progress.
   static String callerBucket() => RateBucket.address(RequestScope.current?.ip);

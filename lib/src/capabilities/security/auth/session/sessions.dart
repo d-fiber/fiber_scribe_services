@@ -115,19 +115,15 @@ final class Sessions {
   /// last minutes, a sign-in or a reauthentication.
   static Duration get recentProof => Policy.duration('sessions.recent_proof_ms');
 
-  /// The most sessions this instance remembers as alive before it forgets
-  /// them all and starts over.
-  static int get _maxAlive => Policy.count('sessions.max_alive');
-
   /// The source of the refresh secrets, drawn from the system.
   static final Random _random = Random.secure();
 
   /// The keys that sign access tokens and chain refresh secrets.
   final SessionKeys keys;
 
-  /// When this instance last found each session alive, [_maxAlive] entries
-  /// at most.
-  final Map<SessionId, DateTime> _alive = {};
+  /// The sessions this instance found alive, kept by the kit, which starts
+  /// over once it holds more than `sessions.max_alive` of them.
+  final kit.SessionsAlive _alive = kit.SessionsAlive();
 
   /// Opens a session for [accountId] of [role], on [deviceId] when known.
   ///
@@ -230,7 +226,7 @@ final class Sessions {
             await revoke(id);
             answer = const kit.SessionRefreshAnswer.nothing();
           case kit.SessionRefreshIssue(:final account, :final role, :final secret, :final from, :final isTurned):
-            if (isTurned) _alive[id] = from;
+            if (isTurned) _alive.seen(id, at: from);
             return _tokens(AccountId(account), role, id, secret, from, null);
           case kit.SessionRefreshRefuse():
             return null;
@@ -270,7 +266,7 @@ final class Sessions {
   /// nothing, without a query.
   Future<void> revoke(SessionId id) async {
     if (!Identifier.isValid(id)) return;
-    _alive.remove(id);
+    _alive.forget(id);
     await sessionTable.where((o) => o.id.eq(id)).delete();
   }
 
@@ -281,7 +277,7 @@ final class Sessions {
   /// read from its request, answers false without a query.
   Future<bool> revokeOf(AccountId accountId, SessionId id) async {
     if (!Identifier.isValid(id)) return false;
-    _alive.remove(id);
+    _alive.forget(id);
     return switch (await sessionTable.where((o) => o.id.eq(id)..accountId.eq(accountId)).delete()) {
       Written(:final value) => value > 0,
       Rejected() => false,
@@ -290,7 +286,7 @@ final class Sessions {
 
   /// Removes every session of [accountId], but [keep] when given.
   Future<void> revokeAll(AccountId accountId, {SessionId? keep}) async {
-    _alive.clear();
+    _alive.forgetAll();
     await sessionTable.where((o) {
       o.accountId.eq(accountId);
       if (keep != null) o.id.neq(keep);
@@ -308,7 +304,7 @@ final class Sessions {
     if (!Identifier.isValid(accountId) || !Identifier.isValid(deviceId)) {
       return;
     }
-    _alive.clear();
+    _alive.forgetAll();
     await sessionTable.where((o) => o.accountId.eq(accountId)..deviceId.eq(deviceId)).delete();
   }
 
@@ -320,16 +316,9 @@ final class Sessions {
   /// [checkLifetime] on this instance.
   Future<bool> isAlive(SessionId id) async {
     final now = Clock.now();
-    final checked = _alive[id];
-    if (checked != null && now.difference(checked) < checkLifetime) return true;
+    if (_alive.check(id, now: now)) return true;
     final session = await sessionTable.find(id);
-    if (session == null || !now.isBefore(session.expiresAt)) {
-      _alive.remove(id);
-      return false;
-    }
-    if (_alive.length > _maxAlive) _alive.clear();
-    _alive[id] = now;
-    return true;
+    return _alive.settle(id, now: now, expiresAt: session?.expiresAt);
   }
 
   /// Removes the sessions whose refresh token has expired, and answers how
