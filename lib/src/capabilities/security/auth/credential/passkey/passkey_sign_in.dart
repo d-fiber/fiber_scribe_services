@@ -148,8 +148,7 @@ Future<SignInResult> signInWithPasskey(
     );
     return const SignInRefused(SignInRefusal.invalidCredentials);
   }
-  if (await refusalOf(role, account) case final refused?) return refused;
-  return completeSession(
+  return enterSession(
     role,
     account,
     device,

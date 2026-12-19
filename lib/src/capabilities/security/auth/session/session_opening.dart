@@ -27,22 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
+import 'package:engine/kit.dart' as kit;
 
-import '../../../primitives/rate_limit/rate_decision.dart';
-import '../../../primitives/rate_limit/rate_limiter.dart';
-import '../account/admission.dart';
-import '../account/lifecycle/account_bans.dart';
-import '../account/lifecycle/account_claim.dart';
-import '../auth_capability.dart';
 import '../auth_client.dart';
 import '../device/device_proof.dart';
-import '../device/devices.dart';
-import '../limits/auth_limits.dart';
-import '../message/mail/auth_notice.dart';
 import '../sign_in/sign_in_result.dart';
+import '../sign_in/sign_in_steps.dart';
 import '../tables/gen/database.dart';
-import '../token/token_purpose.dart';
 
 /// What a way in already knows of the device a session opens on, which
 /// decides whether an unknown device is challenged, reported, or trusted.
@@ -84,11 +75,29 @@ enum DeviceCheck {
 /// The last steps of every way in, once the account has proven who it is:
 /// admission, the second factor, the device, then the session.
 ///
+/// The kit of the engine decides their order, the same in every language.
 /// The ban comes before the condition of the role, so that no role ever
-/// has to remember to check it ([refusalOf]). An account with an
-/// authenticator app, or of a role that requires one, answers for its
-/// second factor before anything else ([secondFactorGate]); the device and
-/// the session follow ([completeSession]).
+/// has to remember to check it. An account with an authenticator app
+/// answers [MfaRequired]; an account without one, in a role that requires
+/// it, answers [MfaEnrollmentRequired] with the secret of a new app; either
+/// carries a ticket of five or ten minutes, held by [device], that keeps
+/// [method] for the session it will open.
+///
+/// The device and the session follow. The ban and the account are read
+/// again once the session is written. A ban found then closes the session
+/// and answers [SignInRefusal.banned]; an account gone, moved to another
+/// role, or whose email or phone, or their proof, changed since the
+/// sign-in read it closes the session and answers
+/// [SignInRefusal.invalidCredentials]: a change written while this sign-in
+/// was under way either is seen here, or closes this session after it.
+///
+/// An unknown device is challenged only when [check] says nothing proved
+/// it, the role asks for it, the mail can send the code, and the account
+/// has an email; five codes an hour at most go to one account, after which
+/// the sign-in is refused as too many attempts. An unknown device that
+/// opens a session without a code sends its owner the notice of a new
+/// device, unless the role mutes it. A session opened here tells
+/// `AuthCapability.onSignedIn` with [method].
 ///
 /// ```dart
 /// final result = await openSession(role, account, device, check: DeviceCheck.challenge, method: 'password');
@@ -99,165 +108,45 @@ Future<SignInResult> openSession(
   DeviceProof device, {
   required DeviceCheck check,
   required String method,
-}) async {
-  if (await refusalOf(role, account) case final refused?) return refused;
-  if (await secondFactorGate(role, account, device, method) case final gate?) {
-    return gate;
-  }
-  return completeSession(role, account, device, check: check, method: method);
-}
+}) async => (await runSignIn(
+  role,
+  kit.SignInEntry.open(signInAccount(account)!, check: _check(check), method: method),
+  device,
+  account: account,
+))!;
 
-/// The refusal that keeps [account] out of [role] now, a ban then the
-/// condition of the role, or null when it may enter.
-Future<SignInRefused?> refusalOf(AuthClient role, Account account) async {
-  final ban = await banReasonOf(account);
-  if (ban != null) return SignInRefused(SignInRefusal.banned, detail: ban);
-  if (await role.admission(account) case NotAdmitted(:final reason)) {
-    return SignInRefused(SignInRefusal.notAdmitted, detail: reason);
-  }
-  return null;
-}
-
-/// The second factor [account] must give before a session of [role] opens
-/// on [device], or null when it needs none.
+/// The ban, the admission of the role, the device and the session of
+/// [account], whose way in asks no second factor, as [openSession] does
+/// them.
 ///
-/// An account with a confirmed authenticator app answers [MfaRequired]; an
-/// account without one, in a role that requires it, answers
-/// [MfaEnrollmentRequired] with the secret of a new app. Either carries a
-/// ticket of five or ten minutes, held by [device], that keeps [method] for
-/// the session it will open.
-Future<SignInResult?> secondFactorGate(
-  AuthClient role,
-  Account account,
-  DeviceProof device,
-  String method,
-) async {
-  final runtime = AuthCapability.runtime;
-  final payload = jsonEncode({'method': method});
-  if (await runtime.factors.enabled(account.id)) {
-    return MfaRequired(
-      await runtime.tokens.ticket(
-        role: role.name,
-        purpose: TokenPurpose.secondFactor,
-        accountId: account.id,
-        deviceKey: device.id,
-        payload: payload,
-      ),
-    );
-  }
-  if (!role.requiresMfa) return null;
-  final (secret, uri) = await runtime.factors.start(
-    account,
-    issuer: runtime.issuerOf(role),
-  );
-  return MfaEnrollmentRequired(
-    await runtime.tokens.ticket(
-      role: role.name,
-      purpose: TokenPurpose.mfaEnrollment,
-      accountId: account.id,
-      deviceKey: device.id,
-      payload: payload,
-    ),
-    secret: secret,
-    uri: uri,
-  );
-}
-
-/// The device and the session of a sign-in whose person is proven: the
-/// device is handled as [check] says, then the session opens, with the
-/// [recoveryCodes] of an app the sign-in just confirmed.
-///
-/// The ban and the account are read again once the session is written. A
-/// ban found then closes the session and answers [SignInRefusal.banned];
-/// an account gone, moved to another role, or whose email or phone, or
-/// their proof, changed since the sign-in read it closes the session and
-/// answers [SignInRefusal.invalidCredentials]. Each of those writes its
-/// row and then closes the sessions of the account, a ban as much as the
-/// owner who proves an address and takes back an account someone else
-/// made with it ([claimAccount]), so a change written while this sign-in
-/// was under way either is seen here, or closes this session after it:
-/// without the second reading, a sign-in that passed its checks just
-/// before kept a session the change never saw.
-///
-/// An unknown device is challenged only when the role asks for it, the
-/// mail can send the code, and the account has an email; five codes an
-/// hour at most go to one account, after which the sign-in is refused as
-/// too many attempts. An unknown device that opens a session without a code
-/// sends its owner the notice [AuthNoticeKind.newDevice], with the address
-/// and the user agent of the request, unless the role mutes it. A session
-/// opened here tells `AuthCapability.onSignedIn` with [method].
-Future<SignInResult> completeSession(
+/// ```dart
+/// final result = await enterSession(role, account, device, check: DeviceCheck.notice, method: 'passkey');
+/// ```
+Future<SignInResult> enterSession(
   AuthClient role,
   Account account,
   DeviceProof device, {
   required DeviceCheck check,
   required String method,
-  List<String>? recoveryCodes,
-}) async {
-  final runtime = AuthCapability.runtime;
-  final known = check.provesDevice || await runtime.devices.standing(account.id, device) is TrustedDevice;
-  final email = account.email;
-  if (!known &&
-      check.challengesUnknown &&
-      role.challengesNewDevices &&
-      email != null &&
-      runtime.messages.canSend(TokenPurpose.signIn)) {
-    if (await RateLimiter.port(
-          AuthLimits.codeSent(role.name),
-          AuthLimits.accountBucket(account.id),
-        )
-        case final Limited limited) {
-      return SignInRefused.limited(limited);
-    }
-    final (challengeId, code) = await runtime.tokens.code(
-      role: role.name,
-      purpose: TokenPurpose.signIn,
-      target: email,
-      deviceKey: device.id,
-      accountId: account.id,
-    );
-    await runtime.messages.send(
-      role,
-      TokenPurpose.signIn,
-      email: email,
-      secret: code,
-      accountId: account.id,
-    );
-    return ChallengeRequired(challengeId);
-  }
-  final (trusted, token) = await runtime.devices.trust(account.id, device);
-  final session = await runtime.sessions.open(
-    accountId: account.id,
-    role: role.name,
-    deviceId: trusted.id,
-    deviceToken: token,
-  );
-  final (current, ban) = await (
-    accountTable.find(account.id),
-    banReasonOf(account),
-  ).wait;
-  if (ban != null) {
-    await runtime.sessions.revoke(session.sessionId);
-    return SignInRefused(SignInRefusal.banned, detail: ban);
-  }
-  if (current == null || !_sameHolding(account, current)) {
-    await runtime.sessions.revoke(session.sessionId);
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  if (!known) {
-    await runtime.messages.notify(role, account, AuthNoticeKind.newDevice);
-  }
-  final callbacks = AuthCapability.callbacks;
-  await callbacks.tell(callbacks.signedIn, account.id, role.name, method);
-  return SignedIn(session, recoveryCodes: recoveryCodes);
-}
+}) async => (await runSignIn(
+  role,
+  kit.SignInEntry.enter(signInAccount(account)!, check: _check(check), method: method),
+  device,
+  account: account,
+))!;
 
-/// Whether [now], the account as read once its session was written, holds
-/// what [before], the account the sign-in proved, held: the same role, the
-/// same email and phone, proven at the same instants.
-bool _sameHolding(Account before, Account now) =>
-    before.role == now.role &&
-    before.email == now.email &&
-    before.emailVerifiedAt == now.emailVerifiedAt &&
-    before.phone == now.phone &&
-    before.phoneVerifiedAt == now.phoneVerifiedAt;
+/// The second factor [account] must give before a session of [role] opens
+/// on [device], or null when it needs none, as [openSession] asks it.
+Future<SignInResult?> secondFactorGate(
+  AuthClient role,
+  Account account,
+  DeviceProof device,
+  String method,
+) => runSignIn(role, kit.SignInEntry.gate(signInAccount(account)!, method: method), device, account: account);
+
+/// [check] as the kit reads it.
+kit.SignInCheck _check(DeviceCheck check) => switch (check) {
+  DeviceCheck.challenge => kit.SignInCheck.challenge,
+  DeviceCheck.notice => kit.SignInCheck.notice,
+  DeviceCheck.proven => kit.SignInCheck.proven,
+};
