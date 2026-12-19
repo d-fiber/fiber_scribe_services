@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.2
+
+- The engine at `engine-v1.19.1`, and the latest versions of `decimal` (^3.2.7),
+  `test` (^1.34.0) and, for the tests, `crypto` (^3.0.8). Nothing else changes.
+
 ## 4.1.1
 
 - The engine at `engine-v1.19.0`, which decides the refresh of a session step by
