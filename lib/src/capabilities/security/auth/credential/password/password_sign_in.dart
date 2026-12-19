@@ -27,22 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../process/logging/logger.dart';
-import '../../../../../types/values/clock.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
-import '../../auth_capability.dart';
-import '../../auth_client.dart';
-import '../../contact/contact.dart';
-import '../../device/device_proof.dart';
-import '../../limits/auth_limits.dart';
-import '../../session/session_opening.dart';
-import '../../sign_in/sign_in_result.dart';
-import '../../tables/gen/database.dart';
+import 'package:engine/kit.dart' as kit;
 
-/// The journal of `auth`, which names a password hashed again with the
-/// current parameters.
-const Logger _log = Logger('auth');
+import '../../auth_client.dart';
+import '../../device/device_proof.dart';
+import '../../sign_in/sign_in_result.dart';
+import '../../sign_in/sign_in_steps.dart';
 
 /// Signs in to [role] with [email] and [password], from [device]; the
 /// work of `SignIn.password`.
@@ -67,52 +57,4 @@ Future<SignInResult> signInWithPassword(
   String email,
   String password,
   DeviceProof device,
-) async {
-  final normalized = normalizeEmail(email);
-  if (normalized == null) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  if (await RateLimiter.port(
-        AuthLimits.signInCaller(role.name),
-        AuthLimits.callerBucket(),
-      )
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final targetLimit = AuthLimits.signInTarget(role.name);
-  final target = AuthLimits.targetBucket(normalized);
-  if (await RateLimiter.port(targetLimit, target) case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final runtime = AuthCapability.runtime;
-  final account = await Contact.email.holder(role.name, normalized);
-  final credential = account == null
-      ? null
-      : await credentialTable
-            .where(
-              (o) => o.accountId.eq(account.id)..provider.eq('password'),
-            )
-            .one();
-  final stored = credential?.secret;
-  final verified = stored == null
-      ? await runtime.hasher.verifyNothing(password).then((_) => false)
-      : await runtime.hasher.verify(password, stored);
-  if (!verified || account == null) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  await RateLimiter.refundPort(targetLimit, target);
-  if (runtime.hasher.needsRehash(stored!)) {
-    final rehashed = await runtime.hasher.hash(password);
-    await credentialTable
-        .where((o) => o.id.eq(credential!.id))
-        .update((o) => o.secret(rehashed)..updatedAt(Clock.now()));
-    _log.info('password rehashed', fields: {'account': account.id});
-  }
-  return openSession(
-    role,
-    account,
-    device,
-    check: DeviceCheck.challenge,
-    method: 'password',
-  );
-}
+) async => (await runSignIn(role, kit.SignInEntry.password(email), device, password: password))!;

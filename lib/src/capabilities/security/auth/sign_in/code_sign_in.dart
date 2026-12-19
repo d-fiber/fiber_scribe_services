@@ -27,25 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
+import 'package:engine/kit.dart' as kit;
 
-import '../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../types/values/clock.dart';
-import '../../../../types/values/identifier.dart';
-import '../../../primitives/rate_limit/rate_decision.dart';
-import '../account/admission.dart';
-import '../account/lifecycle/account_claim.dart';
-import '../account/lifecycle/account_creation.dart';
-import '../auth_capability.dart';
 import '../auth_client.dart';
 import '../contact/contact.dart';
 import '../device/device_proof.dart';
-import '../limits/auth_limits.dart';
-import '../session/session_opening.dart';
 import '../sign_up/sign_up.dart';
-import '../tables/gen/database.dart';
-import '../token/token_purpose.dart';
 import 'sign_in_result.dart';
+import 'sign_in_steps.dart';
 
 /// Sends the code that signs [raw], an address of [contact], in to
 /// [role] from [device], or creates the account with [fields] when no
@@ -69,38 +58,13 @@ Future<SignInResult> sendCode(
   DeviceProof device,
   Map<String, Object?> fields,
 ) async {
-  final address = contact.normalize(role, raw);
   final payload = SignUp.pendingSignUp(null, fields);
-  if (address == null || payload == null) {
-    return const SignInRefused(SignInRefusal.invalidInput);
-  }
-  final limits = [
-    (contact.callerLimit(role), AuthLimits.callerBucket()),
-    ...contact.limitsOf(role, address),
-  ];
-  if (await AuthLimits.firstLimited(limits) case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final runtime = AuthCapability.runtime;
-  final account = await contact.holder(role.name, address);
-  final purpose = account == null ? contact.signUpPurpose : contact.signInPurpose;
-  final (challenge, code) = await runtime.tokens.code(
-    role: role.name,
-    purpose: purpose,
-    target: address,
-    deviceKey: device.id,
-    accountId: account?.id,
-    payload: account == null ? payload : null,
+  final entry = kit.SignInEntry.sendCode(
+    contact == Contact.phone ? kit.SignInContact.phone : kit.SignInContact.email,
+    address: contact.normalize(role, raw),
+    isFieldsKept: payload != null,
   );
-  await contact.deliver(
-    runtime.messages,
-    role,
-    purpose,
-    address: address,
-    secret: code,
-    accountId: account?.id,
-  );
-  return ChallengeRequired(challenge);
+  return (await runSignIn(role, entry, device, payload: payload))!;
 }
 
 /// Confirms the [challenge] of [role] with [code], from the [device] it was
@@ -114,121 +78,17 @@ Future<SignInResult> sendCode(
 /// owner. A code sent to an address the account no longer holds opens
 /// nothing, and a sign-up whose address an account took in the meantime
 /// answers [SignInRefusal.unavailable].
+///
+/// An address proven here for the first time hands the account to the
+/// person who proved it, and removes what it gained before, its password
+/// included: its owner sets a new one through `passwords.set` if they
+/// want one. The sessions close once more after the proof is written, so
+/// that a sign-in of whoever made the account, under way meanwhile, keeps
+/// none. A sign-up asks the admission of the role again, since the account
+/// it answered for did not exist yet.
 Future<SignInResult> confirmCode(
   AuthClient role,
   String challenge,
   String code,
   DeviceProof device,
-) async {
-  if (await AuthLimits.firstLimited([
-        (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-      ])
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final token = await AuthCapability.runtime.tokens.spendCode(
-    PendingTokenId(challenge),
-    code,
-    role: role.name,
-    purposes: _codes,
-    deviceKey: device.id,
-  );
-  if (token == null) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  final contact = Contact.provedBy(token.purpose);
-  if (token.purpose == contact.signUpPurpose) {
-    return _signedUp(role, contact, token, device);
-  }
-  final accountId = token.accountId;
-  final account = accountId == null ? null : await accountTable.find(accountId);
-  if (account == null || account.role != role.name || contact.addressOf(account) != token.target) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  if (token.purpose == TokenPurpose.signIn) {
-    return openSession(
-      role,
-      account,
-      device,
-      check: DeviceCheck.proven,
-      method: 'password',
-    );
-  }
-  return openSession(
-    role,
-    await _proven(account, contact),
-    device,
-    check: DeviceCheck.proven,
-    method: contact.name,
-  );
-}
-
-/// The purposes of the codes that [confirmCode] spends.
-const Set<TokenPurpose> _codes = {
-  TokenPurpose.signIn,
-  TokenPurpose.signUp,
-  TokenPurpose.emailSignIn,
-  TokenPurpose.phoneSignIn,
-  TokenPurpose.phoneSignUp,
-};
-
-/// [account] with the address of [contact] counted as proven, since a
-/// code sent to it was just spent; it is as it was when already proven.
-///
-/// An address proven here for the first time hands the account to the
-/// person who proved it, and removes what it gained before, its password
-/// included ([claimAccount]): its owner sets a new one through
-/// `passwords.set` if they want one. The sessions close once more after
-/// the proof is written, so that a sign-in of whoever made the account,
-/// under way meanwhile, keeps none: it either sees the proof once its
-/// session is written, or loses its session here.
-Future<Account> _proven(Account account, Contact contact) async {
-  if (contact.provenAt(account) != null) return account;
-  await claimAccount(account.id);
-  final proven = switch (await contact.markProven(account, Clock.now())) {
-    Written(value: [final row, ...]) => row,
-    _ => account,
-  };
-  await AuthCapability.runtime.sessions.revokeAll(account.id);
-  return proven;
-}
-
-/// Creates the account of the sign-up [token] of [contact] whose code was
-/// just spent from [device], with the address the code proved, and the
-/// password and fields the sign-up left waiting.
-///
-/// The admission of the role is asked again, since the account it answered
-/// for did not exist yet.
-Future<SignInResult> _signedUp(
-  AuthClient role,
-  Contact contact,
-  PendingToken token,
-  DeviceProof device,
-) async {
-  final pending = jsonDecode(token.payload ?? '{}');
-  final (password, fields) = switch (pending) {
-    {'password': final String hash, 'fields': final Map<String, Object?> f} => (
-      hash,
-      f,
-    ),
-    {'fields': final Map<String, Object?> f} => (null, f),
-    _ => (null, const <String, Object?>{}),
-  };
-  final account = contact.newAccount(
-    AccountId(Identifier.next()),
-    role.name,
-    token.target,
-    Clock.now(),
-  );
-  if (await role.admission(account) case NotAdmitted(:final reason)) {
-    return SignInRefused(SignInRefusal.notAdmitted, detail: reason);
-  }
-  return createAccount(
-    role,
-    account,
-    password == null ? null : NewCredential('password', secret: password),
-    device,
-    fields,
-    password == null ? contact.name : 'password',
-  );
-}
+) async => (await runSignIn(role, const kit.SignInEntry.confirm(), device, challenge: challenge, secret: code))!;

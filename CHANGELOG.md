@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.1.5
+
+- The order of the checks of a sign-in runs in the engine at `engine-v1.22.0`: a password, an
+  email or SMS code sent or confirmed, the second factor of an authenticator app, and the last
+  steps every way in shares (ban, admission of the role, second factor, device, session, and the
+  account read again once the session is written). The engine names each step and `auth` does
+  it: the limiters, the tables, the hasher, the codes, the messages and the session. The public
+  API, the rows, the messages and the answers do not change.
+- A ticket of a second factor whose payload is not JSON now fails before the ban is read rather
+  than after the notices; `auth` writes that payload itself, so no ticket it issued is concerned.
+- `fiber_observable` ^2.1.0, its latest version.
+
 ## 4.1.4
 
 - The engine at `engine-v1.21.0`, which also keeps the deliveries of the webhooks that

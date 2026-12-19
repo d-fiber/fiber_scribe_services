@@ -27,19 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
+import 'package:engine/kit.dart' as kit;
 
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
-import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../device/device_proof.dart';
-import '../../limits/auth_limits.dart';
-import '../../message/mail/auth_notice.dart';
-import '../../session/session_opening.dart';
 import '../../sign_in/sign_in_result.dart';
-import '../../tables/gen/database.dart';
-import '../../token/token_purpose.dart';
+import '../../sign_in/sign_in_steps.dart';
 
 /// Gives the second factor [code] for the ticket [challenge] of [role],
 /// from the [device] that holds it, and answers how the sign-in ended.
@@ -59,70 +52,17 @@ import '../../token/token_purpose.dart';
 /// session opens; an unknown device is trusted, the second factor being a
 /// stronger proof than a code by email, and its owner gets the notice of a
 /// new device. A recovery code spent sends the notice
-/// [AuthNoticeKind.recoveryCodeUsed], and a confirmed app
-/// [AuthNoticeKind.mfaEnabled].
+/// `AuthNoticeKind.recoveryCodeUsed`, and a confirmed app
+/// `AuthNoticeKind.mfaEnabled`.
 Future<SignInResult> confirmSecondFactor(
   AuthClient role,
   String challenge,
   String code,
   DeviceProof device,
-) async {
-  if (await AuthLimits.firstLimited([
-        (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-      ])
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final runtime = AuthCapability.runtime;
-  final token = await runtime.tokens.checkTicket(
-    challenge,
-    role: role.name,
-    purposes: const {TokenPurpose.secondFactor, TokenPurpose.mfaEnrollment},
-    deviceKey: device.id,
-  );
-  final accountId = token?.accountId;
-  final account = accountId == null ? null : await accountTable.find(accountId);
-  if (token == null || account == null || account.role != role.name) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  final limit = AuthLimits.secondFactor(role.name);
-  final bucket = AuthLimits.accountBucket(account.id);
-  if (await RateLimiter.port(limit, bucket) case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final enrolling = token.purpose == TokenPurpose.mfaEnrollment;
-  final factors = runtime.factors;
-  final byApp = enrolling ? await factors.confirm(account.id, code) : await factors.verify(account.id, code);
-  final byRecovery = !byApp && !enrolling && await factors.spendRecoveryCode(account.id, code);
-  if (!byApp && !byRecovery) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  await RateLimiter.refundPort(limit, bucket);
-  if (!await runtime.tokens.remove(token.id)) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  if (await refusalOf(role, account) case final refused?) return refused;
-  final recoveryCodes = enrolling ? await factors.newRecoveryCodes(account.id) : null;
-  if (enrolling) {
-    await runtime.messages.notify(role, account, AuthNoticeKind.mfaEnabled);
-  }
-  if (byRecovery) {
-    await runtime.messages.notify(
-      role,
-      account,
-      AuthNoticeKind.recoveryCodeUsed,
-    );
-  }
-  final method = switch (jsonDecode(token.payload ?? '{}')) {
-    {'method': final String method} => method,
-    _ => 'password',
-  };
-  return completeSession(
-    role,
-    account,
-    device,
-    check: DeviceCheck.notice,
-    method: method,
-    recoveryCodes: recoveryCodes,
-  );
-}
+) async => (await runSignIn(
+  role,
+  const kit.SignInEntry.secondFactor(),
+  device,
+  challenge: challenge,
+  secret: code,
+))!;
