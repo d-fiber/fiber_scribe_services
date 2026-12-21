@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0.0
+
+- **Breaking:** takes `fiber_observable` 3.0.0, which this package exports. `ObservableBoolean` and
+  `ObservableBooleanOrNull` are set with `set(bool)` in place of `setTrue()` and `setFalse()`.
+  Migration: run `dart fix --apply`, which writes `set(true)` and `set(false)`, or replace the calls
+  by hand.
+
 ## 4.1.8
 
 - The engine at `engine-v1.25.0`, which also orders the checks of the authentication middlewares

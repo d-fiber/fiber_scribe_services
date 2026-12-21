@@ -232,9 +232,9 @@ abstract final class ServicesStartup {
   static void _mark({required bool isReady}) {
     _startup.mark(isReady: isReady);
     if (isReady) {
-      _isInitialized.setTrue();
+      _isInitialized.set(true);
     } else {
-      _isInitialized.setFalse();
+      _isInitialized.set(false);
     }
   }
 
