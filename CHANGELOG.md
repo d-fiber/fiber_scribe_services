@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.1
+
+- Requires `fiber_observable` 3.0.1 or later, its latest version.
+
 ## 5.0.0
 
 - **Breaking:** takes `fiber_observable` 3.0.0, which this package exports. `ObservableBoolean` and
