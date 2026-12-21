@@ -82,7 +82,9 @@ final class Service {
   ///
   /// `@Service(name: 'mailer')` on a `TransactionalMailService` gives
   /// `Services.mail.mailer` rather than `Services.mail.transactionalMail`.
-  /// It is a lowerCamelCase name, or `scribe generate` refuses it.
+  /// It is written in snake_case, and its lowerCamelCase form is the
+  /// getter: `@Service(name: 'bulk_mailer')` gives `Services.mail.bulkMailer`.
+  /// `scribe generate` refuses another form, such as `'bulkMailer'`.
   final String? name;
 
   /// Whether the service is created the first time its getter is read,
