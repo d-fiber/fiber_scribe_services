@@ -117,7 +117,7 @@ final class ServiceScope {
   Future<void> _initialize(CreateServices create, {required int run}) async {
     try {
       await create();
-      if (ScopeLifecycle.settle(isFailed: false) == ScopeSettled.ready) _isInitialized.setTrue();
+      if (ScopeLifecycle.settle(isFailed: false) == ScopeSettled.ready) _isInitialized.set(true);
     } on Object {
       if (ScopeLifecycle.settle(isFailed: true) == ScopeSettled.release) {
         try {
@@ -136,7 +136,7 @@ final class ServiceScope {
   /// Empties every slot, then releases the services that were created, the
   /// last created first, as the engine orders them.
   Future<void> _release() {
-    _isInitialized.setFalse();
+    _isInitialized.set(false);
     final disposes = [for (final index in _lifecycle.release()) ?_slots[index].disposer];
     for (final slot in _slots) {
       slot.empty();
