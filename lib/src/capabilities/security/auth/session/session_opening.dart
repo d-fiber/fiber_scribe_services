@@ -115,26 +115,6 @@ Future<SignInResult> openSession(
   account: account,
 ))!;
 
-/// The ban, the admission of the role, the device and the session of
-/// [account], whose way in asks no second factor, as [openSession] does
-/// them.
-///
-/// ```dart
-/// final result = await enterSession(role, account, device, check: DeviceCheck.notice, method: 'passkey');
-/// ```
-Future<SignInResult> enterSession(
-  AuthClient role,
-  Account account,
-  DeviceProof device, {
-  required DeviceCheck check,
-  required String method,
-}) async => (await runSignIn(
-  role,
-  kit.SignInEntry.enter(signInAccount(account)!, check: _check(check), method: method),
-  device,
-  account: account,
-))!;
-
 /// The second factor [account] must give before a session of [role] opens
 /// on [device], or null when it needs none, as [openSession] asks it.
 Future<SignInResult?> secondFactorGate(

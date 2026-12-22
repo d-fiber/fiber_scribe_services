@@ -27,11 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../auth_client.dart';
 import '../auth_settings.dart';
 import '../credential/mfa/factors.dart';
 import '../credential/passkey/passkey_store.dart';
-import '../credential/passkey/webauthn/webauthn.dart';
 import '../credential/password/breached_passwords.dart';
 import '../credential/password/password_hasher.dart';
 import '../credential/provider/apple/apple_tokens.dart';
@@ -123,22 +124,21 @@ final class AuthRuntime {
   /// The passkeys.
   final PasskeyStore passkeys = PasskeyStore();
 
-  /// The checks of WebAuthn for the domain of the settings, or null when
-  /// the project serves no passkey.
-  late final WebAuthn? _webauthn = switch (settings.passkeyRpId) {
-    final rpId? => WebAuthn(rpId: rpId, origins: settings.passkeyOrigins),
+  /// The domain of the passkeys and the origins of the settings, or null
+  /// when the project serves no passkey.
+  late final kit.PasskeyDomain? passkeyDomain = switch (settings.passkeyRpId) {
+    final rpId? => kit.PasskeyDomain(rpId, origins: settings.passkeyOrigins.toList()),
     null => null,
   };
 
-  /// The checks of WebAuthn for the domain of the settings.
+  /// The domain of the passkeys and the origins of the settings.
   ///
   /// Throws a [StateError] when the project serves no passkey, having
   /// neither `PASSKEY_RP_ID` nor `PUBLIC_URL`.
-  WebAuthn get webauthn =>
-      _webauthn ??
-      (throw StateError(
-        'The project serves no passkey: set PASSKEY_RP_ID or PUBLIC_URL.',
-      ));
+  kit.PasskeyDomain get webauthn => passkeyDomain ?? (throw unserved());
+
+  /// The error of a call about passkeys in a project that serves none.
+  static StateError unserved() => StateError('The project serves no passkey: set PASSKEY_RP_ID or PUBLIC_URL.');
 
   /// The name authenticator apps show for [role]: its own, the host of
   /// the application, or the name of the role.

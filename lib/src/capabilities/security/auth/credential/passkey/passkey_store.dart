@@ -27,11 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../clients/postgres/table/write/write_result.dart';
+import '../../../../../process/policy/policy.dart';
 import '../../../../../types/values/clock.dart';
 import '../../../../../types/values/identifier.dart';
 import '../../tables/gen/database.dart';
-import 'webauthn/webauthn.dart';
 
 /// The passkeys of the accounts, as `__passkeys__` keeps them.
 ///
@@ -41,19 +43,20 @@ import 'webauthn/webauthn.dart';
 /// original is refused at its first use after the other.
 ///
 /// ```dart
-/// final passkey = await store.add(accountId, data, name: 'Phone');
-/// await store.used(passkey, signCount: 12); // true
+/// final passkey = await store.add(accountId, checked, name: 'Phone');
+/// await store.used(passkey!.id, signCount: 12, isCounted: true); // true
 /// ```
 final class PasskeyStore {
-  /// The most passkeys one account keeps.
-  static const int perAccount = 20;
+  /// The most passkeys one account keeps, `passkeys.per_account` of the
+  /// policy.
+  static int get perAccount => Policy.count('passkeys.per_account');
 
-  /// Keeps the passkey [data] carries for [accountId], named [name], and
+  /// Keeps the passkey [checked] for [accountId], named [name], and
   /// answers it, or null when its credential is already registered or the
   /// account holds [perAccount] passkeys.
   Future<Passkey?> add(
     AccountId accountId,
-    AuthenticatorData data, {
+    kit.NewPasskey checked, {
     String? name,
   }) async {
     if ((await of(accountId)).length >= perAccount) return null;
@@ -61,12 +64,12 @@ final class PasskeyStore {
       PasskeyDraft(
         id: PasskeyId(Identifier.next()),
         accountId: accountId,
-        credentialId: data.credentialId!,
-        publicKey: data.encodedKey!,
-        algorithm: data.key!.algorithm,
-        signCount: data.signCount,
+        credentialId: checked.credentialId,
+        publicKey: checked.publicKey,
+        algorithm: checked.algorithm,
+        signCount: checked.signCount,
         name: name,
-        backedUp: data.isBackedUp,
+        backedUp: checked.isBackedUp,
       ),
     );
     return switch (written) {
@@ -78,20 +81,19 @@ final class PasskeyStore {
   /// The passkey of the credential [credentialId], or null.
   Future<Passkey?> byCredential(String credentialId) => passkeyTable.findByCredentialId(credentialId);
 
-  /// Records a use of [passkey] that signed [signCount], and answers
-  /// whether the count is believable.
+  /// Records a use of the passkey [id] that signed [signCount], and
+  /// answers whether the count is believable.
   ///
-  /// A passkey that counts must sign a count above the last one: one that
-  /// does not means a copy of it signed in between. Most synced passkeys
-  /// sign zero every time, which is accepted. The new count is written in
-  /// the same statement that compares it, so two uses at once cannot both
-  /// pass with one count.
-  Future<bool> used(Passkey passkey, {required int signCount}) async {
-    final counts = signCount > 0 || passkey.signCount > 0;
+  /// When [isCounted], the count kept must be below [signCount]: one that
+  /// is not means a copy of the passkey signed in between. Most synced
+  /// passkeys sign zero every time, and are not counted. The new count is
+  /// written in the same statement that compares it, so two uses at once
+  /// cannot both pass with one count.
+  Future<bool> used(PasskeyId id, {required int signCount, required bool isCounted}) async {
     final written = await passkeyTable
         .where((o) {
-          o.id.eq(passkey.id);
-          if (counts) o.signCount.lt(signCount);
+          o.id.eq(id);
+          if (isCounted) o.signCount.lt(signCount);
           return o;
         })
         .update((o) => o.signCount(signCount)..lastUsedAt(Clock.now()));
