@@ -30,9 +30,9 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:engine/kit.dart' show totpCode;
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/rate_limit/drivers/valkey_rate_limiter.dart';
-import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/mfa/totp.dart';
 import 'package:fiber_scribe_services/src/capabilities/security/auth/message/mail/auth_emails.dart';
 import 'package:fiber_scribe_services/src/capabilities/security/auth/message/mail/notice_emails.dart';
 import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
@@ -264,7 +264,7 @@ Future<String> issuedNonce(AuthClient role, DeviceProof device) async =>
 /// ```dart
 /// await user.mfa.confirmTotp(caller, totpCodeOf(started.secret, clock.now()));
 /// ```
-String totpCodeOf(String secret, DateTime at) => Totp.codeAt(_base32(secret), Totp.stepAt(at));
+String totpCodeOf(String secret, DateTime at) => totpCode(_base32(secret), at.millisecondsSinceEpoch ~/ 30000);
 
 /// The bytes [text] holds in the base32 of RFC 4648, without padding.
 List<int> _base32(String text) {

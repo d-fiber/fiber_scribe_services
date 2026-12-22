@@ -28,7 +28,6 @@
 // in legal action.
 
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
-import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/mfa/totp.dart';
 import 'package:fiber_scribe_services/testing.dart';
 
 import '../../support/auth_harness.dart';
@@ -83,7 +82,7 @@ void main() {
             )
             as RecoveryCodesIssued;
     expect(issued.codes, hasLength(10));
-    clock.advance(Totp.period);
+    clock.advance(const Duration(seconds: 30));
     return started.secret;
   }
 
@@ -217,7 +216,7 @@ void main() {
               )
               as SignedIn;
       expect(opened.recoveryCodes, hasLength(10));
-      clock.advance(Totp.period);
+      clock.advance(const Duration(seconds: 30));
       expect(
         await asRequest(
           () => staff.signIn.password(

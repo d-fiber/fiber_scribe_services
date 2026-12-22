@@ -27,15 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../types/scope/caller.dart';
 import '../../../../../types/values/identifier.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
-import '../../account/caller_account.dart';
 import '../../account/change/account_change.dart';
+import '../../account/change/change_steps.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
-import '../../limits/auth_limits.dart';
 import '../../message/mail/auth_notice.dart';
 import '../../tables/gen/database.dart';
 
@@ -69,25 +68,7 @@ final class RoleMfa {
   /// account that already has a confirmed app answers
   /// [ChangeRefusal.unavailable]: its owner removes the old one first, so
   /// that a stolen session cannot swap the app for its own.
-  Future<AccountChange> enrollTotp(AuthenticatedCaller caller) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    if (!await runtime.sessions.isRecent(session, account.id)) {
-      return const ChangeRefused(ChangeRefusal.reauthenticationRequired);
-    }
-    if (await runtime.factors.enabled(account.id)) {
-      return const ChangeRefused(ChangeRefusal.unavailable);
-    }
-    final (secret, uri) = await runtime.factors.start(
-      account,
-      issuer: runtime.issuerOf(role),
-    );
-    return TotpStarted(secret: secret, uri: uri);
-  }
+  Future<AccountChange> enrollTotp(AuthenticatedCaller caller) => runChange(role, caller, kit.ChangeEntry.enrollApp);
 
   /// Confirms the app [enrollTotp] started with its first [code], and
   /// answers its recovery codes, shown once ([RecoveryCodesIssued]).
@@ -97,55 +78,22 @@ final class RoleMfa {
   /// each code is counted before it is checked and given back when it is
   /// right, so codes sent at once are bounded too. The owner receives the
   /// notice [AuthNoticeKind.mfaEnabled].
-  Future<AccountChange> confirmTotp(
-    AuthenticatedCaller caller,
-    String code,
-  ) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, _) = found;
-    final limit = AuthLimits.secondFactor(role.name);
-    final bucket = AuthLimits.accountBucket(account.id);
-    if (await RateLimiter.port(limit, bucket) case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final runtime = AuthCapability.runtime;
-    if (!await runtime.factors.confirm(account.id, code)) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    await RateLimiter.refundPort(limit, bucket);
-    final codes = await runtime.factors.newRecoveryCodes(account.id);
-    await runtime.messages.notify(role, account, AuthNoticeKind.mfaEnabled);
-    return RecoveryCodesIssued(codes);
-  }
+  Future<AccountChange> confirmTotp(AuthenticatedCaller caller, String code) =>
+      runChange(role, caller, kit.ChangeEntry.confirmApp, code: code);
 
   /// Removes the app and the recovery codes of the account of [caller].
   ///
   /// An account without an app answers [ChangeRefusal.invalidInput]. In a
   /// role that requires a second factor, the next sign-in asks for a new
   /// app. The owner receives the notice [AuthNoticeKind.mfaDisabled].
-  Future<AccountChange> disable(AuthenticatedCaller caller) async {
-    final (account, refused) = await _recent(caller);
-    if (account == null) return refused!;
-    final runtime = AuthCapability.runtime;
-    await runtime.factors.remove(account.id);
-    await runtime.messages.notify(role, account, AuthNoticeKind.mfaDisabled);
-    return const Changed();
-  }
+  Future<AccountChange> disable(AuthenticatedCaller caller) => runChange(role, caller, kit.ChangeEntry.removeApp);
 
   /// Replaces the recovery codes of the account of [caller], and answers
   /// the new ones, shown once ([RecoveryCodesIssued]).
   ///
   /// An account without an app answers [ChangeRefusal.invalidInput].
-  Future<AccountChange> newRecoveryCodes(AuthenticatedCaller caller) async {
-    final (account, refused) = await _recent(caller);
-    if (account == null) return refused!;
-    return RecoveryCodesIssued(
-      await AuthCapability.runtime.factors.newRecoveryCodes(account.id),
-    );
-  }
+  Future<AccountChange> newRecoveryCodes(AuthenticatedCaller caller) =>
+      runChange(role, caller, kit.ChangeEntry.newRecoveryCodes);
 
   /// Whether [accountId], of this role, has a confirmed app; false for an
   /// account of another role, and for an identifier that is not one scribe
@@ -165,25 +113,4 @@ final class RoleMfa {
   /// segment a route passes as it came, names none, without a query.
   Future<bool> _ofRole(AccountId accountId) async =>
       Identifier.isValid(accountId) && (await accountTable.find(accountId))?.role == role.name;
-
-  /// The account of [caller] when its session is recent and it has a
-  /// confirmed app, or no account and the refusal that says why not.
-  Future<(Account?, ChangeRefused?)> _recent(AuthenticatedCaller caller) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return (null, const ChangeRefused(ChangeRefusal.invalidCredentials));
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    if (!await runtime.sessions.isRecent(session, account.id)) {
-      return (
-        null,
-        const ChangeRefused(ChangeRefusal.reauthenticationRequired),
-      );
-    }
-    if (!await runtime.factors.enabled(account.id)) {
-      return (null, const ChangeRefused(ChangeRefusal.invalidInput));
-    }
-    return (account, null);
-  }
 }
