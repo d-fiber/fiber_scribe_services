@@ -57,7 +57,7 @@ import 'provider_way.dart';
 import 'sign_in_result.dart';
 
 /// The journal of `auth`, which names a password hashed again with the
-/// current parameters.
+/// current parameters, and a passkey whose counter went back.
 const Logger _log = Logger('auth');
 
 /// The purposes of the codes a confirmation spends.
@@ -332,6 +332,35 @@ final class _SignInRun {
         return way!.create();
       case kit.SignInDropStep():
         await way!.drop();
+      case kit.SignInSpendChallengeStep(:final challenge):
+        final spent = await runtime.tokens.spendChallenge(
+          challenge,
+          role: role.name,
+          purpose: TokenPurpose.passkeySignIn,
+          deviceKey: device.id,
+        );
+        return kit.SignInAnswer.whether(isTrue: spent != null);
+      case kit.SignInFindPasskeyStep(:final credential):
+        final passkey = await runtime.passkeys.byCredential(credential);
+        return kit.SignInAnswer.passkey(
+          passkey == null
+              ? null
+              : kit.SignInPasskey(
+                  passkey.id,
+                  account: passkey.accountId,
+                  publicKey: passkey.publicKey,
+                  signCount: passkey.signCount,
+                ),
+        );
+      case kit.SignInUsePasskeyStep(:final passkey, :final signCount, :final isCounted):
+        return kit.SignInAnswer.whether(
+          isTrue: await runtime.passkeys.used(PasskeyId(passkey), signCount: signCount, isCounted: isCounted),
+        );
+      case kit.SignInCopiedPasskeyStep(:final account, :final passkey):
+        _log.warning(
+          'passkey counter went back, a copy may be in use',
+          fields: {'account': account, 'passkey': passkey},
+        );
       case kit.SignInLastStep():
         throw StateError('A last step of a sign-in is not an intermediate one: $step.');
     }
@@ -412,6 +441,17 @@ final class _SignInRun {
         );
       case kit.SignInCreatedStep():
         return way!.created;
+      case kit.SignInUnservedStep():
+        throw AuthRuntime.unserved();
+      case kit.SignInPasskeyChallengeStep():
+        final challenge = await runtime.tokens.challenge(
+          role: role.name,
+          purpose: TokenPurpose.passkeySignIn,
+          deviceKey: device.id,
+        );
+        return PasskeyChallenge(
+          jsonDecode(kit.passkeySignInOptions(challenge, rpId: runtime.webauthn.rpId)) as Map<String, Object?>,
+        );
     }
   }
 

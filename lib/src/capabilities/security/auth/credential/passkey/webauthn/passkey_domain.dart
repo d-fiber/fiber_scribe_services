@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../../process/config/environment.dart';
 import '../../../../../../types/errors/programming_error.dart';
 
@@ -46,29 +48,31 @@ import '../../../../../../types/errors/programming_error.dart';
   final rpId =
       environment.get<String?>('PASSKEY_RP_ID')?.trim().toLowerCase() ??
       (appUrl == null || appUrl.host.isEmpty ? null : appUrl.host);
-  if (rpId == null) return (null, const {});
-  if (!RegExp(
-    r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$',
-  ).hasMatch(rpId)) {
-    throw ConfigurationError.invalid(
-      'PASSKEY_RP_ID',
-      'a host name, such as example.com',
-    );
+  switch (kit.passkeyRpId(rpId)) {
+    case kit.PasskeyRpId.none:
+      return (null, const {});
+    case kit.PasskeyRpId.invalid:
+      throw ConfigurationError.invalid(
+        'PASSKEY_RP_ID',
+        'a host name, such as example.com',
+      );
+    case kit.PasskeyRpId.hostName:
+      break;
   }
   final listed = environment.get<List<String>>('PASSKEY_ORIGINS', fallback: const []).toSet();
   final origins = listed.isNotEmpty ? listed : {if (appUrl != null && appUrl.host.isNotEmpty) appUrl.origin};
-  for (final origin in origins) {
-    if (origin.startsWith('android:apk-key-hash:')) continue;
-    final uri = Uri.tryParse(origin);
-    final host = uri?.host ?? '';
-    final local = host == 'localhost' || host == '127.0.0.1';
-    final secure = uri?.scheme == 'https' || (uri?.scheme == 'http' && local);
-    if (!secure || !(host == rpId || host.endsWith('.$rpId'))) {
-      throw ConfigurationError.invalid(
-        'PASSKEY_ORIGINS',
-        'https origins on PASSKEY_RP_ID or under it',
-      );
-    }
+  final read = [
+    for (final origin in origins)
+      switch (Uri.tryParse(origin)) {
+        final uri? => kit.PasskeyOrigin(origin, scheme: uri.scheme, host: uri.host),
+        null => kit.PasskeyOrigin(origin, scheme: '', host: ''),
+      },
+  ];
+  if (!kit.passkeyOriginsHold(rpId!, origins: read)) {
+    throw ConfigurationError.invalid(
+      'PASSKEY_ORIGINS',
+      'https origins on PASSKEY_RP_ID or under it',
+    );
   }
   return (rpId, origins);
 }

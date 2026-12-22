@@ -29,6 +29,8 @@
 
 import 'dart:convert';
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../types/scope/caller.dart';
 import '../../../../../types/values/identifier.dart';
 import '../../../../primitives/rate_limit/rate_decision.dart';
@@ -36,12 +38,12 @@ import '../../account/caller_account.dart';
 import '../../account/change/account_change.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
-import '../../crypto/encoding/base64_url.dart';
 import '../../limits/auth_limits.dart';
 import '../../message/mail/auth_notice.dart';
+import '../../runtime/auth_runtime.dart';
 import '../../tables/gen/database.dart';
 import '../../token/token_purpose.dart';
-import 'webauthn/passkey_response.dart';
+import 'passkey_sign_in.dart';
 
 /// The passkeys of the accounts of one role, which their owners add from a
 /// session, list and remove.
@@ -101,30 +103,16 @@ final class RolePasskeys {
       deviceKey: session,
       accountId: account.id,
     );
-    final label = account.email ?? account.phone ?? account.id;
-    return PasskeyCreation({
-      'challenge': challenge,
-      'rp': {'id': webauthn.rpId, 'name': runtime.issuerOf(role)},
-      'user': {
-        'id': encodeBase64Url(utf8.encode(account.id)),
-        'name': label,
-        'displayName': label,
-      },
-      'pubKeyCredParams': [
-        {'type': 'public-key', 'alg': -7},
-        {'type': 'public-key', 'alg': -257},
-      ],
-      'timeout': TokenPurpose.passkeyRegistration.lifetime.inMilliseconds,
-      'attestation': 'none',
-      'authenticatorSelection': {
-        'residentKey': 'required',
-        'requireResidentKey': true,
-        'userVerification': 'required',
-      },
-      'excludeCredentials': [
-        for (final passkey in await runtime.passkeys.of(account.id)) {'type': 'public-key', 'id': passkey.credentialId},
-      ],
-    });
+    final options = kit.passkeyCreationOptions(
+      challenge,
+      rpId: webauthn.rpId,
+      rpName: runtime.issuerOf(role),
+      account: account.id,
+      email: account.email,
+      phone: account.phone,
+      excluded: [for (final passkey in await runtime.passkeys.of(account.id)) passkey.credentialId],
+    );
+    return PasskeyCreation(jsonDecode(options) as Map<String, Object?>);
   }
 
   /// Adds the passkey [credential] made for the challenge of
@@ -147,28 +135,35 @@ final class RolePasskeys {
       return const ChangeRefused(ChangeRefusal.invalidCredentials);
     }
     final (account, session) = found;
-    if (name != null && (name.isEmpty || name.length > 64)) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
     final runtime = AuthCapability.runtime;
-    final webauthn = runtime.webauthn;
-    final response = PasskeyResponse.read(credential);
-    final challenge = response == null ? null : webauthn.challengeOf(response.clientData, 'webauthn.create');
-    final token = challenge == null
-        ? null
-        : await runtime.tokens.spendChallenge(
-            challenge,
-            role: role.name,
-            purpose: TokenPurpose.passkeyRegistration,
-            deviceKey: session,
-          );
-    final attested = response?.attestationObject;
-    final authenticatorData = attested == null ? null : webauthn.attestedData(attested);
-    final data = authenticatorData == null ? null : webauthn.authenticatorData(authenticatorData);
-    if (token == null || token.accountId != account.id || data == null || data.credentialId != response!.id) {
+    final json = passkeyJson(credential);
+    final opened = kit.passkeyRegistrationOpen(json, domain: runtime.passkeyDomain, name: name);
+    switch (opened.opening) {
+      case kit.PasskeyOpening.invalidName:
+        return const ChangeRefused(ChangeRefusal.invalidInput);
+      case kit.PasskeyOpening.unserved:
+        throw AuthRuntime.unserved();
+      case kit.PasskeyOpening.unsigned:
+        return const ChangeRefused(ChangeRefusal.invalidCredentials);
+      case kit.PasskeyOpening.signed:
+        break;
+    }
+    final token = await runtime.tokens.spendChallenge(
+      opened.challenge!,
+      role: role.name,
+      purpose: TokenPurpose.passkeyRegistration,
+      deviceKey: session,
+    );
+    final checked = kit.passkeyRegistrationCheck(
+      json,
+      domain: runtime.webauthn,
+      tokenAccount: token?.accountId,
+      account: account.id,
+    );
+    if (checked == null) {
       return const ChangeRefused(ChangeRefusal.invalidCredentials);
     }
-    if (await runtime.passkeys.add(account.id, data, name: name) == null) {
+    if (await runtime.passkeys.add(account.id, checked, name: name) == null) {
       return const ChangeRefused(ChangeRefusal.unavailable);
     }
     await runtime.messages.notify(role, account, AuthNoticeKind.passkeyAdded);

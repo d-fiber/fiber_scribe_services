@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.0.1
+
+- The sign-in by passkey and its options run in the order the engine decides (`engine-v1.26.0`):
+  the caller's limiter, the reading of the answer, the challenge, its spending, the passkey, the
+  account, the user handle, the signature and the counter. The reading of the answer, the
+  options, the checks of a new passkey, the domain and origins of `PASSKEY_RP_ID` and
+  `PASSKEY_ORIGINS`, and the cap of 20 passkeys per account (`passkeys.per_account`) come from the
+  engine too. The answers, the refusals, the rows and the journal line of a counter that went back
+  do not change.
+
 ## 6.0.0
 
 - **Breaking:** `AwsSigner` is removed from `package:fiber_scribe_services/backend.dart`. It only

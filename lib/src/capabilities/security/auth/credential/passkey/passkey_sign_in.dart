@@ -31,22 +31,11 @@ import 'dart:convert';
 
 import 'package:engine/kit.dart' as kit;
 
-import '../../../../../process/logging/logger.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
-import '../../crypto/encoding/base64_url.dart';
 import '../../device/device_proof.dart';
-import '../../limits/auth_limits.dart';
-import '../../session/session_opening.dart';
 import '../../sign_in/sign_in_result.dart';
-import '../../tables/gen/database.dart';
-import '../../token/token_purpose.dart';
-import 'encoding/cose_key.dart';
-import 'webauthn/passkey_response.dart';
-
-/// The journal of `auth`, which names a passkey whose counter went back.
-const Logger _log = Logger('auth');
+import '../../sign_in/sign_in_steps.dart';
 
 /// The options a passkey of [role] needs to sign in from [device]
 /// ([PasskeyChallenge]), with a challenge of five minutes held by the
@@ -60,28 +49,11 @@ const Logger _log = Logger('auth');
 Future<SignInResult> passkeyOptionsOf(
   AuthClient role,
   DeviceProof device,
-) async {
-  if (await AuthLimits.firstLimited([
-        (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-      ])
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final runtime = AuthCapability.runtime;
-  final webauthn = runtime.webauthn;
-  final challenge = await runtime.tokens.challenge(
-    role: role.name,
-    purpose: TokenPurpose.passkeySignIn,
-    deviceKey: device.id,
-  );
-  return PasskeyChallenge({
-    'challenge': challenge,
-    'rpId': webauthn.rpId,
-    'timeout': TokenPurpose.passkeySignIn.lifetime.inMilliseconds,
-    'userVerification': 'required',
-    'allowCredentials': const <Object?>[],
-  });
-}
+) async => (await runSignIn(
+  role,
+  kit.SignInEntry.passkeyOptions(isServed: AuthCapability.runtime.passkeyDomain != null),
+  device,
+))!;
 
 /// Signs in to [role] with the passkey [credential], the JSON of
 /// `PublicKeyCredential.toJSON()` answering [passkeyOptionsOf], from
@@ -97,66 +69,18 @@ Future<SignInResult> passkeyOptionsOf(
 /// signs one sign-in at most. Then come the ban and the condition of the
 /// role, and the session, with no second factor asked, since the passkey
 /// verified its user; an unknown device is trusted, and its owner gets the
-/// notice of a new device.
+/// notice of a new device. Throws a [StateError] when the project serves
+/// no passkey.
 Future<SignInResult> signInWithPasskey(
   AuthClient role,
   Map<String, Object?> credential,
   DeviceProof device,
-) async {
-  if (await AuthLimits.firstLimited([
-        (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-      ])
-      case final Limited limited) {
-    return SignInRefused.limited(limited);
-  }
-  final runtime = AuthCapability.runtime;
-  final webauthn = runtime.webauthn;
-  final response = PasskeyResponse.read(credential);
-  final challenge = response == null ? null : webauthn.challengeOf(response.clientData, 'webauthn.get');
-  final token = challenge == null
-      ? null
-      : await runtime.tokens.spendChallenge(
-          challenge,
-          role: role.name,
-          purpose: TokenPurpose.passkeySignIn,
-          deviceKey: device.id,
-        );
-  final passkey = token == null ? null : await runtime.passkeys.byCredential(response!.id);
-  final account = passkey == null ? null : await accountTable.find(passkey.accountId);
-  final authenticatorData = response?.authenticatorData;
-  final signature = response?.signature;
-  if (account == null ||
-      account.role != role.name ||
-      authenticatorData == null ||
-      signature == null ||
-      !_sameUser(response!.userHandle, account.id)) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  final data = webauthn.authenticatorData(authenticatorData);
-  final key = CoseKey.parse(decodeBase64Url(passkey!.publicKey));
-  final signed = [
-    ...authenticatorData,
-    ...kit.sha256Digest(response.clientData),
-  ];
-  if (data == null || key == null || !key.verifies(signed, signature)) {
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  if (!await runtime.passkeys.used(passkey, signCount: data.signCount)) {
-    _log.warning(
-      'passkey counter went back, a copy may be in use',
-      fields: {'account': account.id, 'passkey': passkey.id},
-    );
-    return const SignInRefused(SignInRefusal.invalidCredentials);
-  }
-  return enterSession(
-    role,
-    account,
-    device,
-    check: DeviceCheck.notice,
-    method: 'passkey',
-  );
-}
+) async => (await runSignIn(
+  role,
+  kit.SignInEntry.passkey(AuthCapability.runtime.passkeyDomain, credential: passkeyJson(credential)),
+  device,
+))!;
 
-/// Whether [userHandle], when the passkey sent one, names [accountId].
-bool _sameUser(List<int>? userHandle, AccountId accountId) =>
-    userHandle == null || utf8.decode(userHandle, allowMalformed: true) == accountId;
+/// [credential] in JSON, where a value JSON cannot hold reads as a list,
+/// which no field of a passkey accepts.
+String passkeyJson(Map<String, Object?> credential) => jsonEncode(credential, toEncodable: (_) => const <Object?>[]);
