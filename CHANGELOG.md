@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.0.2
+
+- The authenticator apps and the recovery codes run on the engine (`engine-v1.27.0`): the secret
+  of an app and the recovery codes are drawn from the randomness of the system by the engine,
+  which seals the secret, writes its address, judges a code (its state, its window and the replay
+  guard) and reads and hashes a recovery code as typed. Starting, confirming and removing an app
+  and making new recovery codes run in the order the engine decides: the caller and its session,
+  the account, a recent session, the limiter of the second factors and the app. The answers, the
+  refusals, the notices and the rows do not change, and the number of recovery codes (10) comes
+  from the engine (`mfa.recovery_codes`).
+
 ## 6.0.1
 
 - The sign-in by passkey and its options run in the order the engine decides (`engine-v1.26.0`):

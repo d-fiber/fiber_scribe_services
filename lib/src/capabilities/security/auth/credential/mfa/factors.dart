@@ -27,22 +27,23 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../clients/postgres/table/write/write_result.dart';
+import '../../../../../process/policy/policy.dart';
 import '../../../../../types/values/clock.dart';
 import '../../../../../types/values/identifier.dart';
-import '../../crypto/digests.dart';
-import '../../crypto/sealed_box.dart';
 import '../../tables/gen/database.dart';
-import 'recovery_codes.dart';
-import 'totp.dart';
 
 /// The second factors of the accounts: an authenticator app each, and its
 /// recovery codes.
 ///
-/// `AuthCapability.open` builds one for the server. The secret of an app is
-/// sealed under a key derived from the token secret and bound to its
-/// account; a recovery code is kept as an HMAC under the same secret, so a
-/// copy of the tables gives neither.
+/// `AuthCapability.open` builds one for the server. The kit of the engine
+/// draws the secret of an app and seals it under a key derived from the
+/// token secret, bound to its account, and draws the recovery codes, kept
+/// as an HMAC under the same secret, so a copy of the tables gives neither.
+/// A code of an app is accepted for its step and the steps just before and
+/// after, once: only for a step later than the last one accepted.
 ///
 /// ```dart
 /// final factors = Factors(settings.tokenSecret);
@@ -51,87 +52,71 @@ import 'totp.dart';
 /// ```
 final class Factors {
   /// The factors sealed and hashed under [tokenSecret].
-  Factors(String tokenSecret) : _box = SealedBox(tokenSecret, 'totp v1'), _secret = tokenSecret;
+  Factors(String tokenSecret) : _kit = kit.MfaFactors(tokenSecret);
 
-  /// The box that seals the secrets of the apps.
-  final SealedBox _box;
+  /// The factors of the kit, keyed with the token secret.
+  final kit.MfaFactors _kit;
 
-  /// The token secret of the server, the key of the HMAC of the recovery
-  /// codes.
-  final String _secret;
+  /// How many recovery codes are given at once.
+  static int get recoveryCodeCount => Policy.count('mfa.recovery_codes');
 
   /// Whether [accountId] has a confirmed authenticator app.
   Future<bool> enabled(AccountId accountId) async => (await accountTotpTable.find(accountId))?.confirmedAt != null;
 
   /// Starts a new authenticator app for [account], named by [issuer], in
   /// place of an unconfirmed one, and answers its secret in base32 and the
-  /// address its QR code carries.
+  /// address its QR code carries, which names the account by its email, or
+  /// else its phone, or else its identifier.
   ///
   /// The app asks nothing at sign-in until [confirm] accepts a first code.
   /// Throws a [StateError] when the row cannot be written.
   Future<(String, Uri)> start(Account account, {required String issuer}) async {
-    final secret = Totp.newSecret();
+    final app = _kit.newApp(account.id, email: account.email, phone: account.phone, issuer: issuer);
     final written = await accountTotpTable.upsert(
-      AccountTotpDraft(
-        accountId: account.id,
-        secret: _box.seal(secret, _context(account.id)),
-        lastStep: 0,
-        createdAt: Clock.now(),
-      ),
+      AccountTotpDraft(accountId: account.id, secret: app.sealed, lastStep: 0, createdAt: Clock.now()),
     );
     if (written case Rejected(:final refusal)) {
       throw StateError('A factor could not be written: ${refusal.message}');
     }
-    final uri = Totp.uri(
-      secret,
-      issuer: issuer,
-      label: account.email ?? account.phone ?? account.id,
-    );
-    return (uri.queryParameters['secret']!, uri);
+    return (app.secret, Uri.parse(app.uri));
   }
 
   /// Whether [code] is the current code of the unconfirmed app of
   /// [accountId], which it confirms when it is.
-  Future<bool> confirm(AccountId accountId, String code) => _accept(accountId, code, confirmed: false);
+  Future<bool> confirm(AccountId accountId, String code) => _accept(accountId, code, isConfirming: true);
 
   /// Whether [code] is the current code of the confirmed app of
   /// [accountId], spent from now on.
-  Future<bool> verify(AccountId accountId, String code) => _accept(accountId, code, confirmed: true);
+  Future<bool> verify(AccountId accountId, String code) => _accept(accountId, code, isConfirming: false);
 
   /// A new set of recovery codes for [accountId], in place of the ones it
   /// had, as its owner reads them once.
   ///
   /// Throws a [StateError] when the rows cannot be written.
   Future<List<String>> newRecoveryCodes(AccountId accountId) async {
-    final codes = RecoveryCodes.draw();
+    final codes = _kit.newRecoveryCodes();
     await recoveryCodeTable.where((o) => o.accountId.eq(accountId)).delete();
     final written = await recoveryCodeTable.insertAll([
       for (final code in codes)
-        RecoveryCodeDraft(
-          id: RecoveryCodeId(Identifier.next()),
-          accountId: accountId,
-          codeHash: hmacHex(_secret, RecoveryCodes.normalize(code)!),
-        ),
+        RecoveryCodeDraft(id: RecoveryCodeId(Identifier.next()), accountId: accountId, codeHash: code.digest),
     ]);
     if (written case Rejected(:final refusal)) {
-      throw StateError(
-        'Recovery codes could not be written: ${refusal.message}',
-      );
+      throw StateError('Recovery codes could not be written: ${refusal.message}');
     }
-    return codes;
+    return [for (final code in codes) code.code];
   }
 
-  /// Whether [code] is a recovery code of [accountId], which is spent:
-  /// one statement removes it, so a code presented twice at once opens
-  /// once.
+  /// Whether [code], typed in upper or lower case, with spaces or dashes,
+  /// is a recovery code of [accountId], which is spent: one statement
+  /// removes it, so a code presented twice at once opens once.
   Future<bool> spendRecoveryCode(AccountId accountId, String code) async {
-    final normalized = RecoveryCodes.normalize(code);
-    if (normalized == null) return false;
+    final digest = _kit.recoveryCodeDigest(code);
+    if (digest == null) return false;
     final removed = await recoveryCodeTable
         .where(
           (o) => o
             ..accountId.eq(accountId)
-            ..codeHash.eq(hmacHex(_secret, normalized)),
+            ..codeHash.eq(digest),
         )
         .delete();
     return switch (removed) {
@@ -142,7 +127,7 @@ final class Factors {
 
   /// How many recovery codes [accountId] has left.
   Future<int> recoveryCodesLeft(AccountId accountId) async =>
-      (await recoveryCodeTable.where((o) => o.accountId.eq(accountId)).limit(RecoveryCodes.count).get()).length;
+      (await recoveryCodeTable.where((o) => o.accountId.eq(accountId)).limit(recoveryCodeCount).get()).length;
 
   /// Removes the app and the recovery codes of [accountId].
   Future<void> remove(AccountId accountId) async {
@@ -151,30 +136,28 @@ final class Factors {
   }
 
   /// Whether [code] is the current code of the app of [accountId] that is
-  /// [confirmed] or not, and spends its step, confirming the app when it
-  /// was not.
+  /// confirmed, or not yet when [isConfirming], and spends its step,
+  /// confirming the app when [isConfirming].
   ///
   /// The step is written only when it is later than the last one accepted,
   /// in the same statement, so a code is accepted once even when presented
   /// twice at once.
-  Future<bool> _accept(
-    AccountId accountId,
-    String code, {
-    required bool confirmed,
-  }) async {
+  Future<bool> _accept(AccountId accountId, String code, {required bool isConfirming}) async {
     final factor = await accountTotpTable.find(accountId);
-    final sealed = factor?.secret;
-    if (factor == null || sealed == null || (factor.confirmedAt != null) != confirmed) {
-      return false;
-    }
-    final secret = _box.open(sealed, _context(accountId));
-    if (secret == null) return false;
     final now = Clock.now();
-    final step = Totp.matchingStep(secret, code, now);
-    if (step == null || step <= factor.lastStep) return false;
+    final step = _kit.accept(
+      accountId,
+      factor == null
+          ? null
+          : kit.MfaApp(sealed: factor.secret, isConfirmed: factor.confirmedAt != null, lastStep: factor.lastStep),
+      isConfirming: isConfirming,
+      code: code,
+      now: now,
+    );
+    if (step == null) return false;
     final spent = await accountTotpTable.where((o) => o.accountId.eq(accountId)..lastStep.lt(step)).update((o) {
       o.lastStep(step);
-      if (!confirmed) o.confirmedAt(now);
+      if (isConfirming) o.confirmedAt(now);
       return o;
     });
     return switch (spent) {
@@ -182,7 +165,4 @@ final class Factors {
       _ => false,
     };
   }
-
-  /// The associated data that binds a sealed secret to [accountId].
-  static String _context(AccountId accountId) => 'account:$accountId';
 }

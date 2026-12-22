@@ -27,8 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show totpCode;
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
-import 'package:fiber_scribe_services/src/capabilities/security/auth/credential/mfa/totp.dart';
 import 'package:test/test.dart';
 
 import '../../support/auth_harness.dart';
@@ -163,7 +163,7 @@ void main() {
     await asRequest(
       () => user.mfa.confirmTotp(
         caller,
-        Totp.codeAt(secret, Totp.stepAt(DateTime.now())),
+        totpCode(secret, DateTime.now().millisecondsSinceEpoch ~/ 30000),
       ),
     );
     authenticator.signCount = 1;
