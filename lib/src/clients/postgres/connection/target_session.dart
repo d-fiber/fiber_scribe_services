@@ -44,8 +44,7 @@ import '../../../types/errors/programming_error.dart';
 /// with one query; [any], the default, checks nothing and costs nothing.
 ///
 /// ```dart
-/// TargetSession.parse('read-write', variable: 'DATABASE_URL')
-///     .accepts(inRecovery: false, readOnly: false); // true
+/// TargetSession.parse('read-write', variable: 'DATABASE_URL'); // TargetSession.readWrite
 /// ```
 enum TargetSession {
   /// Any server that answers, the default.
@@ -88,17 +87,4 @@ enum TargetSession {
 
   /// The name of this kind in an address, as libpq writes it.
   final String name;
-
-  /// Whether a session whose server is [inRecovery], and whose transactions
-  /// are [readOnly], is of this kind.
-  ///
-  /// [preferStandby] accepts only a standby here: the connection tries
-  /// every host for one before it takes [any].
-  bool accepts({required bool inRecovery, required bool readOnly}) => switch (this) {
-    any => true,
-    readWrite => !readOnly,
-    TargetSession.readOnly => readOnly,
-    primary => !inRecovery,
-    standby || preferStandby => inRecovery,
-  };
 }

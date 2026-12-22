@@ -159,35 +159,6 @@ void main() {
       expect(targetOf('prefer-standby'), TargetSession.preferStandby);
     });
 
-    test('accepts a session by the kind of its server', () {
-      const primary = (inRecovery: false, readOnly: false);
-      const standby = (inRecovery: true, readOnly: true);
-      const readOnlyPrimary = (inRecovery: false, readOnly: true);
-      final accepted = {
-        for (final target in TargetSession.values)
-          target: [
-            for (final (name, session) in [
-              ('primary', primary),
-              ('standby', standby),
-              ('read-only primary', readOnlyPrimary),
-            ])
-              if (target.accepts(
-                inRecovery: session.inRecovery,
-                readOnly: session.readOnly,
-              ))
-                name,
-          ],
-      };
-      expect(accepted, {
-        TargetSession.any: ['primary', 'standby', 'read-only primary'],
-        TargetSession.readWrite: ['primary'],
-        TargetSession.readOnly: ['standby', 'read-only primary'],
-        TargetSession.primary: ['primary', 'read-only primary'],
-        TargetSession.standby: ['standby'],
-        TargetSession.preferStandby: ['standby'],
-      });
-    });
-
     test('refuses an unusable list of hosts without quoting it', () {
       for (final raw in [
         'postgres://app:pw@db1,,db2/main',
