@@ -29,6 +29,8 @@
 
 import 'dart:convert';
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
 import '../../../primitives/rate_limit/rate_decision.dart';
@@ -37,7 +39,6 @@ import '../account/lifecycle/account_creation.dart';
 import '../auth_capability.dart';
 import '../auth_client.dart';
 import '../contact/contact.dart';
-import '../credential/password/acceptable_password.dart';
 import '../device/device_proof.dart';
 import '../limits/auth_limits.dart';
 import '../message/mail/auth_notice.dart';
@@ -102,7 +103,7 @@ final class SignUp {
     Map<String, Object?> fields = const {},
   }) async {
     final normalized = normalizeEmail(email);
-    if (normalized == null || !isAcceptablePassword(password)) {
+    if (normalized == null || !kit.isAcceptablePassword(password)) {
       return const SignInRefused(SignInRefusal.invalidInput);
     }
     if (await AuthLimits.firstLimited([

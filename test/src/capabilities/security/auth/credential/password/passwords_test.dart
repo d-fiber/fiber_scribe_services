@@ -210,4 +210,57 @@ void main() {
       );
     },
   );
+
+  test('keeps a change of password made when its notice cannot be sent', () async {
+    // Arrange
+    final (email, device, session) = await signedUp();
+    breakMail();
+
+    // Act
+    final changed = await asRequest(
+      () => user.passwords.change(callerOf(session), current: 'the first password', next: 'the second password'),
+    );
+    final signedIn = await asRequest(
+      () => user.signIn.password(email: email, password: 'the second password', device: device),
+    );
+
+    // Assert
+    expect(changed, isA<Changed>());
+    expect(signedIn, isA<SignedIn>());
+  });
+
+  test('keeps a password set when its notice cannot be sent', () async {
+    // Arrange
+    final (email, device, session) = await signedUp();
+    breakMail();
+
+    // Act
+    final set = await asRequest(() => user.passwords.set(callerOf(session), 'the second password'));
+    final signedIn = await asRequest(
+      () => user.signIn.password(email: email, password: 'the second password', device: device),
+    );
+
+    // Assert
+    expect(set, isA<Changed>());
+    expect(signedIn, isA<SignedIn>());
+  });
+
+  test('keeps a password reset when its notice cannot be sent', () async {
+    // Arrange
+    final (email, device, _) = await signedUp();
+    await asRequest(() => user.passwords.requestReset(email));
+    final link = await lastResetLink();
+    breakMail();
+
+    // Act
+    final reset = await asRequest(() => user.passwords.reset(link, 'the third password'));
+    forgetSentMails();
+    final signedIn = await asRequest(
+      () => user.signIn.password(email: email, password: 'the third password', device: device),
+    );
+
+    // Assert
+    expect(reset, isA<Changed>());
+    expect(signedIn, isNot(isA<SignInRefused>()));
+  });
 }

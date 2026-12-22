@@ -27,17 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../types/scope/caller.dart';
-import '../../../primitives/rate_limit/rate_decision.dart';
-import '../../../primitives/rate_limit/rate_limiter.dart';
-import '../account/caller_account.dart';
 import '../account/change/account_change.dart';
-import '../auth_capability.dart';
+import '../account/change/change_steps.dart';
 import '../auth_client.dart';
-import '../contact/contact.dart';
-import '../limits/auth_limits.dart';
-import '../tables/gen/database.dart';
-import '../token/token_purpose.dart';
 
 /// The proof, asked again of the owner of a session, that lets it make a
 /// sensitive change.
@@ -78,39 +73,7 @@ final class Reauthentication {
   Future<AccountChange> password(
     AuthenticatedCaller caller,
     String password,
-  ) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final limit = AuthLimits.passwordChange(role.name);
-    final bucket = AuthLimits.accountBucket(account.id);
-    if (await AuthLimits.firstLimited([
-          (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-          (limit, bucket),
-        ])
-        case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final runtime = AuthCapability.runtime;
-    final stored =
-        (await credentialTable
-                .where(
-                  (o) => o.accountId.eq(account.id)..provider.eq('password'),
-                )
-                .one())
-            ?.secret;
-    final verified = stored == null
-        ? await runtime.hasher.verifyNothing(password).then((_) => false)
-        : await runtime.hasher.verify(password, stored);
-    if (!verified) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    await RateLimiter.refundPort(limit, bucket);
-    await runtime.sessions.reauthenticated(session);
-    return const Changed();
-  }
+  ) => runChange(kit.ChangeEntry.reauthenticate, role: role, caller: caller, password: password);
 
   /// Sends the owner of the session of [caller] a code that proves them
   /// again: to the email of the account, or by SMS to its phone when it has
@@ -123,46 +86,8 @@ final class Reauthentication {
   /// five codes an hour go to one account at most, the budget of the codes
   /// of new devices. An account with neither an email nor a phone answers
   /// [ChangeRefusal.invalidInput].
-  Future<AccountChange> sendCode(AuthenticatedCaller caller) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    final reached = Contact.reaching(account);
-    if (reached == null) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
-    final (contact, target) = reached;
-    if (await AuthLimits.firstLimited([
-          (contact.callerLimit(role), AuthLimits.callerBucket()),
-          (
-            AuthLimits.codeSent(role.name),
-            AuthLimits.accountBucket(account.id),
-          ),
-          ...contact.limitsOf(role, target),
-        ])
-        case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final (challenge, code) = await runtime.tokens.code(
-      role: role.name,
-      purpose: TokenPurpose.reauthentication,
-      target: target,
-      deviceKey: session,
-      accountId: account.id,
-    );
-    await contact.deliver(
-      runtime.messages,
-      role,
-      TokenPurpose.reauthentication,
-      address: target,
-      secret: code,
-      accountId: account.id,
-    );
-    return CodeSent(challenge);
-  }
+  Future<AccountChange> sendCode(AuthenticatedCaller caller) =>
+      runChange(kit.ChangeEntry.sendReauthenticationCode, role: role, caller: caller);
 
   /// Proves the owner of the session of [caller] again with the [code] of
   /// [challenge], which [sendCode] sent for this session.
@@ -175,31 +100,5 @@ final class Reauthentication {
     AuthenticatedCaller caller,
     String challenge,
     String code,
-  ) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    if (await RateLimiter.port(
-          AuthLimits.signInCaller(role.name),
-          AuthLimits.callerBucket(),
-        )
-        case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final runtime = AuthCapability.runtime;
-    final token = await runtime.tokens.spendCode(
-      PendingTokenId(challenge),
-      code,
-      role: role.name,
-      purposes: const {TokenPurpose.reauthentication},
-      deviceKey: session,
-    );
-    if (token == null || token.accountId != account.id || token.target != Contact.reaching(account)?.$2) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    await runtime.sessions.reauthenticated(session);
-    return const Changed();
-  }
+  ) => runChange(kit.ChangeEntry.confirmReauthentication, role: role, caller: caller, challenge: challenge, code: code);
 }

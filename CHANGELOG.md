@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.1.0
+
+- Changing, setting and resetting a password, requesting a reset and reauthenticating a session
+  (by password or by a code) run in the order the engine decides (`engine-v1.28.0`): the caller
+  and its session, the account, a recent session, the limiters and their buckets, the current
+  password (checked against a decoy when a reauthentication meets an account without one), the
+  leaked passwords, the link or the code spent, the account claimed by a reset when its email was
+  never proven, the sessions closed, the tokens ended, the notice and the callback. The answers,
+  the refusals and the rows do not change, and a request of a reset still answers the same whether
+  the address holds an account or not. The rule of the length of a password (8 to 128 UTF-16 code
+  units), whether a session is recent, and the first secret of a session with its refresh token
+  come from the engine; the secret is drawn from the randomness of the system by the engine.
+- Behaviour change: once a change of an account is written (a password changed, set or reset, an
+  authenticator app confirmed or removed), a notice that cannot be sent is written to the journal
+  (`notice not sent`, with the kind and the account) and the change answers its success. Before,
+  the error of the mail reached the caller although the change was made.
+
 ## 6.0.2
 
 - The authenticator apps and the recovery codes run on the engine (`engine-v1.27.0`): the secret

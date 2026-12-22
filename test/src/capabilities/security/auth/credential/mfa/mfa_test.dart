@@ -298,4 +298,22 @@ void main() {
       expect(await user.mfa.recoveryCodesLeft(const AccountId('0199')), 0);
     },
   );
+
+  test('keeps an app confirmed or removed when its notice cannot be sent', () async {
+    // Arrange
+    final (_, _, caller) = await signedUp();
+    final started = await asRequest(() => user.mfa.enrollTotp(caller)) as TotpStarted;
+    breakMail();
+
+    // Act
+    final confirmed = await asRequest(() => user.mfa.confirmTotp(caller, codeOf(started.secret)));
+    final isEnabled = await user.mfa.enabled(AccountId(caller.id));
+    final removed = await asRequest(() => user.mfa.disable(caller));
+
+    // Assert
+    expect(confirmed, isA<RecoveryCodesIssued>());
+    expect(isEnabled, isTrue);
+    expect(removed, isA<Changed>());
+    expect(await user.mfa.enabled(AccountId(caller.id)), isFalse);
+  });
 }
