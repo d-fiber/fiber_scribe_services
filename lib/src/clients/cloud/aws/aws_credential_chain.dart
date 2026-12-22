@@ -63,14 +63,7 @@ import 'aws_credentials.dart';
 /// ```dart
 /// final chain = AwsCredentialChain();
 /// final credentials = await chain.current();
-/// final headers = const AwsSigner(region: 'eu-west-3', service: 'sqs').sign(
-///   method: 'POST',
-///   uri: uri,
-///   headers: {'content-type': 'application/x-amz-json-1.0'},
-///   payloadHash: AwsSigner.hash(body),
-///   credentials: credentials,
-///   at: Clock.now(),
-/// );
+/// final isTemporary = credentials.sessionToken != null;
 /// ```
 final class AwsCredentialChain {
   /// A chain reading [environment], calling endpoints through [client].

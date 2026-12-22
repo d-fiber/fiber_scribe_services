@@ -41,7 +41,6 @@ export 'package:fiber_scribe_services/src/capabilities/storage/cache/drivers/val
     show ValkeyCacheStore;
 export 'package:fiber_scribe_services/src/clients/cloud/aws/aws_credential_chain.dart' show AwsCredentialChain;
 export 'package:fiber_scribe_services/src/clients/cloud/aws/aws_credentials.dart' show AwsCredentials;
-export 'package:fiber_scribe_services/src/clients/cloud/aws/aws_signer.dart' show AwsSigner;
 export 'package:fiber_scribe_services/src/clients/cloud/google/google_service_account.dart' show GoogleServiceAccount;
 export 'package:fiber_scribe_services/src/clients/cloud/http/cloud_client.dart' show CloudClient, CloudResponse;
 export 'package:fiber_scribe_services/src/clients/cloud/http/cloud_exception.dart'

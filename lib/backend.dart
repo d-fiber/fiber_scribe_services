@@ -63,7 +63,6 @@ export 'src/capabilities/storage/bucket/uploads/pending_uploads.dart';
 export 'src/capabilities/storage/cache/drivers/valkey_cache_store.dart';
 export 'src/capabilities/storage/database/database_capability.dart';
 export 'src/clients/cloud/aws/aws_credentials.dart';
-export 'src/clients/cloud/aws/aws_signer.dart';
 export 'src/clients/cloud/http/cloud_client.dart' hide cloudCall, traceHeaders;
 export 'src/clients/postgres/database/database.dart';
 export 'src/clients/valkey/connection/valkey_client.dart';

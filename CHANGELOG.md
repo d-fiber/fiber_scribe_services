@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.0
+
+- **Breaking:** `AwsSigner` is removed from `package:fiber_scribe_services/backend.dart`. It only
+  wrapped the signer of the engine, which the AWS clients of this package call themselves, and no
+  project signed a request with it. Migration: a project that signs its own calls to AWS takes
+  `AwsRequestSigner` from `package:engine/kit.dart`.
+- `TargetSession.accepts` and `SqlLiteral`, which nothing called, are removed: the engine checks
+  the kind of server of a connection, and quotes what it writes into DDL.
+
 ## 5.0.1
 
 - Requires `fiber_observable` 3.0.1 or later, its latest version.
