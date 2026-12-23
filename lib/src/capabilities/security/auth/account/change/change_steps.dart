@@ -298,8 +298,8 @@ final class ChangeRun {
             final kind = TokenPurpose.values.byName(purpose);
             if (runtime.messages.canSend(kind)) unawaited(_sendLink(AccountId(id), kind, address));
           case kit.ChangeStartAppStep():
-            final (secret, uri) = await runtime.factors.start(account!, issuer: runtime.issuerOf(role!));
-            return TotpStarted(secret: secret, uri: uri);
+            final app = await runtime.factors.start(account!, issuer: runtime.issuerOf(role!));
+            return TotpStarted(secret: app.secret, uri: app.uri);
           case kit.ChangeIssueCodesStep():
             return RecoveryCodesIssued(codes!);
           case kit.ChangeChangedStep():
