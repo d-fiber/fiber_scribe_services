@@ -47,7 +47,7 @@ import '../../tables/gen/database.dart';
 ///
 /// ```dart
 /// final factors = Factors(settings.tokenSecret);
-/// final (secret, uri) = await factors.start(account, issuer: 'Fiber');
+/// final app = await factors.start(account, issuer: 'Fiber');
 /// await factors.confirm(account.id, '123456'); // true once the app shows it
 /// ```
 final class Factors {
@@ -70,7 +70,7 @@ final class Factors {
   ///
   /// The app asks nothing at sign-in until [confirm] accepts a first code.
   /// Throws a [StateError] when the row cannot be written.
-  Future<(String, Uri)> start(Account account, {required String issuer}) async {
+  Future<NewTotpApp> start(Account account, {required String issuer}) async {
     final app = _kit.newApp(account.id, email: account.email, phone: account.phone, issuer: issuer);
     final written = await accountTotpTable.upsert(
       AccountTotpDraft(accountId: account.id, secret: app.sealed, lastStep: 0, createdAt: Clock.now()),
@@ -78,7 +78,7 @@ final class Factors {
     if (written case Rejected(:final refusal)) {
       throw StateError('A factor could not be written: ${refusal.message}');
     }
-    return (app.secret, Uri.parse(app.uri));
+    return NewTotpApp(secret: app.secret, uri: Uri.parse(app.uri));
   }
 
   /// Whether [code] is the current code of the unconfirmed app of
@@ -165,4 +165,22 @@ final class Factors {
       _ => false,
     };
   }
+}
+
+/// An authenticator app [Factors.start] began, before its first code
+/// confirms it.
+///
+/// ```dart
+/// final app = await factors.start(account, issuer: 'Fiber');
+/// showQrCode(app.uri);
+/// ```
+final class NewTotpApp {
+  /// An app of [secret], whose QR code carries [uri].
+  const NewTotpApp({required this.secret, required this.uri});
+
+  /// The secret of the app, in base32, for a person who types it.
+  final String secret;
+
+  /// The `otpauth://` address a QR code carries.
+  final Uri uri;
 }

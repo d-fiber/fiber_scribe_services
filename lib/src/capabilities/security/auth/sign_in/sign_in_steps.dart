@@ -381,7 +381,7 @@ final class _SignInRun {
           ),
         );
       case kit.SignInEnrollMfaStep(:final method):
-        final (secret, uri) = await runtime.factors.start(held, issuer: runtime.issuerOf(role));
+        final app = await runtime.factors.start(held, issuer: runtime.issuerOf(role));
         return MfaEnrollmentRequired(
           await runtime.tokens.ticket(
             role: role.name,
@@ -390,8 +390,8 @@ final class _SignInRun {
             deviceKey: device.id,
             payload: jsonEncode({'method': method}),
           ),
-          secret: secret,
-          uri: uri,
+          secret: app.secret,
+          uri: app.uri,
         );
       case kit.SignInChallengeDeviceStep(:final email):
         final (challengeId, code) = await runtime.tokens.code(

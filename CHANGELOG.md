@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.2.1
+
+- The start of an authenticator app answers a small class of its secret and address instead of a
+  record, inside `auth`. Nothing public changes.
+
 ## 6.2.0
 
 - Changing the email or the phone of an account, deleting an account (by its owner or by
