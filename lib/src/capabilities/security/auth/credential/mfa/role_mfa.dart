@@ -68,7 +68,8 @@ final class RoleMfa {
   /// account that already has a confirmed app answers
   /// [ChangeRefusal.unavailable]: its owner removes the old one first, so
   /// that a stolen session cannot swap the app for its own.
-  Future<AccountChange> enrollTotp(AuthenticatedCaller caller) => runChange(role, caller, kit.ChangeEntry.enrollApp);
+  Future<AccountChange> enrollTotp(AuthenticatedCaller caller) =>
+      runChange(kit.ChangeEntry.enrollApp, role: role, caller: caller);
 
   /// Confirms the app [enrollTotp] started with its first [code], and
   /// answers its recovery codes, shown once ([RecoveryCodesIssued]).
@@ -79,21 +80,22 @@ final class RoleMfa {
   /// right, so codes sent at once are bounded too. The owner receives the
   /// notice [AuthNoticeKind.mfaEnabled].
   Future<AccountChange> confirmTotp(AuthenticatedCaller caller, String code) =>
-      runChange(role, caller, kit.ChangeEntry.confirmApp, code: code);
+      runChange(kit.ChangeEntry.confirmApp, role: role, caller: caller, code: code);
 
   /// Removes the app and the recovery codes of the account of [caller].
   ///
   /// An account without an app answers [ChangeRefusal.invalidInput]. In a
   /// role that requires a second factor, the next sign-in asks for a new
   /// app. The owner receives the notice [AuthNoticeKind.mfaDisabled].
-  Future<AccountChange> disable(AuthenticatedCaller caller) => runChange(role, caller, kit.ChangeEntry.removeApp);
+  Future<AccountChange> disable(AuthenticatedCaller caller) =>
+      runChange(kit.ChangeEntry.removeApp, role: role, caller: caller);
 
   /// Replaces the recovery codes of the account of [caller], and answers
   /// the new ones, shown once ([RecoveryCodesIssued]).
   ///
   /// An account without an app answers [ChangeRefusal.invalidInput].
   Future<AccountChange> newRecoveryCodes(AuthenticatedCaller caller) =>
-      runChange(role, caller, kit.ChangeEntry.newRecoveryCodes);
+      runChange(kit.ChangeEntry.newRecoveryCodes, role: role, caller: caller);
 
   /// Whether [accountId], of this role, has a confirmed app; false for an
   /// account of another role, and for an identifier that is not one scribe

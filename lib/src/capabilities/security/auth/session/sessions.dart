@@ -27,8 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:math';
-
 import 'package:engine/kit.dart' as kit;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
@@ -37,8 +35,6 @@ import '../../../../process/policy/policy.dart';
 import '../../../../types/scope/request_scope.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
-import '../crypto/digests.dart';
-import '../crypto/encoding/base64_url.dart';
 import '../tables/gen/database.dart';
 import 'token/access_token.dart';
 import 'token/session_keys.dart';
@@ -115,9 +111,6 @@ final class Sessions {
   /// last minutes, a sign-in or a reauthentication.
   static Duration get recentProof => Policy.duration('sessions.recent_proof_ms');
 
-  /// The source of the refresh secrets, drawn from the system.
-  static final Random _random = Random.secure();
-
   /// The keys that sign access tokens and chain refresh secrets.
   final SessionKeys keys;
 
@@ -139,9 +132,7 @@ final class Sessions {
     String? deviceToken,
   }) async {
     final id = SessionId(Identifier.next());
-    final secret = encodeBase64Url(
-      List.generate(32, (_) => _random.nextInt(256)),
-    );
+    final secret = kit.newSessionSecret(id);
     final now = Clock.now();
     final scope = RequestScope.current;
     final inserted = await sessionTable.insert(
@@ -149,7 +140,7 @@ final class Sessions {
         id: id,
         accountId: accountId,
         deviceId: deviceId,
-        refreshHash: sha256Hex(secret),
+        refreshHash: secret.hash,
         createdAt: now,
         authenticatedAt: now,
         refreshedAt: now,
@@ -161,7 +152,7 @@ final class Sessions {
     if (inserted case Rejected(:final refusal)) {
       throw StateError('A session could not be written: ${refusal.message}');
     }
-    return _tokens(accountId, role, id, secret, now, deviceToken);
+    return _tokens(accountId, role, id, secret.token, now, deviceToken);
   }
 
   /// New tokens for the refresh token [presented], or null when it opens
@@ -225,9 +216,9 @@ final class Sessions {
             );
             await revoke(id);
             answer = const kit.SessionRefreshAnswer.nothing();
-          case kit.SessionRefreshIssue(:final account, :final role, :final secret, :final from, :final isTurned):
+          case kit.SessionRefreshIssue(:final account, :final role, :final token, :final from, :final isTurned):
             if (isTurned) _alive.seen(id, at: from);
-            return _tokens(AccountId(account), role, id, secret, from, null);
+            return _tokens(AccountId(account), role, id, token, from, null);
           case kit.SessionRefreshRefuse():
             return null;
         }
@@ -249,8 +240,7 @@ final class Sessions {
   /// who they are on it within [recentProof].
   Future<bool> isRecent(SessionId id, AccountId accountId) async {
     final session = await sessionTable.where((o) => o.id.eq(id)..accountId.eq(accountId)).one();
-    final now = Clock.now();
-    return session != null && now.isBefore(session.expiresAt) && now.difference(session.authenticatedAt) <= recentProof;
+    return kit.isRecentSession(Clock.now(), expiresAt: session?.expiresAt, authenticatedAt: session?.authenticatedAt);
   }
 
   /// Records that the owner of the session [id] proved who they are now.
@@ -328,13 +318,13 @@ final class Sessions {
     Rejected() => 0,
   };
 
-  /// The tokens of session [id] with refresh [secret], whose refresh
+  /// The tokens of session [id] with [refreshToken], whose refresh
   /// lifetime counts [from] its last turn.
   SessionTokens _tokens(
     AccountId accountId,
     String role,
     SessionId id,
-    String secret,
+    String refreshToken,
     DateTime from,
     String? deviceToken,
   ) {
@@ -352,7 +342,7 @@ final class Sessions {
         expiresAt: accessExpiresAt,
       ).sign(keys.signing),
       accessExpiresAt: accessExpiresAt,
-      refreshToken: '$id.$secret',
+      refreshToken: refreshToken,
       refreshExpiresAt: from.add(refreshLifetime),
       deviceToken: deviceToken,
     );

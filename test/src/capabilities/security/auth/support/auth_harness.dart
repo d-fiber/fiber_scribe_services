@@ -147,6 +147,23 @@ Future<void> closeAuth() async {
   Migrations.reset();
 }
 
+/// Makes every email fail from now on, as a mail server out of reach
+/// would: the mail opens with a server but without its queue, so a send
+/// throws.
+///
+/// ```dart
+/// breakMail();
+/// expect(await asRequest(() => user.passwords.set(caller, 'a new password')), isA<Changed>());
+/// ```
+void breakMail() {
+  SmtpCapability.reset();
+  _outbox = null;
+  SmtpCapability.openWith(
+    SmtpMailer(MailUrl.parse('smtp://127.0.0.1:1'), timeout: const Duration(seconds: 1)),
+    from: MailAddress('accounts@example.com'),
+  );
+}
+
 /// The emails `auth` sent with scribe's templates since [openAuth], each as
 /// the [AuthMail] it was made of, grouped by template in the order of the
 /// list below, and in the order they were sent within a template: a test

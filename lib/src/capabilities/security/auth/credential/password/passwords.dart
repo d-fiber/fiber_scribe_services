@@ -27,29 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:async';
+import 'package:engine/kit.dart' as kit;
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../process/logging/logger.dart';
 import '../../../../../types/scope/caller.dart';
-import '../../../../../types/values/clock.dart';
-import '../../../../../types/values/identifier.dart';
 import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
-import '../../account/caller_account.dart';
 import '../../account/change/account_change.dart';
-import '../../account/lifecycle/account_claim.dart';
-import '../../auth_capability.dart';
+import '../../account/change/change_steps.dart';
 import '../../auth_client.dart';
-import '../../contact/contact.dart';
-import '../../limits/auth_limits.dart';
-import '../../message/mail/auth_notice.dart';
-import '../../tables/gen/database.dart';
-import '../../token/token_purpose.dart';
-import 'acceptable_password.dart';
-
-/// The journal of `auth`, which names a reset link that could not be sent.
-const Logger _log = Logger('auth');
 
 /// Resetting and changing the passwords of one role.
 ///
@@ -83,49 +67,9 @@ final class Passwords {
   /// written or sent is written to the journal, never to the caller, and a
   /// server stopped in between loses it; its owner asks again.
   Future<RateDecision> requestReset(String email) async {
-    final normalized = normalizeEmail(email);
-    final caller = await RateLimiter.port(
-      AuthLimits.resetCaller(role.name),
-      AuthLimits.callerBucket(),
-    );
-    if (caller is Limited || normalized == null) return caller;
-    final target = await RateLimiter.port(
-      AuthLimits.resetTarget(role.name),
-      AuthLimits.targetBucket(normalized),
-    );
-    if (target is Limited) return target;
-    final runtime = AuthCapability.runtime;
-    final account = await Contact.email.holder(role.name, normalized);
-    if (account != null && runtime.messages.canSend(TokenPurpose.passwordReset)) {
-      unawaited(_sendResetLink(account.id, normalized));
-    }
-    return const Allowed(0);
-  }
-
-  /// Writes a reset link for [accountId] and sends it to [email], or writes
-  /// to the journal why it could not, since nobody waits for the answer.
-  Future<void> _sendResetLink(AccountId accountId, String email) async {
-    final runtime = AuthCapability.runtime;
-    try {
-      final link = await runtime.tokens.link(
-        accountId,
-        role.name,
-        TokenPurpose.passwordReset,
-        email,
-      );
-      await runtime.messages.send(
-        role,
-        TokenPurpose.passwordReset,
-        email: email,
-        secret: link,
-        accountId: accountId,
-      );
-    } on Object catch (error) {
-      _log.warning(
-        'password reset link not sent',
-        fields: {'account': accountId, 'reason': '$error'},
-      );
-    }
+    final run = ChangeRun(kit.ChangeEntry.requestReset, role: role, text: email);
+    await run.run();
+    return run.decision ?? const Allowed(0);
   }
 
   /// Sets [password] for the account the reset [link] was sent for, closes
@@ -135,7 +79,7 @@ final class Passwords {
   /// as verified from then on. When it was never proven before, the account
   /// may have been made by someone else with that address: everything it
   /// gained before is removed first, its passkeys, authenticator app,
-  /// recovery codes, providers and trusted devices ([claimAccount]). A
+  /// recovery codes, providers and trusted devices (the account is claimed). A
   /// password shorter than 8 or longer than 128
   /// characters answers [ChangeRefusal.invalidInput], and one found in a
   /// leak, in a role that refuses them, [ChangeRefusal.breachedPassword];
@@ -144,41 +88,14 @@ final class Passwords {
   /// address the account no longer holds answers
   /// [ChangeRefusal.invalidCredentials]. The sign-in codes and reset links
   /// still pending for the account stop working, its owner receives the
-  /// notice [AuthNoticeKind.passwordChanged], and
+  /// notice `AuthNoticeKind.passwordChanged`, and
   /// `AuthCapability.onPasswordChanged` is told with the method `reset`.
   ///
   /// ```dart
   /// final result = await Auth.user.passwords.reset(body.token, body.password);
   /// ```
-  Future<AccountChange> reset(String link, String password) async {
-    if (!isAcceptablePassword(password)) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
-    final runtime = AuthCapability.runtime;
-    if (await runtime.refusesPassword(role, password)) {
-      return const ChangeRefused(ChangeRefusal.breachedPassword);
-    }
-    final token = await runtime.tokens.spendLink(
-      link,
-      TokenPurpose.passwordReset,
-    );
-    final accountId = token?.accountId;
-    final account = accountId == null ? null : await accountTable.find(accountId);
-    if (token == null || account == null || account.role != role.name || account.email != token.target) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final hash = await runtime.hasher.hash(password);
-    if (account.emailVerifiedAt == null) await claimAccount(account.id);
-    await _store(account.id, hash);
-    await accountTable
-        .where((o) => o.id.eq(account.id))
-        .update(
-          (o) => o.emailVerifiedAt(account.emailVerifiedAt ?? Clock.now()),
-        );
-    await runtime.sessions.revokeAll(account.id);
-    await _replaced(account, 'reset');
-    return const Changed();
-  }
+  Future<AccountChange> reset(String link, String password) =>
+      runChange(kit.ChangeEntry.resetPassword, role: role, text: password, link: link);
 
   /// Replaces the password of the account of [caller] when [current] is
   /// right, closes its other sessions, and answers how it went.
@@ -195,7 +112,7 @@ final class Passwords {
   /// are bounded too, and while blocked it answers
   /// [ChangeRefusal.tooManyAttempts] without checking. The sign-in codes
   /// and reset links still pending stop working, the owner receives the
-  /// notice [AuthNoticeKind.passwordChanged], and
+  /// notice `AuthNoticeKind.passwordChanged`, and
   /// `AuthCapability.onPasswordChanged` is told with the method `password`.
   ///
   /// ```dart
@@ -205,38 +122,7 @@ final class Passwords {
     AuthenticatedCaller caller, {
     required String current,
     required String next,
-  }) async {
-    if (!isAcceptablePassword(next)) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    final limit = AuthLimits.passwordChange(role.name);
-    final bucket = AuthLimits.accountBucket(account.id);
-    if (await AuthLimits.firstLimited([
-          (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-          (limit, bucket),
-        ])
-        case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final stored = (await _credential(account.id))?.secret;
-    if (stored == null || !await runtime.hasher.verify(current, stored)) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    await RateLimiter.refundPort(limit, bucket);
-    if (await runtime.refusesPassword(role, next)) {
-      return const ChangeRefused(ChangeRefusal.breachedPassword);
-    }
-    await _store(account.id, await runtime.hasher.hash(next));
-    await runtime.sessions.revokeAll(account.id, keep: session);
-    await _replaced(account, 'password');
-    return const Changed();
-  }
+  }) => runChange(kit.ChangeEntry.changePassword, role: role, caller: caller, text: next, password: current);
 
   /// Sets [password] as the password of the account of [caller], whether it
   /// had one or not, closes its other sessions, and answers how it went.
@@ -248,83 +134,13 @@ final class Passwords {
   /// length answers [ChangeRefusal.invalidInput], one found in a leak, in a
   /// role that refuses them, [ChangeRefusal.breachedPassword]. The pending
   /// sign-in codes and reset links stop working, the owner receives the
-  /// notice [AuthNoticeKind.passwordChanged], and
+  /// notice `AuthNoticeKind.passwordChanged`, and
   /// `AuthCapability.onPasswordChanged` is told with the method
   /// `password`.
   ///
   /// ```dart
   /// await Auth.user.passwords.set(context.caller.account!, 'a long password');
   /// ```
-  Future<AccountChange> set(AuthenticatedCaller caller, String password) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    if (!await runtime.sessions.isRecent(session, account.id)) {
-      return const ChangeRefused(ChangeRefusal.reauthenticationRequired);
-    }
-    if (!isAcceptablePassword(password)) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
-    if (await runtime.refusesPassword(role, password)) {
-      return const ChangeRefused(ChangeRefusal.breachedPassword);
-    }
-    await _store(account.id, await runtime.hasher.hash(password));
-    await runtime.sessions.revokeAll(account.id, keep: session);
-    await _replaced(account, 'password');
-    return const Changed();
-  }
-
-  /// Tells whom it concerns that the password of [account] was replaced by
-  /// [method]: the pending codes and links stop working, the owner receives
-  /// the notice, and `AuthCapability.onPasswordChanged` is told.
-  Future<void> _replaced(Account account, String method) async {
-    final runtime = AuthCapability.runtime;
-    await runtime.tokens.revoke(account.id, _replacedByPassword);
-    await runtime.messages.notify(
-      role,
-      account,
-      AuthNoticeKind.passwordChanged,
-    );
-    final callbacks = AuthCapability.callbacks;
-    await callbacks.tell(
-      callbacks.passwordChanged,
-      account.id,
-      role.name,
-      method,
-    );
-  }
-
-  /// The tokens a new password makes pointless: the codes that confirm a
-  /// sign-in with the old one, and the links that would replace it again.
-  static const Set<TokenPurpose> _replacedByPassword = {
-    TokenPurpose.signIn,
-    TokenPurpose.passwordReset,
-  };
-
-  /// The password credential of [accountId], or null.
-  Future<Credential?> _credential(AccountId accountId) =>
-      credentialTable.where((o) => o.accountId.eq(accountId)..provider.eq('password')).one();
-
-  /// Writes [hash] as the password of [accountId], over the one it had.
-  ///
-  /// Throws a [StateError] when the row cannot be written.
-  Future<void> _store(AccountId accountId, String hash) async {
-    final existing = await _credential(accountId);
-    final credential = CredentialDraft(
-      id: existing?.id ?? CredentialId(Identifier.next()),
-      accountId: accountId,
-      role: role.name,
-      provider: 'password',
-      subject: accountId,
-      secret: hash,
-      updatedAt: Clock.now(),
-    );
-    final written = await credentialTable.upsert(credential);
-    if (written case Rejected(:final refusal)) {
-      throw StateError('The password could not be written: ${refusal.message}');
-    }
-  }
+  Future<AccountChange> set(AuthenticatedCaller caller, String password) =>
+      runChange(kit.ChangeEntry.setPassword, role: role, caller: caller, text: password);
 }
