@@ -133,6 +133,7 @@ export 'package:fiber_scribe_services/src/clients/postgres/protection/encryption
     show ColumnKeys, pgDecrypt, pgEncrypt;
 export 'package:fiber_scribe_services/src/clients/postgres/protection/encryption/search_key.dart'
     show SearchKey, pgBlindIndex;
+export 'package:fiber_scribe_services/src/clients/postgres/protection/owner/owner_export.dart' show ExportedRow;
 export 'package:fiber_scribe_services/src/clients/postgres/reaction/change_backlog.dart' show ChangeBacklog;
 export 'package:fiber_scribe_services/src/clients/postgres/reaction/row_change.dart'
     show CreatedRow, DeletedRow, RowChange, UpdatedRow;
@@ -184,6 +185,9 @@ export 'package:fiber_scribe_services/src/clients/postgres/table/query/query.dar
         HasManyThrough,
         Having,
         HavingValue,
+        Included1,
+        Included2,
+        Included3,
         IncludedQuery,
         IncludedQueryAnd,
         IncludedQueryAndMore,
@@ -199,5 +203,6 @@ export 'package:fiber_scribe_services/src/clients/postgres/table/query/query.dar
 export 'package:fiber_scribe_services/src/clients/postgres/table/session/table_session.dart' show TableSession;
 export 'package:fiber_scribe_services/src/clients/postgres/table/table.dart' show TableClient;
 export 'package:fiber_scribe_services/src/clients/postgres/table/updates.dart' show Updates;
+export 'package:fiber_scribe_services/src/clients/postgres/table/write/keyed_update.dart' show KeyedUpdate;
 export 'package:fiber_scribe_services/src/clients/postgres/table/write/write_result.dart'
     show Rejected, WriteResult, Written;

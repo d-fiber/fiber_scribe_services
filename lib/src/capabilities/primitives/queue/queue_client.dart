@@ -118,7 +118,7 @@ final class QueueClient<T extends JsonModel> {
 
   /// The first and the longest wait of [QueueClientBuilder.backoff], or `null`
   /// while unwritten.
-  (Duration, Duration)? _backoff;
+  _Backoff? _backoff;
 
   /// The wait chosen by [QueueClientBuilder.retryWhen], or `null` while
   /// unwritten.
@@ -206,8 +206,8 @@ final class QueueClient<T extends JsonModel> {
   @internal
   JobRetry get retryPolicy => JobRetry(
     retries: _retries ?? Policy.count('queue.retries'),
-    first: _backoff?.$1 ?? Policy.duration('queue.first_retry_ms'),
-    max: _backoff?.$2 ?? Policy.duration('queue.max_retry_ms'),
+    first: _backoff?.first ?? Policy.duration('queue.first_retry_ms'),
+    max: _backoff?.max ?? Policy.duration('queue.max_retry_ms'),
     wait: _retryWait,
   );
 
@@ -484,7 +484,7 @@ final class QueueClientBuilder<T extends JsonModel> extends QueueClient<T> {
         'first must be positive, and max at least first',
       );
     }
-    _backoff = (first, max);
+    _backoff = _Backoff(first, max: max);
   }
 
   /// Chooses the wait before a retry from the error that failed the job.
@@ -590,4 +590,16 @@ final class QueueClientBuilder<T extends JsonModel> extends QueueClient<T> {
       by,
     );
   }
+}
+
+/// The first and the longest wait of `QueueClientBuilder.backoff`.
+final class _Backoff {
+  /// The waits from [first] up to [max].
+  const _Backoff(this.first, {required this.max});
+
+  /// The wait before the first retry.
+  final Duration first;
+
+  /// The longest wait.
+  final Duration max;
 }

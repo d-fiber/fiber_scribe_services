@@ -84,7 +84,7 @@ final class OneTimeTokens {
   /// account does not exist yet, which keeps what it will be made of in
   /// [payload]. The codes of that role, purpose and address sent before
   /// stop working.
-  Future<(PendingTokenId, String)> code({
+  Future<IssuedCode> code({
     required String role,
     required TokenPurpose purpose,
     required String target,
@@ -107,7 +107,7 @@ final class OneTimeTokens {
         expiresAt: issued.expiresAt,
       ),
     );
-    return (challenge, issued.presented);
+    return IssuedCode(challenge, code: issued.presented);
   }
 
   /// A challenge shaped like the ones [code] answers, which names no code.
@@ -417,4 +417,17 @@ final class OneTimeTokens {
       throw StateError('A token could not be written: ${refusal.message}');
     }
   }
+}
+
+/// A code just issued: the pending token that checks it, and the code
+/// itself, to send to its address.
+final class IssuedCode {
+  /// The [challenge] that checks [code].
+  const IssuedCode(this.challenge, {required this.code});
+
+  /// The pending token the code is checked against.
+  final PendingTokenId challenge;
+
+  /// The code, sent to its address and never stored.
+  final String code;
 }

@@ -351,7 +351,7 @@ final class _Call<T extends JsonModel> implements CacheCall {
 
   @override
   Future<bool> releaseAfter(String entryKey, String text, Duration ttl, String key, String token) =>
-      CacheStore.current.releaseAfter((entryKey, text, ttl), key, token);
+      CacheStore.current.releaseAfter(CacheWrite(entryKey, value: text, ttl: ttl), key, token);
 
   @override
   Future<void> delete(List<String> keys) => CacheStore.current.delete(keys);
@@ -360,7 +360,7 @@ final class _Call<T extends JsonModel> implements CacheCall {
   Future<void> setMany(Map<String, String> texts, List<Duration> lifetimes) {
     var index = 0;
     return CacheStore.current.setMany([
-      for (final MapEntry(:key, :value) in texts.entries) (key, value, lifetimes[index++]),
+      for (final MapEntry(:key, :value) in texts.entries) CacheWrite(key, value: value, ttl: lifetimes[index++]),
     ]);
   }
 

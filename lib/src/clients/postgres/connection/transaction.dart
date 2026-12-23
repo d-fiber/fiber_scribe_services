@@ -107,12 +107,12 @@ final class ZoneTransaction {
   static Future<T> open<T>(
     DatabasePool pool,
     Future<T> Function() body, {
-    List<(String, String)> settings = const [],
+    List<PostgresSetting> settings = const [],
     bool serializable = false,
   }) async {
     final transaction = await PostgresTransaction.begin(
       pool.engine,
-      settings: _settingsOf(settings),
+      settings: settings,
       isSerializable: serializable,
     );
     final zone = ZoneTransaction._(transaction, PostgresTransaction.root, {});
@@ -159,14 +159,14 @@ final class ZoneTransaction {
   /// ```
   static Future<PostgresAnswer?> once(
     DatabasePool pool,
-    List<(String, String)> settings,
+    List<PostgresSetting> settings,
     String sql, {
     List<Object?> parameters = const [],
     List<int> types = const [],
     bool describe = false,
   }) => pool.engine.once(
     sql,
-    settings: _settingsOf(settings),
+    settings: settings,
     parameters: parameters,
     types: types,
     describe: describe,
@@ -231,7 +231,7 @@ final class ZoneTransaction {
   /// outside without anyone knowing, and one run beside a nested
   /// transaction would be rolled back with its savepoint.
   Future<PostgresAnswer> statement(
-    List<(String, String)>? settings,
+    List<PostgresSetting>? settings,
     String sql, {
     List<Object?> parameters = const [],
     List<int> types = const [],
@@ -247,7 +247,7 @@ final class ZoneTransaction {
     simple: simple,
     describe: describe,
     timeout: timeout,
-    settings: settings == null ? null : _settingsOf(settings),
+    settings: settings,
     isGuarded: Zone.current[_guardKey] == true,
     isTrusted: trusted,
   );
@@ -287,11 +287,6 @@ final class ZoneTransaction {
   ///
   /// Throws a [StateError] from a statement once the transaction has ended.
   DatabaseSession get session => _FrameSession(this);
-
-  /// [settings] as the engine takes them.
-  static List<PostgresSetting> _settingsOf(List<(String, String)> settings) => [
-    for (final (name, value) in settings) PostgresSetting(name, value),
-  ];
 }
 
 /// The session [ZoneTransaction.session] answers, whose statements run

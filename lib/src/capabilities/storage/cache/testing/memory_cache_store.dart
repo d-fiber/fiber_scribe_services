@@ -42,7 +42,7 @@ import '../cache_store.dart';
 final class MemoryCacheStore implements CacheStore {
   /// The value and the expiration of each key, expired entries included
   /// until they are read.
-  final Map<String, (String, DateTime)> _entries = {};
+  final Map<String, _Entry> _entries = {};
 
   /// How many keys hold a live value.
   int get length => _entries.keys.where((key) => _live(key) != null).length;
@@ -56,12 +56,13 @@ final class MemoryCacheStore implements CacheStore {
   ];
 
   @override
-  Future<void> set(String key, String value, Duration ttl) async => _entries[key] = (value, Clock.now().add(ttl));
+  Future<void> set(String key, String value, Duration ttl) async =>
+      _entries[key] = _Entry(value, until: Clock.now().add(ttl));
 
   @override
   Future<void> setMany(List<CacheWrite> entries) async {
-    for (final (key, value, ttl) in entries) {
-      await set(key, value, ttl);
+    for (final entry in entries) {
+      await set(entry.key, entry.value, entry.ttl);
     }
   }
 
@@ -92,8 +93,7 @@ final class MemoryCacheStore implements CacheStore {
   @override
   Future<bool> releaseAfter(CacheWrite write, String key, String token) async {
     if (_live(key) != token) return false;
-    final (entryKey, value, ttl) = write;
-    _entries[entryKey] = (value, Clock.now().add(ttl));
+    _entries[write.key] = _Entry(write.value, until: Clock.now().add(write.ttl));
     _entries.remove(key);
     return true;
   }
@@ -103,10 +103,22 @@ final class MemoryCacheStore implements CacheStore {
   String? _live(String key) {
     final entry = _entries[key];
     if (entry == null) return null;
-    if (!entry.$2.isAfter(Clock.now())) {
+    if (!entry.until.isAfter(Clock.now())) {
       _entries.remove(key);
       return null;
     }
-    return entry.$1;
+    return entry.value;
   }
+}
+
+/// The value of a key of a [MemoryCacheStore], and when it expires.
+final class _Entry {
+  /// The [value], live until [until].
+  const _Entry(this.value, {required this.until});
+
+  /// The text held.
+  final String value;
+
+  /// When the entry stops being read.
+  final DateTime until;
 }

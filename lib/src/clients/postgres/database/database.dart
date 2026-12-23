@@ -486,7 +486,7 @@ abstract final class Postgres {
   /// person it is about receives it. The tables of a package that hold an
   /// account without an owner column, the credentials of `auth`, are the
   /// package's to export.
-  static Stream<(String, Map<String, Object?>)> exportOwner(
+  static Stream<ExportedRow> exportOwner(
     System system,
     String ownerId,
   ) async* {

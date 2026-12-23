@@ -191,10 +191,7 @@ final class DeadJob<T extends JsonModel> {
       } on Object {
         data = null;
       }
-      return DeadJob._(queue, message, (
-        id: JobId<T>.trusted(envelope.id),
-        attempt: envelope.attempt,
-      ), data);
+      return DeadJob._(queue, message, _Envelope(JobId<T>.trusted(envelope.id), attempt: envelope.attempt), data);
     } on FormatException {
       return DeadJob._(queue, message, null, null);
     }
@@ -210,7 +207,7 @@ final class DeadJob<T extends JsonModel> {
   /// The identifier and the attempt the envelope of the job carries, or
   /// `null` when the message is not a job envelope at all: the two are
   /// known together or not at all.
-  final ({JobId<T> id, int attempt})? _envelope;
+  final _Envelope<T>? _envelope;
 
   /// The identifier the job had in its queue, or `null` when the message is
   /// not a job envelope at all.
@@ -242,4 +239,17 @@ final class DeadJob<T extends JsonModel> {
 
   /// Removes this job from the dead-letter queue for good.
   Future<void> discard() => QueueCapability.broker.acknowledge(_queue.deadLetterName, _message);
+}
+
+/// The identifier and the attempt the envelope of a dead job carries,
+/// known together or not at all.
+final class _Envelope<T> {
+  /// The job [id], at its [attempt].
+  const _Envelope(this.id, {required this.attempt});
+
+  /// The identifier the job had in its queue.
+  final JobId<T> id;
+
+  /// The attempt that failed last.
+  final int attempt;
 }

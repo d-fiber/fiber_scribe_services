@@ -69,7 +69,8 @@ final class Through<PW extends Where<PW>, P extends JsonModel, J extends JsonMod
     final joins = await _joins._rowsFor(rows, system);
     final targets = await _target._loadFor(joins, system);
     final byParent = <Object?, List<T>>{};
-    for (final (index, join) in joins.indexed) {
+    for (var index = 0; index < joins.length; index++) {
+      final join = joins[index];
       final list = byParent[join[_joins._remote]] ??= [];
       if (targets[index] case final target?) list.add(target);
     }

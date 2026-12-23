@@ -44,6 +44,7 @@ import 'field/field.dart';
 import 'query/query.dart';
 import 'session/table_session.dart';
 import 'updates.dart';
+import 'write/keyed_update.dart';
 import 'write/write_result.dart';
 
 /// A table, written by the generator of `scribe_cli` from a declared
@@ -258,7 +259,7 @@ final class TableClient<
 
   /// Sets on each row of key `K` the values its function writes, every row
   /// in one statement, and answers how many rows changed.
-  Future<WriteResult<int>> updateEach(List<(K, U Function(U o))> changes) => TableSession(this).updateEach(changes);
+  Future<WriteResult<int>> updateEach(List<KeyedUpdate<K, U>> changes) => TableSession(this).updateEach(changes);
 
   /// Writes the rows of [values] whose key or unique value is free, and
   /// answers those written.

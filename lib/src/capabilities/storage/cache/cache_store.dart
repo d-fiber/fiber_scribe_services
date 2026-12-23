@@ -27,18 +27,42 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:meta/meta.dart';
+
 import '../../../types/errors/programming_error.dart';
 
 /// One entry [CacheStore.setMany] writes: its key, its text and how long
 /// it lives.
 ///
-/// The fields are positional, so that a store written against the bare
-/// record `(String, String, Duration)` still implements the port.
+/// Two writes of the same key, text and life are equal, so that a test
+/// compares what a store was asked to write.
 ///
 /// ```dart
-/// const CacheWrite write = ('sessions/42', '{"v":1}', Duration(minutes: 5));
+/// const write = CacheWrite('sessions/42', value: '{"v":1}', ttl: Duration(minutes: 5));
 /// ```
-typedef CacheWrite = (String key, String value, Duration ttl);
+@immutable
+final class CacheWrite {
+  /// The write of [value] at [key], living [ttl].
+  const CacheWrite(this.key, {required this.value, required this.ttl});
+
+  /// The key written.
+  final String key;
+
+  /// The text written.
+  final String value;
+
+  /// How long the entry lives.
+  final Duration ttl;
+
+  @override
+  bool operator ==(Object other) => other is CacheWrite && other.key == key && other.value == value && other.ttl == ttl;
+
+  @override
+  int get hashCode => Object.hash(key, value, ttl);
+
+  @override
+  String toString() => 'CacheWrite($key, $value, $ttl)';
+}
 
 /// Where cache entries and locks live: the port the cache is written
 /// against.

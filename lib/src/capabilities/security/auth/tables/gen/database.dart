@@ -2531,6 +2531,6 @@ abstract final class Database {
   static Future<int> retryFailedChanges(System system) => DatabaseCapability.retryFailedChanges(system);
 
   /// Every row the account [ownerId] owns, table by table; see `DatabaseCapability.exportOwner`.
-  static Stream<(String, Map<String, Object?>)> exportOwner(System system, String ownerId) =>
+  static Stream<ExportedRow> exportOwner(System system, String ownerId) =>
       DatabaseCapability.exportOwner(system, ownerId);
 }

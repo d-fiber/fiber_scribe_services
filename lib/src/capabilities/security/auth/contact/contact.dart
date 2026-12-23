@@ -84,10 +84,10 @@ sealed class Contact {
   /// The first contact of [account] a code can reach, with its address:
   /// the email, or the phone of an account without one, or null for an
   /// account with neither.
-  static (Contact, String)? reaching(Account account) {
+  static ReachedContact? reaching(Account account) {
     for (final contact in all) {
       if (contact.addressOf(account) case final address?) {
-        return (contact, address);
+        return ReachedContact(contact, address: address);
       }
     }
     return null;
@@ -154,7 +154,7 @@ sealed class Contact {
 
   /// The limits a code sent to [address] for [role] counts on, beyond the
   /// limits of the flow that sends it.
-  List<(RateLimit, String)> limitsOf(AuthClient role, String address);
+  List<BucketLimit> limitsOf(AuthClient role, String address);
 
   /// Sends [address] the code [secret] of [purpose] in [role], about
   /// [accountId] once the account exists, through [messages].
@@ -172,4 +172,17 @@ sealed class Contact {
 
   @override
   String toString() => name;
+}
+
+/// The contact of an account a code can reach, and its address there, as
+/// [Contact.reaching] finds it.
+final class ReachedContact {
+  /// The [contact] of the account, at [address].
+  const ReachedContact(this.contact, {required this.address});
+
+  /// The contact, email or phone.
+  final Contact contact;
+
+  /// The address of the account on [contact].
+  final String address;
 }

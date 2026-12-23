@@ -31,6 +31,7 @@ import 'package:engine/kit.dart' show TableSchema;
 
 import '../../../clients/postgres/database/database.dart';
 import '../../../clients/postgres/protection/audit/audit_entry.dart';
+import '../../../clients/postgres/protection/owner/owner_export.dart';
 import '../../../clients/postgres/reaction/change_backlog.dart';
 import '../../../clients/postgres/sql/raw/row.dart';
 import '../../../types/scope/system.dart';
@@ -190,7 +191,7 @@ abstract final class DatabaseCapability {
 
   /// Every row the account [ownerId] owns, table by table, for the export
   /// the GDPR gives a person, past the owner filter that [system] proves.
-  static Stream<(String, Map<String, Object?>)> exportOwner(
+  static Stream<ExportedRow> exportOwner(
     System system,
     String ownerId,
   ) => Postgres.exportOwner(system, ownerId);

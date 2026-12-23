@@ -70,8 +70,8 @@ void cacheStoreConformity(
   test('a value written comes back, alone and in a batch, in order', () async {
     await store.set(key('a'), 'one', const Duration(minutes: 1));
     await store.setMany([
-      (key('b'), 'two', const Duration(minutes: 1)),
-      (key('c'), 'three', const Duration(minutes: 1)),
+      CacheWrite(key('b'), value: 'two', ttl: const Duration(minutes: 1)),
+      CacheWrite(key('c'), value: 'three', ttl: const Duration(minutes: 1)),
     ]);
     expect(await store.get(key('a')), 'one');
     expect(await store.getMany([key('c'), key('missing'), key('b')]), [
@@ -137,7 +137,7 @@ void cacheStoreConformity(
     expect(await store.claim(key('fill-lock'), 'holder', hold), isTrue);
     expect(
       await store.releaseAfter(
-        (key('fill'), 'computed', hold),
+        CacheWrite(key('fill'), value: 'computed', ttl: hold),
         key('fill-lock'),
         'holder',
       ),
@@ -152,7 +152,7 @@ void cacheStoreConformity(
     expect(await store.claim(key('lost-lock'), 'other', hold), isTrue);
     expect(
       await store.releaseAfter(
-        (key('lost'), 'stale', hold),
+        CacheWrite(key('lost'), value: 'stale', ttl: hold),
         key('lost-lock'),
         'holder',
       ),
@@ -160,7 +160,7 @@ void cacheStoreConformity(
     );
     expect(
       await store.releaseAfter(
-        (key('lost'), 'stale', hold),
+        CacheWrite(key('lost'), value: 'stale', ttl: hold),
         key('never-locked'),
         'holder',
       ),

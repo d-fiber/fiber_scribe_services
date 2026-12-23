@@ -45,7 +45,7 @@ import '../visibility.dart';
 /// ```
 final class MemoryObjectStore implements ResumableObjectStore {
   /// The bytes and the type of each object, by bucket and key.
-  final Map<(Visibility, String), (Uint8List, String)> _objects = {};
+  final Map<String, _Stored> _objects = {};
 
   /// The parts of each open resumable upload, by its handle, then by the
   /// number of the part.
@@ -60,14 +60,14 @@ final class MemoryObjectStore implements ResumableObjectStore {
 
   /// The type the object at [key] in the bucket of [visibility] was
   /// written with, or null.
-  String? contentTypeOf(String key, Visibility visibility) => _objects[(visibility, key)]?.$2;
+  String? contentTypeOf(String key, Visibility visibility) => _objects[_place(visibility, key)]?.contentType;
 
   /// The bytes a signed address of this store reads, or null once it has
   /// expired or when nothing is there.
   Uint8List? readSigned(Uri address) {
     final expires = DateTime.parse(address.queryParameters['expires']!);
     if (!Clock.now().isBefore(expires)) return null;
-    return _objects[(Visibility.private, address.path.substring(1))]?.$1;
+    return _objects[_place(Visibility.private, address.path.substring(1))]?.bytes;
   }
 
   @override
@@ -77,15 +77,15 @@ final class MemoryObjectStore implements ResumableObjectStore {
     required Visibility visibility,
     required String contentType,
     required bool inline,
-  }) async => _objects[(visibility, key)] = (Uint8List.fromList(bytes), contentType);
+  }) async => _objects[_place(visibility, key)] = _Stored(Uint8List.fromList(bytes), contentType: contentType);
 
   @override
-  Future<Uint8List?> get(String key, Visibility visibility) async => _objects[(visibility, key)]?.$1;
+  Future<Uint8List?> get(String key, Visibility visibility) async => _objects[_place(visibility, key)]?.bytes;
 
   @override
   Future<void> remove(Iterable<String> keys, Visibility visibility) async {
     for (final key in keys) {
-      _objects.remove((visibility, key));
+      _objects.remove(_place(visibility, key));
     }
   }
 
@@ -124,7 +124,7 @@ final class MemoryObjectStore implements ResumableObjectStore {
   }) async {
     final parts = _uploads[handle];
     if (parts == null) {
-      if (_objects[(Visibility.private, key)]?.$1.length == total) return;
+      if (_objects[_place(Visibility.private, key)]?.bytes.length == total) return;
       throw StateError('This store no longer knows the upload $handle.');
     }
     parts[number] = Uint8List.fromList(part);
@@ -139,9 +139,9 @@ final class MemoryObjectStore implements ResumableObjectStore {
       throw StateError('The parts hold ${whole.length} bytes of $total.');
     }
     _uploads.remove(handle);
-    _objects[(Visibility.private, key)] = (
+    _objects[_place(Visibility.private, key)] = _Stored(
       whole.takeBytes(),
-      'application/octet-stream',
+      contentType: 'application/octet-stream',
     );
   }
 
@@ -155,7 +155,7 @@ final class MemoryObjectStore implements ResumableObjectStore {
     int start,
     int end,
   ) async {
-    final bytes = _objects[(visibility, key)]?.$1;
+    final bytes = _objects[_place(visibility, key)]?.bytes;
     if (bytes == null) return null;
     return Uint8List.sublistView(
       bytes,
@@ -166,4 +166,19 @@ final class MemoryObjectStore implements ResumableObjectStore {
 
   @override
   Future<void> close() async {}
+}
+
+/// The key of [key] of [visibility] in the objects of a [MemoryObjectStore].
+String _place(Visibility visibility, String key) => '${visibility.name}/$key';
+
+/// The bytes of an object of a [MemoryObjectStore], and its media type.
+final class _Stored {
+  /// The [bytes] of an object of [contentType].
+  const _Stored(this.bytes, {required this.contentType});
+
+  /// The bytes of the object.
+  final Uint8List bytes;
+
+  /// Its media type.
+  final String contentType;
 }

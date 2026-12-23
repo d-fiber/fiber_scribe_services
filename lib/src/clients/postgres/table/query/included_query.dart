@@ -30,10 +30,10 @@
 part of 'query.dart';
 
 /// A query that reads, with each of its rows, what its relations load: an
-/// entry [E], `(row, loaded)` up to `(row, first, second, third)`.
+/// entry [E], an [Included1] up to an [Included3].
 ///
 /// Once a query includes relations, its rows are no longer models but
-/// records, and the steps that would change that shape, a write, a count,
+/// entries, and the steps that would change that shape, a write, a count,
 /// a group, have no meaning on them. A type of its own keeps only the read.
 ///
 /// `include` on any step of a query gives one, `and` extends it
@@ -41,8 +41,8 @@ part of 'query.dart';
 /// [get] reads it. The condition, order, limit and lock of the query apply
 /// to its rows; each relation keeps its own `where`.
 ///
-/// The caller includes a relation, adds its siblings, reads, and
-/// destructures each record.
+/// The caller includes a relation, adds its siblings, reads, and takes the
+/// fields of each entry.
 ///
 /// ```dart
 /// final rows = await orderTable
@@ -50,7 +50,7 @@ part of 'query.dart';
 ///     .include((o) => o.orderLines)
 ///     .and((o) => o.notes)
 ///     .get();
-/// final (order, lines, notes) = rows.first; // Order, List<OrderLine>, List<Note>
+/// final entry = rows.first; // .row Order, .first List<OrderLine>, .second List<Note>
 /// ```
 final class IncludedQuery<T extends JsonModel, W extends Where<W>, E> {
   /// The rows of [_query], turned into entries by [_shape].
@@ -90,7 +90,7 @@ final class IncludedQuery<T extends JsonModel, W extends Where<W>, E> {
 /// read with the same rows.
 ///
 /// It is available once a query includes one relation. Its entries become
-/// `(row, first, second)`, and [IncludedQueryAndMore] adds a third.
+/// an [Included2], and [IncludedQueryAndMore] adds a third.
 ///
 /// `and` follows `include` in the chain.
 ///
@@ -99,12 +99,12 @@ final class IncludedQuery<T extends JsonModel, W extends Where<W>, E> {
 ///     .include((o) => o.orderLines)
 ///     .and((o) => o.owner)
 ///     .get();
-/// final (order, lines, customer) = rows.first; // Order, List<OrderLine>, Customer?
+/// final customer = rows.first.second; // Customer?
 /// ```
-extension IncludedQueryAnd<T extends JsonModel, W extends Where<W>, X> on IncludedQuery<T, W, (T, X)> {
+extension IncludedQueryAnd<T extends JsonModel, W extends Where<W>, X> on IncludedQuery<T, W, Included1<T, X>> {
   /// This query, each row read with what [link] loads for it as well:
-  /// `(row, first, second)`.
-  IncludedQuery<T, W, (T, X, Y)> and<Y>(
+  /// an [Included2].
+  IncludedQuery<T, W, Included2<T, X, Y>> and<Y>(
     RelationLink<W, T, Y> Function(W o) link,
   ) => IncludedQuery._(
     _query,
@@ -114,12 +114,12 @@ extension IncludedQueryAnd<T extends JsonModel, W extends Where<W>, X> on Includ
 
 /// The third relation a query includes in each row.
 ///
-/// A row may need a third relation read with it. The entries stay
-/// positional records, which the generic code composes at any depth
-/// without a record type generated per combination of relations.
+/// A row may need a third relation read with it. The entries stay generic
+/// classes, which the code composes at any depth without a type generated
+/// per combination of relations.
 ///
 /// It is available once a query includes two relations. Its entries become
-/// `(row, first, second, third)`, and there is no fourth.
+/// an [Included3], and there is no fourth.
 ///
 /// A second `and` follows the first in the chain.
 ///
@@ -129,12 +129,13 @@ extension IncludedQueryAnd<T extends JsonModel, W extends Where<W>, X> on Includ
 ///     .and((o) => o.notes)
 ///     .and((o) => o.orderLines.count)
 ///     .get();
-/// final (order, lines, notes, lineCount) = rows.first;
+/// final lineCount = rows.first.third;
 /// ```
-extension IncludedQueryAndMore<T extends JsonModel, W extends Where<W>, X, Y> on IncludedQuery<T, W, (T, X, Y)> {
+extension IncludedQueryAndMore<T extends JsonModel, W extends Where<W>, X, Y>
+    on IncludedQuery<T, W, Included2<T, X, Y>> {
   /// This query, each row read with what [link] loads for it as well:
-  /// `(row, first, second, third)`.
-  IncludedQuery<T, W, (T, X, Y, Z)> and<Z>(
+  /// an [Included3].
+  IncludedQuery<T, W, Included3<T, X, Y, Z>> and<Z>(
     RelationLink<W, T, Z> Function(W o) link,
   ) => IncludedQuery._(
     _query,

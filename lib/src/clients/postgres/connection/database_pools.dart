@@ -34,7 +34,7 @@ import 'database_url.dart';
 
 /// The settings a transaction sets with `SET LOCAL`, as pairs of name and
 /// value.
-typedef LocalSettings = List<(String, String)>;
+typedef LocalSettings = List<PostgresSetting>;
 
 /// The connection pools of an open database, opened together and closed
 /// together.
@@ -132,21 +132,18 @@ final class DatabasePools {
   /// reactions, the delayed jobs and the outbox of the queues.
   PostgresReactionSession get engineSession => PostgresReactionSession(
     pool: main.engine,
-    settings: [for (final (name, value) in _mainSettings) PostgresSetting(name, value)],
+    settings: _mainSettings,
     slowQuery: slowQuery,
   );
 
   /// The pool a read outside any transaction runs on, with the settings it
   /// sets: the replica when [fromReplica] and there is one, [main]
   /// otherwise.
-  ({DatabasePool pool, LocalSettings settings}) forRead({
+  ReadPool forRead({
     required bool fromReplica,
   }) => switch (_replica) {
-    final replica? when fromReplica => (
-      pool: replica,
-      settings: _replicaSettings,
-    ),
-    _ => (pool: main, settings: _mainSettings),
+    final replica? when fromReplica => ReadPool(replica, settings: _replicaSettings),
+    _ => ReadPool(main, settings: _mainSettings),
   };
 
   /// Closes every pool, letting the queries in flight finish.
@@ -169,4 +166,17 @@ final class DatabasePools {
     }
     return pool;
   }
+}
+
+/// The pool a read outside any transaction runs on, and the settings it
+/// sets there, as `OpenPools.forRead` picks them.
+final class ReadPool {
+  /// The read on [pool], under [settings].
+  const ReadPool(this.pool, {required this.settings});
+
+  /// The pool the read runs on.
+  final DatabasePool pool;
+
+  /// The settings the read sets.
+  final LocalSettings settings;
 }

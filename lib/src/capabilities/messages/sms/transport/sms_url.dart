@@ -85,10 +85,10 @@ abstract final class SmsUrl {
         region: sns.region,
         service: 'sns',
         credentials: AwsCredentialChain(
-          environment: switch ((sns.accessKey, sns.secretKey)) {
-            (final String key, final String secret) => {
+          environment: switch (sns.accessKey) {
+            final String key when sns.secretKey != null => {
               'AWS_ACCESS_KEY_ID': key,
-              'AWS_SECRET_ACCESS_KEY': secret,
+              'AWS_SECRET_ACCESS_KEY': sns.secretKey!,
             },
             _ => null,
           },

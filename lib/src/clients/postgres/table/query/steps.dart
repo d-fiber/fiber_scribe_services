@@ -143,8 +143,8 @@ final class Query<T extends JsonModel, W extends Where<W>, U extends Updates<U>>
   /// One equality per key column, with the value at the same place of
   /// [values].
   List<Condition> _keyConditions(List<Object?> values) => [
-    for (final (index, column) in _session.table.keys.indexed)
-      Comparison(column, ComparisonOperator.equal, values[index]),
+    for (var index = 0; index < _session.table.keys.length; index++)
+      Comparison(_session.table.keys[index], ComparisonOperator.equal, values[index]),
   ];
 
   /// The JSON of the rows whose [column] holds one of [values], as

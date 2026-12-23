@@ -212,7 +212,7 @@ final class DatabaseUrl {
       slowQuery: address.slowQuery,
       transactionPooler: address.transactionPooler,
       localSettings: List.unmodifiable([
-        for (final setting in address.localSettings) (setting.name, setting.value),
+        for (final setting in address.localSettings) PostgresSetting(setting.name, setting.value),
       ]),
       hosts: address.hostsLabel,
     );
@@ -304,5 +304,5 @@ final class DatabaseUrl {
   /// The settings each transaction sets for itself behind a pooler in
   /// transaction mode, by name, in place of the ones a connection sets when
   /// it opens; none otherwise.
-  final List<(String, String)> localSettings;
+  final List<PostgresSetting> localSettings;
 }

@@ -41,7 +41,7 @@ import '../../../../../../types/errors/programming_error.dart';
 /// when an origin is served neither on it nor under it, or by http
 /// outside this machine: a browser refuses a passkey of a domain the page
 /// is not on, and a passkey over http proves nothing.
-(String?, Set<String>) passkeyDomainOf(
+PasskeyDomain passkeyDomainOf(
   Environment environment,
   Uri? appUrl,
 ) {
@@ -50,7 +50,7 @@ import '../../../../../../types/errors/programming_error.dart';
       (appUrl == null || appUrl.host.isEmpty ? null : appUrl.host);
   switch (kit.passkeyRpId(rpId)) {
     case kit.PasskeyRpId.none:
-      return (null, const {});
+      return const PasskeyDomain(null, origins: {});
     case kit.PasskeyRpId.invalid:
       throw ConfigurationError.invalid(
         'PASSKEY_RP_ID',
@@ -74,5 +74,18 @@ import '../../../../../../types/errors/programming_error.dart';
       'https origins on PASSKEY_RP_ID or under it',
     );
   }
-  return (rpId, origins);
+  return PasskeyDomain(rpId, origins: origins);
+}
+
+/// The domain the passkeys of a project belong to, and the origins of the
+/// pages that may use them, as [passkeyDomainOf] reads them.
+final class PasskeyDomain {
+  /// The passkeys of [rpId], used from [origins].
+  const PasskeyDomain(this.rpId, {required this.origins});
+
+  /// The domain of the passkeys, null when the project has none.
+  final String? rpId;
+
+  /// The origins of the pages that may use the passkeys.
+  final Set<String> origins;
 }

@@ -322,13 +322,15 @@ final class ChangeRun {
             :final session,
           ):
             final kind = TokenPurpose.values.byName(purpose);
-            final (sent, secret) = await runtime.tokens.code(
+            final issued = await runtime.tokens.code(
               role: _roleName,
               purpose: kind,
               target: address,
               deviceKey: session,
               accountId: AccountId(id),
             );
+            final sent = issued.challenge;
+            final secret = issued.code;
             await _contact(contact).deliver(
               runtime.messages,
               role!,

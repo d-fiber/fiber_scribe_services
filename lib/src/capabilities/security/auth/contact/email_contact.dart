@@ -105,8 +105,8 @@ final class EmailContact extends Contact {
   RateLimit callerLimit(AuthClient role) => AuthLimits.emailCodeCaller(role.name);
 
   @override
-  List<(RateLimit, String)> limitsOf(AuthClient role, String address) => [
-    (AuthLimits.emailCodeTarget(role.name), AuthLimits.targetBucket(address)),
+  List<BucketLimit> limitsOf(AuthClient role, String address) => [
+    BucketLimit(AuthLimits.emailCodeTarget(role.name), bucket: AuthLimits.targetBucket(address)),
   ];
 
   @override

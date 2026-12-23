@@ -51,11 +51,11 @@ final class TransportListener {
   /// presence to [onPresence], and each gap to [onGap].
   const TransportListener({required this.onMessage, required this.onPresence, required this.onGap});
 
-  /// Takes an event of [topicId], its [payload], and its place [id] for an
-  /// event its family keeps.
+  /// Takes an event: its topic, its payload, and its place for an event its
+  /// family keeps, null otherwise.
   final void Function(String topicId, String payload, String? id) onMessage;
 
-  /// Takes a change of presence of [topicId], its [payload].
+  /// Takes a change of presence: its topic and its payload.
   final void Function(String topicId, String payload) onPresence;
 
   /// Takes a gap: messages may have been lost, so every follower reads the

@@ -70,7 +70,9 @@ Map<String, String> sealedVariables(
 }) {
   final file = File('${(directory ?? Directory.current).path}/$sealedFileName');
   if (!file.existsSync()) return const {};
-  final (fileEnvironment, values) = _read(file);
+  final read = _read(file);
+  final fileEnvironment = read.environment;
+  final values = read.values;
   final environment = switch (variables['SCRIBE_ENVIRONMENT']?.trim()) {
     final named? when named.isNotEmpty => named,
     _ => fileEnvironment,
@@ -88,7 +90,7 @@ Map<String, String> sealedVariables(
 /// The environment and the sealed values [file] holds.
 ///
 /// Throws a [FormatException] naming the file for another shape.
-(String, Map<String, String>) _read(File file) {
+_SealedFile _read(File file) {
   final Object? json;
   try {
     json = jsonDecode(file.readAsStringSync());
@@ -101,7 +103,7 @@ Map<String, String> sealedVariables(
       'values': final Map<String, Object?> values,
     }
         when values.values.every((value) => value is String) =>
-      (environment, values.cast<String, String>()),
+      _SealedFile(environment, values: values.cast<String, String>()),
     _ => throw const FormatException(
       '$sealedFileName holds {"environment": "...", "values": {"NAME": "scribe:v1:..."}}.',
     ),
@@ -132,4 +134,17 @@ String _opened(
     throw ConfigurationError.invalid(keyVariable, failure.message);
   }
   return value ?? (throw ConfigurationError.unsealed(variable, environment));
+}
+
+/// What a sealed file holds: the environment it was sealed for, and its
+/// sealed values by name.
+final class _SealedFile {
+  /// The [values] sealed for [environment].
+  const _SealedFile(this.environment, {required this.values});
+
+  /// The environment the values were sealed for.
+  final String environment;
+
+  /// The sealed values, by name of variable.
+  final Map<String, String> values;
 }

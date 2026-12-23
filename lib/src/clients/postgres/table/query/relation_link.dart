@@ -282,7 +282,8 @@ final class HasMany<PW extends Where<PW>, P extends JsonModel, C extends JsonMod
     List<E> entries,
   ) {
     final byParent = <Object?, List<E>>{};
-    for (final (index, child) in found.indexed) {
+    for (var index = 0; index < found.length; index++) {
+      final child = found[index];
       (byParent[child[_remote]] ??= []).add(entries[index]);
     }
     return [for (final row in rows) byParent[row[_local]] ?? <E>[]];
@@ -373,7 +374,7 @@ final class BelongsTo<PW extends Where<PW>, P extends JsonModel, C extends JsonM
     List<E> entries,
   ) {
     final byKey = {
-      for (final (index, row) in found.indexed) row[_remote]: entries[index],
+      for (var index = 0; index < found.length; index++) found[index][_remote]: entries[index],
     };
     return [for (final row in rows) byKey[row[_local]]];
   }
