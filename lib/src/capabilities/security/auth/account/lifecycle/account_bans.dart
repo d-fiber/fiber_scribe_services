@@ -27,10 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../types/values/clock.dart';
-import '../../auth_capability.dart';
 import '../../tables/gen/database.dart';
+import '../change/change_steps.dart';
 
 /// Bans [accountId] for [reason], until [until] or for good, closes its
 /// sessions, and tells `AuthCapability.onBanned`; the work of
@@ -47,23 +48,10 @@ Future<void> banAccount(
   required String reason,
   DateTime? until,
 }) async {
-  final written = await banTable.upsert(
-    BanDraft(
-      accountId: accountId,
-      reason: reason,
-      until: until,
-      createdAt: Clock.now(),
-    ),
-  );
-  if (written case Rejected(:final refusal)) {
-    throw StateError('The ban could not be written: ${refusal.message}');
-  }
-  await AuthCapability.runtime.sessions.revokeAll(accountId);
-  final account = await accountTable.find(accountId);
-  if (account != null) {
-    final callbacks = AuthCapability.callbacks;
-    await callbacks.tell(callbacks.banned, accountId, account.role, 'ban');
-  }
+  final run = ChangeRun(kit.ChangeEntry.banAccount, account: accountId, reason: reason, until: until);
+  await run.run();
+  final refusal = run.banRefusal;
+  if (refusal != null) throw StateError('The ban could not be written: $refusal');
 }
 
 /// Lifts the ban of [accountId], if it has one; the work of
@@ -80,7 +68,4 @@ Future<String?> banReasonOf(Account account) async {
 }
 
 /// Whether [ban] still holds now: it has no end, or its end is to come.
-bool banHoldsNow(Ban ban) {
-  final until = ban.until;
-  return until == null || Clock.now().isBefore(until);
-}
+bool banHoldsNow(Ban ban) => kit.isBanHolding(Clock.now(), until: ban.until);

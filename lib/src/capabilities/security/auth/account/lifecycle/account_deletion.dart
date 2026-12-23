@@ -27,15 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../process/logging/logger.dart';
-import '../../auth_capability.dart';
-import '../../runtime/auth_runtime.dart';
-import '../../tables/gen/database.dart';
+import 'package:engine/kit.dart' as kit;
 
-/// The journal of `auth`, which names an account deleted without its
-/// authorization at Apple revoked.
-const Logger _log = Logger('auth');
+import '../../tables/gen/database.dart';
+import '../change/account_change.dart';
+import '../change/change_steps.dart';
 
 /// Deletes [accountId] with everything that hangs on it, revokes its
 /// authorization at Apple, tells `AuthCapability.onAccountDeleted`, and
@@ -50,40 +46,5 @@ const Logger _log = Logger('auth');
 /// ```dart
 /// final existed = await deleteAccountOf(AccountId(id));
 /// ```
-Future<bool> deleteAccountOf(AccountId accountId) async {
-  final account = await accountTable.find(accountId);
-  if (account == null) return false;
-  final runtime = AuthCapability.runtime;
-  await runtime.sessions.revokeAll(accountId);
-  final apple = await credentialTable
-      .where(
-        (o) => o
-          ..accountId.eq(accountId)
-          ..provider.eq('apple'),
-      )
-      .one();
-  final removed = await accountTable.where((o) => o.id.eq(accountId)).delete();
-  if (removed case Written(value: 0) || Rejected()) return false;
-  if (apple != null) await _revokeApple(runtime, accountId, apple.secret);
-  final callbacks = AuthCapability.callbacks;
-  await callbacks.tell(callbacks.deleted, accountId, account.role, 'delete');
-  return true;
-}
-
-/// Revokes at Apple the authorization of the deleted account [accountId]
-/// whose credential kept [sealed], or warns that it cannot.
-Future<void> _revokeApple(
-  AuthRuntime runtime,
-  AccountId accountId,
-  String? sealed,
-) async {
-  final apple = runtime.apple;
-  if (apple != null && sealed != null) {
-    await apple.revokeSealed(accountId, sealed);
-    return;
-  }
-  _log.warning(
-    'Apple authorization not revoked',
-    fields: {'account': accountId, 'reason': 'no refresh token kept'},
-  );
-}
+Future<bool> deleteAccountOf(AccountId accountId) async =>
+    await runChange(kit.ChangeEntry.purgeAccount, account: accountId) is Changed;

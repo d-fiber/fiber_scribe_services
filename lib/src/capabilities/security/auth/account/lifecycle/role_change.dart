@@ -27,17 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../process/logging/logger.dart';
-import '../../../../storage/database/database_capability.dart';
+import 'package:engine/kit.dart' as kit;
+
 import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../tables/gen/database.dart';
-import '../../token/token_purpose.dart';
 import '../change/account_change.dart';
-
-/// The journal of `auth`, which keeps the trace of a move to another role.
-const Logger _log = Logger('auth');
+import '../change/change_steps.dart';
 
 /// Moves [accountId] to [role], closes every session of the account, and
 /// tells `AuthCapability.onRoleChanged`; the work of
@@ -57,57 +53,8 @@ const Logger _log = Logger('auth');
 /// final result = await moveToRole(AccountId(id), Auth.admin);
 /// ```
 Future<AccountChange> moveToRole(AccountId accountId, AuthClient role) async {
-  final runtime = AuthCapability.runtime;
-  if (!identical(runtime.roles[role.name], role)) {
+  if (!identical(AuthCapability.runtime.roles[role.name], role)) {
     throw ArgumentError.value(role.name, 'role', 'is not an open role');
   }
-  final account = await accountTable.find(accountId);
-  if (account == null || account.role == role.name) {
-    return const ChangeRefused(ChangeRefusal.invalidInput);
-  }
-  final from = account.role;
-  try {
-    await DatabaseCapability.transaction(() async {
-      final moved = await accountTable.where((o) => o.id.eq(accountId)..role.eq(from)).update((o) => o.role(role.name));
-      if (moved case Rejected()) throw const _RoleTaken();
-      if (moved case Written(value: 0)) throw const _RoleMoved();
-      final credentials = await credentialTable
-          .where((o) => o.accountId.eq(accountId))
-          .update((o) => o.role(role.name));
-      if (credentials case Rejected()) throw const _RoleTaken();
-      await runtime.tokens.revoke(accountId, TokenPurpose.values.toSet());
-      await runtime.sessions.revokeAll(accountId);
-    });
-  } on _RoleTaken {
-    return const ChangeRefused(ChangeRefusal.unavailable);
-  } on _RoleMoved {
-    return const ChangeRefused(ChangeRefusal.invalidInput);
-  }
-  _log.info(
-    'role changed',
-    fields: {'account': accountId, 'from': from, 'to': role.name},
-  );
-  final callbacks = AuthCapability.callbacks;
-  await callbacks.tell(
-    callbacks.roleChanged,
-    accountId,
-    role.name,
-    'role',
-    previousRole: from,
-  );
-  return const Changed();
-}
-
-/// An account of the target role already holds what the account moved
-/// carries, which rolls the move back.
-final class _RoleTaken implements Exception {
-  /// The exception that rolls a move to another role back.
-  const _RoleTaken();
-}
-
-/// The account left the role it was read in before the move was written,
-/// which rolls the move back.
-final class _RoleMoved implements Exception {
-  /// The exception that rolls a move to another role back.
-  const _RoleMoved();
+  return runChange(kit.ChangeEntry.moveToRole, role: role, account: accountId);
 }
