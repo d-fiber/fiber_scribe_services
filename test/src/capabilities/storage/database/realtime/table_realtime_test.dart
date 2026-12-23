@@ -290,8 +290,12 @@ void main() {
         reason: 'one line per topic',
       );
       expect(
-        {for (final entry in lost) (entry['severity'], entry['attempts'])},
-        {('ERROR', TableRealtime.retryWaits.length + 1)},
+        {
+          for (final entry in lost) [entry['severity'], entry['attempts']],
+        },
+        {
+          ['ERROR', TableRealtime.retryWaits.length + 1],
+        },
       );
       expect(
         Metrics.render(),

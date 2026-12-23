@@ -42,7 +42,7 @@ void main() {
   late AwsApi api;
 
   setUp(() async {
-    endpoint = await FakeEndpoint.start((_) async => (200, null));
+    endpoint = await FakeEndpoint.start((_) async => const FakeAnswer(200));
     api = AwsApi.s3(
       region: 'us-east-1',
       credentials: AwsCredentialChain(

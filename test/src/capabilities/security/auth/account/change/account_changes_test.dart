@@ -48,7 +48,7 @@ void main() {
     await closeAuth();
   });
 
-  Future<(String, AuthenticatedCaller, SessionTokens)> signedUp() async {
+  Future<_SignedUp> signedUp() async {
     final email = freshEmail();
     final session =
         (await asRequest(
@@ -61,21 +61,22 @@ void main() {
                 as SignedIn)
             .session;
     forgetSentMails();
-    return (
+    return _SignedUp(
       email,
-      AuthenticatedCaller(
+      caller: AuthenticatedCaller(
         id: session.accountId,
         role: 'user',
         sessionId: session.sessionId,
       ),
-      session,
+      session: session,
     );
   }
 
   String lastCodeTo(String email) => sentMails().lastWhere((mail) => mail.email == email).secret;
 
   test('asks for a recent proof, then takes the password as one', () async {
-    final (_, caller, _) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
     clock.advance(const Duration(minutes: 11));
     final stale = await asRequest(
       () => user.account.requestEmailChange(caller, freshEmail()),
@@ -103,7 +104,9 @@ void main() {
   });
 
   test('takes a code sent to the owner as a proof', () async {
-    final (email, caller, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final caller = made.caller;
     clock.advance(const Duration(minutes: 11));
     final sent = await asRequest(() => user.reauthenticate.sendCode(caller)) as CodeSent;
     expect(sentMails().last.purpose, TokenPurpose.reauthentication);
@@ -206,8 +209,8 @@ void main() {
       final account = await accountTable.find(mine.accountId);
       expect(account?.email, next);
       expect(account?.emailVerifiedAt != null, true);
-      expect(sentNotices().map((n) => (n.kind, n.email)), [
-        (AuthNoticeKind.emailChanged, email),
+      expect(sentNotices().map((n) => [n.kind, n.email]), [
+        [AuthNoticeKind.emailChanged, email],
       ]);
       expect(await AuthCapability.refresh(other.refreshToken), isNull);
       expect(await AuthCapability.refresh(mine.refreshToken), isNotNull);
@@ -215,8 +218,10 @@ void main() {
   );
 
   test('refuses an email another account of the role holds', () async {
-    final (taken, _, _) = await signedUp();
-    final (_, caller, _) = await signedUp();
+    final takenMade = await signedUp();
+    final taken = takenMade.email;
+    final made = await signedUp();
+    final caller = made.caller;
     final result = await asRequest(
       () => user.account.requestEmailChange(caller, taken),
     );
@@ -227,7 +232,8 @@ void main() {
     final target = freshEmail();
     final results = <AccountChange>[];
     for (var i = 0; i < 6; i++) {
-      final (_, caller, _) = await signedUp();
+      final made = await signedUp();
+      final caller = made.caller;
       results.add(
         await asRequest(() => user.account.requestEmailChange(caller, target)),
       );
@@ -246,7 +252,8 @@ void main() {
   test(
     'refuses an email change as unavailable while the limiter cannot count',
     () async {
-      final (_, caller, _) = await signedUp();
+      final made = await signedUp();
+      final caller = made.caller;
       useUnreachableLimiter();
 
       final result = await asRequest(
@@ -264,8 +271,10 @@ void main() {
   );
 
   test('refuses a code confirmed on another session', () async {
-    final (_, caller, _) = await signedUp();
-    final (_, stranger, _) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
+    final strangerMade = await signedUp();
+    final stranger = strangerMade.caller;
     final next = freshEmail();
     final sent = await asRequest(() => user.account.requestEmailChange(caller, next)) as CodeSent;
     final result = await asRequest(
@@ -279,7 +288,9 @@ void main() {
   });
 
   test('gives an account a proven phone, and tells its email', () async {
-    final (email, caller, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final caller = made.caller;
     final phone = freshPhone();
     final sent = await asRequest(() => user.account.requestPhoneChange(caller, phone)) as CodeSent;
     expect(
@@ -301,7 +312,8 @@ void main() {
 
   test('keeps a new phone written when its notice cannot be sent', () async {
     // Arrange
-    final (_, caller, _) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
     final phone = freshPhone();
     final sent = await asRequest(() => user.account.requestPhoneChange(caller, phone)) as CodeSent;
     breakMail();
@@ -318,7 +330,9 @@ void main() {
   });
 
   test('deletes the account and everything that hangs on it', () async {
-    final (_, caller, session) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
+    final session = made.session;
     final deleted = <String>[];
     AuthCapability.onAccountDeleted(
       (event) async => deleted.add(event.accountId),
@@ -370,7 +384,8 @@ void main() {
   });
 
   test('refuses a caller of another role, or without a session', () async {
-    final (_, caller, _) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
     for (final stranger in [
       AuthenticatedCaller(
         id: caller.id,
@@ -388,4 +403,15 @@ void main() {
     }
     expect(await accountTable.find(AccountId(caller.id)), isNotNull);
   });
+}
+
+/// An account a test made: email, caller, session.
+final class _SignedUp {
+  const _SignedUp(this.email, {required this.caller, required this.session});
+
+  final String email;
+
+  final AuthenticatedCaller caller;
+
+  final SessionTokens session;
 }

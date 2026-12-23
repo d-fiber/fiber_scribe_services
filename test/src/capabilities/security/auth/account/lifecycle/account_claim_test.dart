@@ -51,7 +51,7 @@ void main() {
     await closeAuth();
   });
 
-  Future<(String, DeviceProof, SessionTokens)> madeWithApp({
+  Future<_Made> madeWithApp({
     bool proven = false,
   }) async {
     final email = freshEmail();
@@ -82,7 +82,11 @@ void main() {
       ),
     );
     forgetSentMails();
-    return (email, DeviceProof(device.id, token: session.deviceToken), session);
+    return _Made(
+      email,
+      device: DeviceProof(device.id, token: session.deviceToken),
+      session: session,
+    );
   }
 
   Future<AccountChange> resetByOwner(String email) async {
@@ -93,7 +97,10 @@ void main() {
   test(
     'drops what an account gained before its address was proven by a reset',
     () async {
-      final (email, device, session) = await madeWithApp();
+      final made = await madeWithApp();
+      final email = made.email;
+      final device = made.device;
+      final session = made.session;
       expect(await resetByOwner(email), isA<Changed>());
       expect(await user.mfa.enabled(session.accountId), isFalse);
       expect(await AuthCapability.refresh(session.refreshToken), isNull);
@@ -114,7 +121,10 @@ void main() {
   test(
     'drops what an account gained before its address was proven by a code',
     () async {
-      final (email, device, session) = await madeWithApp();
+      final made = await madeWithApp();
+      final email = made.email;
+      final device = made.device;
+      final session = made.session;
       final ownerDevice = freshDevice();
       final pending =
           await asRequest(
@@ -151,7 +161,9 @@ void main() {
   );
 
   test('keeps what an account with a proven address holds', () async {
-    final (email, _, session) = await madeWithApp(proven: true);
+    final made = await madeWithApp(proven: true);
+    final email = made.email;
+    final session = made.session;
     expect(await resetByOwner(email), isA<Changed>());
     expect(await user.mfa.enabled(session.accountId), isTrue);
   });
@@ -205,4 +217,15 @@ void main() {
       );
     },
   );
+}
+
+/// An account a test made: email, device, session.
+final class _Made {
+  const _Made(this.email, {required this.device, required this.session});
+
+  final String email;
+
+  final DeviceProof device;
+
+  final SessionTokens session;
 }

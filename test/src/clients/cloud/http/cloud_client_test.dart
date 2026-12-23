@@ -59,7 +59,7 @@ void main() {
 
   test('answers any status the server sends', () async {
     final endpoint = await FakeEndpoint.start(
-      (_) async => (404, {'code': 'missing'}),
+      (_) async => const FakeAnswer(404, body: {'code': 'missing'}),
     );
     addTearDown(endpoint.close);
     final response = await client.send('GET', endpoint.uri('/x'));
@@ -108,7 +108,7 @@ void main() {
   test('throws when the answer takes longer than the timeout', () async {
     final endpoint = await FakeEndpoint.start((_) async {
       await Future<void>.delayed(const Duration(seconds: 1));
-      return (200, null);
+      return const FakeAnswer(200);
     });
     addTearDown(endpoint.close);
     expect(
@@ -213,7 +213,7 @@ void main() {
   group('ensureSuccess', () {
     Future<CloudResponse> answer(int status) async {
       final endpoint = await FakeEndpoint.start(
-        (_) async => (status, {'message': 'no'}),
+        (_) async => FakeAnswer(status, body: {'message': 'no'}),
       );
       addTearDown(endpoint.close);
       return client.send('GET', endpoint.uri('/'));

@@ -49,7 +49,7 @@ void main() {
 
   String codeOf(String secret) => totpCodeOf(secret, clock.now());
 
-  Future<(String, DeviceProof, AuthenticatedCaller)> signedUp() async {
+  Future<_SignedUp> signedUp() async {
     final email = freshEmail();
     final device = freshDevice();
     final session =
@@ -63,10 +63,10 @@ void main() {
                 as SignedIn)
             .session;
     forgetSentMails();
-    return (
+    return _SignedUp(
       email,
-      DeviceProof(device.id, token: session.deviceToken),
-      AuthenticatedCaller(
+      device: DeviceProof(device.id, token: session.deviceToken),
+      caller: AuthenticatedCaller(
         id: session.accountId,
         role: 'user',
         sessionId: session.sessionId,
@@ -97,7 +97,10 @@ void main() {
   test(
     'asks the code of the app at each sign-in once it is confirmed',
     () async {
-      final (email, device, caller) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
+      final caller = made.caller;
       final secret = await enrolled(caller);
       expect(sentNotices().single.kind, AuthNoticeKind.mfaEnabled);
       final pending = await signIn(email, device) as MfaRequired;
@@ -139,7 +142,10 @@ void main() {
   );
 
   test('takes a recovery code once, and tells the owner', () async {
-    final (email, device, caller) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
+    final caller = made.caller;
     final started = await asRequest(() => user.mfa.enrollTotp(caller)) as TotpStarted;
     final codes =
         (await asRequest(
@@ -175,7 +181,10 @@ void main() {
   });
 
   test('refuses a ticket from another device', () async {
-    final (email, device, caller) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
+    final caller = made.caller;
     final secret = await enrolled(caller);
     final pending = await signIn(email, device) as MfaRequired;
     expect(
@@ -233,7 +242,10 @@ void main() {
   test(
     'keeps one app at a time, and signs in without it once removed',
     () async {
-      final (email, device, caller) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
+      final caller = made.caller;
       await enrolled(caller);
       final second = await asRequest(() => user.mfa.enrollTotp(caller));
       expect((second as ChangeRefused).reason, ChangeRefusal.unavailable);
@@ -244,7 +256,10 @@ void main() {
   );
 
   test('replaces the recovery codes, the old ones spent for good', () async {
-    final (email, device, caller) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
+    final caller = made.caller;
     final started = await asRequest(() => user.mfa.enrollTotp(caller)) as TotpStarted;
     final old =
         (await asRequest(
@@ -272,7 +287,8 @@ void main() {
   });
 
   test('refuses new recovery codes without an app or a recent proof', () async {
-    final (_, _, caller) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
     final none = await asRequest(() => user.mfa.newRecoveryCodes(caller));
     expect((none as ChangeRefused).reason, ChangeRefusal.invalidInput);
     await enrolled(caller);
@@ -301,7 +317,8 @@ void main() {
 
   test('keeps an app confirmed or removed when its notice cannot be sent', () async {
     // Arrange
-    final (_, _, caller) = await signedUp();
+    final made = await signedUp();
+    final caller = made.caller;
     final started = await asRequest(() => user.mfa.enrollTotp(caller)) as TotpStarted;
     breakMail();
 
@@ -316,4 +333,15 @@ void main() {
     expect(removed, isA<Changed>());
     expect(await user.mfa.enabled(AccountId(caller.id)), isFalse);
   });
+}
+
+/// An account a test made: email, device, caller.
+final class _SignedUp {
+  const _SignedUp(this.email, {required this.device, required this.caller});
+
+  final String email;
+
+  final DeviceProof device;
+
+  final AuthenticatedCaller caller;
 }

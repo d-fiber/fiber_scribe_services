@@ -40,7 +40,7 @@ void main() {
   setUp(() => openAuth([user, admin]));
   tearDown(closeAuth);
 
-  Future<(String, DeviceProof)> signedUp({AuthClient? role}) async {
+  Future<_SignedUp> signedUp({AuthClient? role}) async {
     final email = freshEmail();
     final device = freshDevice();
     final result = await asRequest(
@@ -51,11 +51,13 @@ void main() {
       ),
     );
     final session = (result as SignedIn).session;
-    return (email, DeviceProof(device.id, token: session.deviceToken));
+    return _SignedUp(email, device: DeviceProof(device.id, token: session.deviceToken));
   }
 
   test('opens a session at once on a device trusted at sign-up', () async {
-    final (email, device) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
     final result = await asRequest(
       () => user.signIn.password(
         email: email,
@@ -74,7 +76,8 @@ void main() {
   test(
     'sends a code to a new device, and opens a session once it is confirmed',
     () async {
-      final (email, _) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
       final device = freshDevice();
       final result = await asRequest(
         () => user.signIn.password(
@@ -132,8 +135,12 @@ void main() {
   test(
     'gives the same refusal for a wrong password, an unknown address and another role',
     () async {
-      final (email, device) = await signedUp();
-      final (adminEmail, adminDevice) = await signedUp(role: admin);
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
+      final adminEmailMade = await signedUp(role: admin);
+      final adminEmail = adminEmailMade.email;
+      final adminDevice = adminEmailMade.device;
       for (final attempt in [
         () => user.signIn.password(
           email: email,
@@ -163,7 +170,9 @@ void main() {
   test(
     'protects an account from repeated failures, right password included',
     () async {
-      final (email, device) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
       for (var attempt = 0; attempt < 10; attempt++) {
         await asRequest(
           () => user.signIn.password(
@@ -193,7 +202,9 @@ void main() {
   test(
     'refuses every sign-in as unavailable while the limiter cannot count',
     () async {
-      final (email, device) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
       useUnreachableLimiter();
 
       final result = await asRequest(
@@ -217,7 +228,9 @@ void main() {
   test(
     'refuses a banned account, with its reason, and closes its sessions',
     () async {
-      final (email, device) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
       final session =
           (await asRequest(
                     () => user.signIn.password(
@@ -269,7 +282,9 @@ void main() {
         });
       await closeAuth();
       await openAuth([watched]);
-      final (email, device) = await signedUp(role: watched);
+      final made = await signedUp(role: watched);
+      final email = made.email;
+      final device = made.device;
       final account = (await accountTable.where((o) => o.role.eq('watched')..email.eq(email)).one())!;
       banning = true;
       final result = await asRequest(
@@ -321,7 +336,8 @@ void main() {
   String lastCode() => sentMails().lastWhere((m) => m.purpose == TokenPurpose.signIn).secret;
 
   test('removes a code at its fifth wrong guess', () async {
-    final (email, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     final device = freshDevice();
     final challenge = await challengeOf(email, device);
     final code = lastCode();
@@ -349,7 +365,8 @@ void main() {
   });
 
   test('accepts only the last code sent to an account', () async {
-    final (email, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     final device = freshDevice();
     final first = await challengeOf(email, device);
     final firstCode = lastCode();
@@ -378,7 +395,8 @@ void main() {
   });
 
   test('stops sending codes to an account after five in an hour', () async {
-    final (email, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     for (var sent = 0; sent < 5; sent++) {
       await challengeOf(email, freshDevice());
     }
@@ -394,7 +412,8 @@ void main() {
   });
 
   test('refuses a code once the account holds another address', () async {
-    final (email, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     final device = freshDevice();
     final challenge = await challengeOf(email, device);
     final code = lastCode();
@@ -410,4 +429,13 @@ void main() {
       isA<SignInRefused>(),
     );
   });
+}
+
+/// An account a test made: email, device.
+final class _SignedUp {
+  const _SignedUp(this.email, {required this.device});
+
+  final String email;
+
+  final DeviceProof device;
 }

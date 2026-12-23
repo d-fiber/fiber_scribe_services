@@ -61,7 +61,7 @@ void main() {
     );
 
     test('posts the message as a form, signed in with the key', () async {
-      provider.answers['/2010-04-01/Accounts/AC1/Messages.json'] = (201, '{}');
+      provider.answers['/2010-04-01/Accounts/AC1/Messages.json'] = const ProviderAnswer(201, body: '{}');
       await sender().send(message);
       final request = provider.received.single;
       expect(request.headers['authorization'], basic('SK1', 'key-secret'));
@@ -74,12 +74,12 @@ void main() {
 
     test('tries a 429 again, and refuses a 400 for good', () async {
       const path = '/2010-04-01/Accounts/AC1/Messages.json';
-      provider.answers[path] = (429, '{"code":20429}');
+      provider.answers[path] = const ProviderAnswer(429, body: '{"code":20429}');
       await expectLater(
         sender().send(message),
         throwsA(isA<CloudUnavailable>()),
       );
-      provider.answers[path] = (400, '{"code":21211}');
+      provider.answers[path] = const ProviderAnswer(400, body: '{"code":21211}');
       await expectLater(sender().send(message), throwsA(isA<CloudRefusal>()));
     });
   });
@@ -125,9 +125,9 @@ void main() {
     );
 
     test('tries a throttled 400 again', () async {
-      provider.answers['/'] = (
+      provider.answers['/'] = const ProviderAnswer(
         400,
-        '<ErrorResponse><Error><Code>Throttling</Code></Error></ErrorResponse>',
+        body: '<ErrorResponse><Error><Code>Throttling</Code></Error></ErrorResponse>',
       );
       final sender = SnsSender(
         AwsApi(
@@ -158,7 +158,7 @@ void main() {
     test(
       'posts the number without its plus, and unicode when needed',
       () async {
-        provider.answers['/sms/json'] = (200, '{"messages":[{"status":"0"}]}');
+        provider.answers['/sms/json'] = const ProviderAnswer(200, body: '{"messages":[{"status":"0"}]}');
         await sender().send(SmsMessage(to: '+33612345678', text: 'Code : é'));
         final request = provider.received.single;
         expect(request.headers['authorization'], basic('key', 'secret'));
@@ -172,19 +172,19 @@ void main() {
     );
 
     test('reads the status of the message in a 200', () async {
-      provider.answers['/sms/json'] = (200, '{"messages":[{"status":"1"}]}');
+      provider.answers['/sms/json'] = const ProviderAnswer(200, body: '{"messages":[{"status":"1"}]}');
       await expectLater(
         sender().send(message),
         throwsA(isA<CloudUnavailable>()),
       );
-      provider.answers['/sms/json'] = (200, '{"messages":[{"status":"7"}]}');
+      provider.answers['/sms/json'] = const ProviderAnswer(200, body: '{"messages":[{"status":"7"}]}');
       await expectLater(sender().send(message), throwsA(isA<CloudRefusal>()));
     });
   });
 
   group('Brevo', () {
     test('posts a transactional message with the key in a header', () async {
-      provider.answers['/v3/transactionalSMS/send'] = (201, '{}');
+      provider.answers['/v3/transactionalSMS/send'] = const ProviderAnswer(201, body: '{}');
       await BrevoSender(
         key: 'xkeysib-1',
         sender: 'Scribe',
@@ -203,10 +203,10 @@ void main() {
 
   group('OVHcloud', () {
     test('signs the job with the secret, on the time of the server', () async {
-      provider.answers['/1.0/auth/time'] = (200, '1791677479');
-      provider.answers['/1.0/sms/sms-ab1-1/jobs'] = (
+      provider.answers['/1.0/auth/time'] = const ProviderAnswer(200, body: '1791677479');
+      provider.answers['/1.0/sms/sms-ab1-1/jobs'] = const ProviderAnswer(
         200,
-        '{"ids":[1],"invalidReceivers":[]}',
+        body: '{"ids":[1],"invalidReceivers":[]}',
       );
       await OvhSender(
         applicationKey: 'ak',
@@ -234,10 +234,10 @@ void main() {
     test(
       'refuses a number OVHcloud lists as invalid, though it answers 200',
       () async {
-        provider.answers['/1.0/auth/time'] = (200, '1791677479');
-        provider.answers['/1.0/sms/sms-ab1-1/jobs'] = (
+        provider.answers['/1.0/auth/time'] = const ProviderAnswer(200, body: '1791677479');
+        provider.answers['/1.0/sms/sms-ab1-1/jobs'] = const ProviderAnswer(
           200,
-          '{"ids":[],"invalidReceivers":["+33612345678"]}',
+          body: '{"ids":[],"invalidReceivers":["+33612345678"]}',
         );
         final sender = OvhSender(
           applicationKey: 'ak',

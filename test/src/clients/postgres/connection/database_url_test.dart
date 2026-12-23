@@ -136,8 +136,14 @@ void main() {
         '?sslmode=disable&target_session_attrs=read-write',
       );
       expect(
-        [for (final e in url.endpoints) (e.host, e.port)],
-        [('db1', 5433), ('10.0.0.2', 5432), ('2001:db8::1', 6432)],
+        [
+          for (final e in url.endpoints) [e.host, e.port],
+        ],
+        [
+          ['db1', 5433],
+          ['10.0.0.2', 5432],
+          ['2001:db8::1', 6432],
+        ],
       );
       expect(url.database, 'main');
       expect(url.user, 'app');

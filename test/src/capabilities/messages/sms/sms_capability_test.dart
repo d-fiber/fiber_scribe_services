@@ -99,8 +99,8 @@ void main() {
   test('catches the messages of a test, the number normalised', () async {
     final outbox = SmsCapability.fake();
     await SmsCapability.send(to: '+33 6 12 34 56 78', text: 'Hello');
-    expect(outbox.messages.map((m) => (m.to, m.text)), [
-      ('+33612345678', 'Hello'),
+    expect(outbox.messages.map((m) => [m.to, m.text]), [
+      ['+33612345678', 'Hello'],
     ]);
   });
 

@@ -251,9 +251,11 @@ void main() {
     expect(await counted((h) => h.sum((o) => o.ratio).gte(0.5)), [1]);
     expect(
       await grouped.select(
-        (g) => (g.value((o) => o.mood), g.sumDecimal((o) => o.price)),
+        (g) => [g.value((o) => o.mood), g.sumDecimal((o) => o.price)],
       ),
-      [(Mood.busy, Decimal.parse('1234567890123456.1234'))],
+      [
+        [Mood.busy, Decimal.parse('1234567890123456.1234')],
+      ],
     );
   });
 

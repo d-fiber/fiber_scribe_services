@@ -73,7 +73,7 @@ final class FakeProvider {
   final List<ReceivedRequest> received = [];
 
   /// The status and body to answer, by path.
-  final Map<String, (int, String)> answers = {};
+  final Map<String, ProviderAnswer> answers = {};
 
   /// The address of this provider.
   Uri get uri => Uri.parse('http://127.0.0.1:${_server.port}');
@@ -90,12 +90,24 @@ final class FakeProvider {
         await utf8.decodeStream(request),
       ),
     );
-    final (status, body) = answers[request.uri.path] ?? (200, '{}');
-    request.response.statusCode = status;
-    request.response.write(body);
+    final answer = answers[request.uri.path] ?? const ProviderAnswer(200, body: '{}');
+    request.response.statusCode = answer.status;
+    request.response.write(answer.body);
     await request.response.close();
   }
 
   /// Stops the server.
   Future<void> close() => _server.close(force: true);
+}
+
+/// The status and the body a [FakeProvider] answers a path with.
+final class ProviderAnswer {
+  /// The answer of [status], with [body].
+  const ProviderAnswer(this.status, {required this.body});
+
+  /// The status code.
+  final int status;
+
+  /// The body, sent as is.
+  final String body;
 }

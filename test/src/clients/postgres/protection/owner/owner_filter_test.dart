@@ -77,9 +77,11 @@ void main() {
           await orderTable.where((o) => o.status.eq('paid')).updateReturning((o) => o.status('shipped')),
         );
         expect(
-          [for (final o in shipped) (o.total, o.status)],
           [
-            (1, 'shipped'),
+            for (final o in shipped) [o.total, o.status],
+          ],
+          [
+            [1, 'shipped'],
           ],
         );
         final removed = ok(
@@ -600,8 +602,14 @@ void main() {
         );
         final history = await Postgres.history(testSystem, 'notes', id);
         expect(
-          [for (final entry in history) (entry.actor, entry.bySystem)],
-          [(null, true), (alice, false), (alice, false)],
+          [
+            for (final entry in history) [entry.actor, entry.bySystem],
+          ],
+          [
+            [null, true],
+            [alice, false],
+            [alice, false],
+          ],
           reason: 'each change names who made it, in a transaction or not',
         );
       },

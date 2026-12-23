@@ -84,9 +84,9 @@ void main() {
     await _loginAlert().send(_ada);
     await SmsCapability.send(to: '+33698765432', text: 'Your code 482913');
 
-    expect(outbox.messages.map((m) => (m.to, m.template)), [
-      ('+33612345678', 'login-alert'),
-      ('+33698765432', null),
+    expect(outbox.messages.map((m) => [m.to, m.template]), [
+      ['+33612345678', 'login-alert'],
+      ['+33698765432', null],
     ]);
   });
 

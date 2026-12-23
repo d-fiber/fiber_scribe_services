@@ -44,7 +44,7 @@ void main() {
     sessionId: session.sessionId,
   );
 
-  Future<(String, DeviceProof, SessionTokens)> signedUp() async {
+  Future<_SignedUp> signedUp() async {
     final email = freshEmail();
     final device = freshDevice();
     final session =
@@ -58,13 +58,20 @@ void main() {
                 as SignedIn)
             .session;
     forgetSentMails();
-    return (email, DeviceProof(device.id, token: session.deviceToken), session);
+    return _SignedUp(
+      email,
+      device: DeviceProof(device.id, token: session.deviceToken),
+      session: session,
+    );
   }
 
   test(
     'resets a password through the link, and closes every session',
     () async {
-      final (email, device, session) = await signedUp();
+      final made = await signedUp();
+      final email = made.email;
+      final device = made.device;
+      final session = made.session;
       expect(
         await asRequest(() => user.passwords.requestReset(email)),
         isA<Allowed>(),
@@ -106,7 +113,8 @@ void main() {
   );
 
   test('answers before the link of a known address is written', () async {
-    final (email, _, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     final answer = await asRequest(() => user.passwords.requestReset(email));
     final sentBeforeAnswer = sentMails().length;
     expect(answer, isA<Allowed>());
@@ -129,7 +137,8 @@ void main() {
   test(
     'changes a password only with the current one, keeping the session asked',
     () async {
-      final (_, _, session) = await signedUp();
+      final made = await signedUp();
+      final session = made.session;
       expect(
         await user.passwords.change(
           callerOf(session),
@@ -151,7 +160,8 @@ void main() {
   );
 
   test('accepts only the last reset link sent', () async {
-    final (email, _, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
     await asRequest(() => user.passwords.requestReset(email));
     final first = await lastResetLink();
     await asRequest(() => user.passwords.requestReset(email));
@@ -167,7 +177,9 @@ void main() {
   });
 
   test('drops the reset links pending once the password changes', () async {
-    final (email, _, session) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final session = made.session;
     await asRequest(() => user.passwords.requestReset(email));
     final link = await lastResetLink();
     expect(
@@ -187,7 +199,8 @@ void main() {
   test(
     'blocks the changes of an account after five wrong current passwords',
     () async {
-      final (_, _, session) = await signedUp();
+      final made = await signedUp();
+      final session = made.session;
       for (var attempt = 0; attempt < 5; attempt++) {
         await user.passwords.change(
           callerOf(session),
@@ -213,7 +226,10 @@ void main() {
 
   test('keeps a change of password made when its notice cannot be sent', () async {
     // Arrange
-    final (email, device, session) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
+    final session = made.session;
     breakMail();
 
     // Act
@@ -231,7 +247,10 @@ void main() {
 
   test('keeps a password set when its notice cannot be sent', () async {
     // Arrange
-    final (email, device, session) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
+    final session = made.session;
     breakMail();
 
     // Act
@@ -247,7 +266,9 @@ void main() {
 
   test('keeps a password reset when its notice cannot be sent', () async {
     // Arrange
-    final (email, device, _) = await signedUp();
+    final made = await signedUp();
+    final email = made.email;
+    final device = made.device;
     await asRequest(() => user.passwords.requestReset(email));
     final link = await lastResetLink();
     breakMail();
@@ -263,4 +284,15 @@ void main() {
     expect(reset, isA<Changed>());
     expect(signedIn, isNot(isA<SignInRefused>()));
   });
+}
+
+/// An account a test made: email, device, session.
+final class _SignedUp {
+  const _SignedUp(this.email, {required this.device, required this.session});
+
+  final String email;
+
+  final DeviceProof device;
+
+  final SessionTokens session;
 }

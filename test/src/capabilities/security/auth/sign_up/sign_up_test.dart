@@ -299,8 +299,8 @@ void main() {
       final again = await signUp(email, freshDevice(), password: 'another one');
       expect(again, isA<ChallengeRequired>());
       expect(sentMails(), isEmpty, reason: 'no code goes to a taken address');
-      expect(sentNotices().map((n) => (n.kind, n.email)), [
-        (AuthNoticeKind.accountExists, email),
+      expect(sentNotices().map((n) => [n.kind, n.email]), [
+        [AuthNoticeKind.accountExists, email],
       ]);
       expect(
         await asRequest(

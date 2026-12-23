@@ -59,8 +59,12 @@ void main() {
           () => orderTotalTable.all.get(),
         );
         expect(
-          [for (final row in mine) (row.ownerId, row.orders)],
-          [(alice, 2)],
+          [
+            for (final row in mine) [row.ownerId, row.orders],
+          ],
+          [
+            [alice, 2],
+          ],
           reason: 'the view reads orders under the row-level security of alice',
         );
         expect(await orderTotalTable.unscoped(testSystem).all.count(), 2);

@@ -126,10 +126,12 @@ void main() {
         for (final file in mailer.sent.single.attachments) file as BytesAttachment,
       ];
       expect(
-        [for (final file in files) (file.filename, file.contentType)],
         [
-          ('receipt-order-2.pdf', 'application/pdf'),
-          ('invoice-order-2.pdf', 'application/pdf'),
+          for (final file in files) [file.filename, file.contentType],
+        ],
+        [
+          ['receipt-order-2.pdf', 'application/pdf'],
+          ['invoice-order-2.pdf', 'application/pdf'],
         ],
       );
       expect(files.last.bytes, _pdf);

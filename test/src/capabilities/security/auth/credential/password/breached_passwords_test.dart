@@ -38,10 +38,13 @@ import '../../support/auth_harness.dart';
 
 const _leaked = 'correct horse battery';
 
-(String, String) _split(String password) {
-  final digest = sha1.convert(utf8.encode(password)).toString().toUpperCase();
-  return (digest.substring(0, 5), digest.substring(5));
-}
+/// The start of the SHA-1 of [password] a range query sends.
+String _prefix(String password) => _digest(password).substring(0, 5);
+
+/// The rest of the SHA-1 of [password], which never leaves the server.
+String _suffix(String password) => _digest(password).substring(5);
+
+String _digest(String password) => sha1.convert(utf8.encode(password)).toString().toUpperCase();
 
 void main() {
   late FakeProvider range;
@@ -50,11 +53,13 @@ void main() {
 
   setUp(() async {
     range = await FakeProvider.start();
-    final (prefix, suffix) = _split(_leaked);
-    final (_, padded) = _split('a padded suffix');
-    range.answers['/range/$prefix'] = (
+    final prefix = _prefix(_leaked);
+    final suffix = _suffix(_leaked);
+    final padded = _suffix('a padded suffix');
+    range.answers['/range/$prefix'] = ProviderAnswer(
       200,
-      'AAAAABBBBBCCCCCDDDDDEEEEEFFFFF00000:3\r\n'
+      body:
+          'AAAAABBBBBCCCCCDDDDDEEEEEFFFFF00000:3\r\n'
           '$suffix:52\r\n'
           '$padded:0',
     );
@@ -80,7 +85,7 @@ void main() {
       final refused = await signUp(careful, _leaked);
       expect((refused as SignInRefused).reason, SignInRefusal.breachedPassword);
       final request = range.received.single;
-      expect(request.uri.path, '/range/${_split(_leaked).$1}');
+      expect(request.uri.path, '/range/${_prefix(_leaked)}');
       expect(request.headers['add-padding'], 'true');
       expect(
         await signUp(careful, 'a password nobody leaked'),
