@@ -188,9 +188,21 @@ void main() {
       );
       await deliverAll();
       final change = seen.single as UpdatedRow<Parcel>;
-      expect(change.changed((o) => o.status), true, reason: 'an equal JSON value read twice is two objects, not a change');
-      expect(change.changed((o) => o.notes), false, reason: 'an equal JSON value read twice is two objects, not a change');
-      expect(change.changed((o) => o.extra), false, reason: 'an equal JSON value read twice is two objects, not a change');
+      expect(
+        change.changed((o) => o.status),
+        true,
+        reason: 'an equal JSON value read twice is two objects, not a change',
+      );
+      expect(
+        change.changed((o) => o.notes),
+        false,
+        reason: 'an equal JSON value read twice is two objects, not a change',
+      );
+      expect(
+        change.changed((o) => o.extra),
+        false,
+        reason: 'an equal JSON value read twice is two objects, not a change',
+      );
     },
   );
 

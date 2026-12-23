@@ -130,10 +130,10 @@ void main() {
           alice,
         ).toList();
         expect(
-          [for (final (table, _) in exported) table],
+          [for (final row in exported) row.table],
           ['orders', 'order_lines'],
         );
-        final (_, order) = exported.first;
+        final order = exported.first.row;
         expect(order['status'], 'mine');
         expect(order['api_token'], 'sk_alice');
       },
@@ -160,8 +160,8 @@ void main() {
         ).toList();
         expect(
           [
-            for (final (table, _) in exported)
-              if (table == 'favorites') table,
+            for (final row in exported)
+              if (row.table == 'favorites') row.table,
           ],
           hasLength(1001),
           reason: 'the favorites share their first key column, the owner',

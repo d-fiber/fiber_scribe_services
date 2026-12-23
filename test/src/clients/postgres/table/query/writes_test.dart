@@ -62,13 +62,10 @@ void main() {
         for (final MapEntry(key: label, value: result) in results.entries) {
           expect(
             switch (result) {
-              Rejected(:final refusal) => (
-                refusal.kind,
-                refusal.message.contains('secret'),
-              ),
+              Rejected(:final refusal) => '${refusal.kind.name} ${refusal.message.contains('secret')}',
               Written() => null,
             },
-            (RefusalKind.invalid, false),
+            '${RefusalKind.invalid.name} false',
             reason: label,
           );
         }
@@ -93,7 +90,7 @@ void main() {
         expect(upserted.version, 2, reason: 'an upsert that replaces counts a write');
         expect(upserted.changedAt.isAfter(first.changedAt), isTrue);
         expect(
-          ok(await noteTable.updateEach([(first.id, (o) => o.body('each'))])),
+          ok(await noteTable.updateEach([KeyedUpdate(first.id, values: (o) => o.body('each'))])),
           1,
         );
         final updated = (await noteTable.find(first.id))!;
@@ -114,11 +111,13 @@ void main() {
     test(
       'sets other values on each row by its key, in one statement',
       () async {
-        final (mine, also) = await asCaller(account(alice), () async {
+        final inserted = await asCaller(account(alice), () async {
           final mine = ok(await orderTable.insert(orderDraft()));
           final also = ok(await orderTable.insert(orderDraft()));
-          return (mine, also);
+          return [mine, also];
         });
+        final mine = inserted.first;
+        final also = inserted.last;
         final bobs = await asCaller(
           account(bob),
           () async => ok(await orderTable.insert(orderDraft())),
@@ -126,22 +125,23 @@ void main() {
         final changed = await asCaller(
           account(alice),
           () => orderTable.updateEach([
-            (mine.id, (o) => o.status('shipped')..note('fast')),
-            (also.id, (o) => o.status('cancelled')..note(null)),
-            (bobs.id, (o) => o.status('stolen')..note('x')),
+            KeyedUpdate(mine.id, values: (o) => o.status('shipped')..note('fast')),
+            KeyedUpdate(also.id, values: (o) => o.status('cancelled')..note(null)),
+            KeyedUpdate(bobs.id, values: (o) => o.status('stolen')..note('x')),
           ]),
         );
         expect(ok(changed), 2, reason: "bob's row stays out of alice's write");
         final rows = {
-          for (final order in await orderTable.unscoped(testSystem).all.get()) order.id: (order.status, order.note),
+          for (final order in await orderTable.unscoped(testSystem).all.get())
+            order.id: '${order.status} ${order.note}',
         };
-        expect(rows[mine.id], ('shipped', 'fast'));
-        expect(rows[also.id], ('cancelled', null));
-        expect(rows[bobs.id], ('new', null));
+        expect(rows[mine.id], 'shipped fast');
+        expect(rows[also.id], 'cancelled null');
+        expect(rows[bobs.id], 'new null');
         expect(
           () => orderTable.updateEach([
-            (mine.id, (o) => o.status('a')),
-            (also.id, (o) => o.note('b')),
+            KeyedUpdate(mine.id, values: (o) => o.status('a')),
+            KeyedUpdate(also.id, values: (o) => o.note('b')),
           ]),
           throwsArgumentError,
           reason: 'every row sets the same columns',

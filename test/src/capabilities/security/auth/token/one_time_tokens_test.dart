@@ -41,7 +41,7 @@ void main() {
   setUp(() => openAuth([user]));
   tearDown(closeAuth);
 
-  Future<(PendingTokenId, String)> freshCode(String device) => tokens.code(
+  Future<IssuedCode> freshCode(String device) => tokens.code(
     role: 'user',
     purpose: TokenPurpose.emailSignIn,
     target: freshEmail(),
@@ -59,7 +59,9 @@ void main() {
   String wrongFor(String code) => code == '000000' ? '111111' : '000000';
 
   test('refuses the right code once its five attempts are counted', () async {
-    final (id, code) = await freshCode('device-a');
+    final issued = await freshCode('device-a');
+    final id = issued.challenge;
+    final code = issued.code;
     await pendingTokenTable.where((o) => o.id.eq(id)).update((o) => o.attempts(OneTimeTokens.maxAttempts));
     expect(
       await spend(id, code, 'device-a'),
@@ -69,7 +71,9 @@ void main() {
   });
 
   test('compares at most five of the guesses sent at once', () async {
-    final (id, code) = await freshCode('device-b');
+    final issued = await freshCode('device-b');
+    final id = issued.challenge;
+    final code = issued.code;
     final guesses = [for (var i = 0; i < 30; i++) wrongFor(code), code];
     final answers = await Future.wait([
       for (final guess in guesses) spend(id, guess, 'device-b'),
@@ -83,7 +87,9 @@ void main() {
   });
 
   test('keeps a code tried from another device, uncounted', () async {
-    final (id, code) = await freshCode('device-c');
+    final issued = await freshCode('device-c');
+    final id = issued.challenge;
+    final code = issued.code;
     for (var i = 0; i < OneTimeTokens.maxAttempts; i++) {
       await spend(id, wrongFor(code), 'another-device');
     }

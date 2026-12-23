@@ -31,6 +31,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 
 import '../models/gen/capabilities/database.dart';
@@ -259,7 +260,7 @@ void main() {
     test(
       'includes the rows that reference each row, under their own owner filter',
       () async {
-        final (first, second) = await asCaller(account(alice), () async {
+        final inserted = await asCaller(account(alice), () async {
           final first = ok(await orderTable.insert(orderDraft(total: 1)));
           final second = ok(await orderTable.insert(orderDraft(total: 2)));
           ok(
@@ -271,8 +272,10 @@ void main() {
               ),
             ),
           );
-          return (first, second);
+          return [first, second];
         });
+        final first = inserted.first;
+        final second = inserted.last;
         ok(
           await orderLineTable
               .unscoped(testSystem)
@@ -291,22 +294,22 @@ void main() {
           () => orderTable.all.order((o) => o.total).include((o) => o.orderLines).get(),
         );
         expect(
-          [for (final (order, _) in orders) order.id],
+          [for (final entry in orders) entry.row.id],
           [first.id, second.id],
         );
-        final (_, firstLines) = orders.first;
+        final firstLines = orders.first.first;
         expect(
           [for (final line in firstLines) line.quantity],
           [3],
           reason: "bob's line on alice's order stays out of her read",
         );
-        expect(orders.last.$2, isEmpty);
+        expect(orders.last.first, isEmpty);
         final large = await asCaller(
           account(alice),
           () => orderTable.all.order((o) => o.total).include((o) => o.orderLines.where((l) => l.quantity.gt(5))).get(),
         );
         expect(
-          large.first.$2,
+          large.first.first,
           isEmpty,
           reason: 'the line of 3 is filtered out of the inclusion',
         );
@@ -319,20 +322,20 @@ void main() {
               .and((o) => o.notes)
               .get(),
         );
-        final (order, lines, notes) = nested.single;
-        final (line, lineOrder) = lines.single;
-        expect(order.id, first.id);
-        expect(line.quantity, 3);
-        expect(lineOrder?.id, first.id);
-        expect([for (final note in notes) note.body], ['gift']);
+        final order = nested.single;
+        final line = order.first.single;
+        expect(order.row.id, first.id);
+        expect(line.row.quantity, 3);
+        expect(line.first?.id, first.id);
+        expect([for (final note in order.second) note.body], ['gift']);
         final bobs = await asCaller(
           account(bob),
           () => orderLineTable.all.include((l) => l.order).get(),
         );
-        final (bobLine, bobOrder) = bobs.single;
-        expect(bobLine.quantity, 99);
+        final bobLine = bobs.single;
+        expect(bobLine.row.quantity, 99);
         expect(
-          bobOrder,
+          bobLine.first,
           isNull,
           reason: "the order his line names is alice's, which bob cannot read",
         );
@@ -363,11 +366,11 @@ void main() {
               .and((o) => o.notes)
               .and((o) => o.orderLines)
               .get();
-          final (_, lines, notes, sameLines) = rows.single;
-          final (_, (_, deepNotes)!) = lines.single;
+          final row = rows.single;
+          final deepNotes = row.first.single.first!.first;
           expect(deepNotes.single.body, 'deep');
-          expect(notes.single.body, 'deep');
-          expect(sameLines.length, 1);
+          expect(row.second.single.body, 'deep');
+          expect(row.third.length, 1);
         });
       },
     );
@@ -392,23 +395,21 @@ void main() {
                 (o) => o.orderLines.include((l) => l.order).and((l) => l.owner).and((l) => l.order),
               )
               .get();
-          final (_, lines) = orders.single;
-          final (line, lineOrder, owner, again) = lines.single;
-          expect(line.quantity, 4);
-          expect(lineOrder?.id, order.id);
-          expect(owner?.id, alice);
-          expect(again?.id, order.id);
+          final line = orders.single.first.single;
+          expect(line.row.quantity, 4);
+          expect(line.first?.id, order.id);
+          expect(line.second?.id, alice);
+          expect(line.third?.id, order.id);
           final linesWithOrder = await orderLineTable.all
               .include(
                 (l) => l.order.include((o) => o.notes).and((o) => o.orderLines).and((o) => o.orderLines.count),
               )
               .get();
-          final (_, included) = linesWithOrder.single;
-          final (sameOrder, notes, orderLines, lineCount) = included!;
-          expect(sameOrder.id, order.id);
-          expect(notes.single.body, 'side');
-          expect(orderLines.length, 1);
-          expect(lineCount, 1);
+          final included = linesWithOrder.single.first!;
+          expect(included.row.id, order.id);
+          expect(included.first.single.body, 'side');
+          expect(included.second.length, 1);
+          expect(included.third, 1);
         });
       },
     );
@@ -424,14 +425,11 @@ void main() {
               .order((o) => o.total)
               .limit(2)
               .select(
-                (r) => (
-                  status: r.value((o) => o.status),
-                  total: r.value((o) => o.total),
-                ),
+                (r) => _StatusTotal(r.value((o) => o.status), total: r.value((o) => o.total)),
               );
-          expect(rows, [
-            (status: 'paid', total: 10),
-            (status: 'paid', total: 20),
+          expect(rows, const [
+            _StatusTotal('paid', total: 10),
+            _StatusTotal('paid', total: 20),
           ]);
         });
       },
@@ -451,8 +449,8 @@ void main() {
         final summary = await asCaller(
           account(alice),
           () => orderTable.all.select(
-            (r) => (
-              orders: r.count(),
+            (r) => _Summary(
+              r.count(),
               total: r.sum((o) => o.total),
               mean: r.avg((o) => o.total),
               least: r.min((o) => o.total),
@@ -480,8 +478,8 @@ void main() {
             .groupBy((o) => o.status)
             .groupBy((o) => o.ownerId)
             .select(
-              (g) => (
-                status: g.value((o) => o.status),
+              (g) => _Group(
+                g.value((o) => o.status),
                 owner: g.value((o) => o.ownerId),
                 orders: g.count(),
                 total: g.sum((o) => o.total),
@@ -489,8 +487,8 @@ void main() {
             ),
       );
       expect(
-        {for (final group in groups) group.status: (group.orders, group.total)},
-        {'new': (2, 3), 'paid': (1, 5)},
+        {for (final group in groups) group.status: '${group.orders} ${group.total}'},
+        {'new': '2 3', 'paid': '1 5'},
       );
       expect(groups.map((group) => group.owner).toSet(), {alice});
       expect(
@@ -530,7 +528,7 @@ void main() {
         await asCaller(account(alice), () async {
           ok(await orderTable.insert(orderDraft()));
           await expectLater(
-            orderTable.all.select((r) => (r.value((o) => o.status), r.count())),
+            orderTable.all.select((r) => [r.value((o) => o.status), r.count()]),
             throwsStateError,
           );
           await expectLater(
@@ -664,4 +662,51 @@ void main() {
       },
     );
   });
+}
+
+/// The status and the total of an order, as a select reads them.
+@immutable
+final class _StatusTotal {
+  const _StatusTotal(this.status, {required this.total});
+
+  final String status;
+
+  final int total;
+
+  @override
+  bool operator ==(Object other) => other is _StatusTotal && other.status == status && other.total == total;
+
+  @override
+  int get hashCode => Object.hash(status, total);
+
+  @override
+  String toString() => '_StatusTotal($status, $total)';
+}
+
+/// The aggregates of every order a caller reaches.
+final class _Summary {
+  const _Summary(this.orders, {required this.total, required this.mean, required this.least, required this.latest});
+
+  final int orders;
+
+  final int total;
+
+  final double? mean;
+
+  final int? least;
+
+  final DateTime? latest;
+}
+
+/// The orders of one status and one owner, counted and summed.
+final class _Group {
+  const _Group(this.status, {required this.owner, required this.orders, required this.total});
+
+  final String status;
+
+  final CustomerId? owner;
+
+  final int orders;
+
+  final int total;
 }
