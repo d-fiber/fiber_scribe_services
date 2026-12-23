@@ -31,7 +31,6 @@ import 'package:engine/kit.dart';
 
 import '../../../../../../clients/cloud/http/cloud_client.dart';
 import '../../../../../../clients/cloud/http/cloud_exception.dart';
-import '../../../../../../types/values/clock.dart';
 import '../identity_provider.dart';
 import '../verified_identity.dart';
 import 'provider_key_set.dart';
@@ -61,8 +60,8 @@ import 'provider_key_set.dart';
 /// OpenID Connect requires; a token issued in the future, past the minute
 /// of skew, is refused.
 ///
-/// The keys are fetched and kept by a [ProviderKeySet], and the kit of
-/// the engine checks the token (`verifyIdToken`).
+/// The keys are fetched by a [ProviderKeySet], and kept and checked by
+/// the `KeyCache` of the engine.
 ///
 /// `AuthRuntime.verifier` builds one per provider the project has client
 /// identifiers for, and keeps it with its keys.
@@ -107,11 +106,10 @@ final class IdTokenVerifier {
     String token, {
     required String nonce,
   }) async {
-    var verdict = _check(token, nonce, _keys.current);
+    var verdict = _keys.check(token, nonce: nonce, audiences: audiences, skew: skew);
     if (verdict is UnknownIdTokenKey) {
-      final keys = await _keys.refresh();
-      if (keys == null) return null;
-      verdict = _check(token, nonce, keys);
+      if (!await _keys.refresh()) return null;
+      verdict = _keys.check(token, nonce: nonce, audiences: audiences, skew: skew, isFresh: true);
     }
     return switch (verdict) {
       VerifiedIdToken() => VerifiedIdentity(
@@ -127,17 +125,4 @@ final class IdTokenVerifier {
 
   /// Releases the connections of the client.
   void close() => _keys.close();
-
-  /// What [token] proves for the sign-in of [nonce], checked with [keys]
-  /// under the issuers, the audiences and the algorithms of [provider].
-  IdTokenVerdict _check(String token, String nonce, ProviderKeys? keys) => verifyIdToken(
-    token,
-    nonce: nonce,
-    keys: keys,
-    issuers: provider.issuers,
-    audiences: audiences,
-    algorithms: _keys.algorithms,
-    now: Clock.now(),
-    skew: skew,
-  );
 }
