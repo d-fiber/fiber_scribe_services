@@ -38,9 +38,9 @@ import 'package:test/test.dart';
 String _message(Email email, {DateTime? at}) {
   final files = mimeFiles(email);
   final message = StringBuffer();
-  for (final (index, segment) in mimeSegments(
-    mimeEmail(email, at: at),
-  ).indexed) {
+  final segments = mimeSegments(mimeEmail(email, at: at));
+  for (var index = 0; index < segments.length; index++) {
+    final segment = segments[index];
     message.write(segment);
     if (index >= files.length) continue;
     final bytes = files[index];

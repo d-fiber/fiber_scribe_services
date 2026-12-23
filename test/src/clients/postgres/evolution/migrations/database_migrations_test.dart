@@ -60,18 +60,21 @@ void main() {
       Migrations.register('test', shopMigrations);
     });
 
-    for (final (label, migrations, message) in [
-      (
+    for (final each in [
+      _Drift(
         'a migration inserted before an applied one',
-        [const Migration('inserted', 'SELECT 1'), ...shopMigrations],
-        'was applied as "createorderTable", and is now "inserted"',
+        migrations: [const Migration('inserted', 'SELECT 1'), ...shopMigrations],
+        message: 'was applied as "createorderTable", and is now "inserted"',
       ),
-      (
+      const _Drift(
         'a migration removed from the end',
-        const <Migration>[],
-        'was applied as "createorderTable", and its list stops before it',
+        migrations: <Migration>[],
+        message: 'was applied as "createorderTable", and its list stops before it',
       ),
     ]) {
+      final label = each.label;
+      final migrations = each.migrations;
+      final message = each.message;
       test('$label stops the start-up', () async {
         Migrations.reset();
         Migrations.register('test', migrations);
@@ -90,4 +93,15 @@ void main() {
       });
     }
   });
+}
+
+/// Migrations that drift from those applied, and the error they give.
+final class _Drift {
+  const _Drift(this.label, {required this.migrations, required this.message});
+
+  final String label;
+
+  final List<Migration> migrations;
+
+  final String message;
 }

@@ -119,11 +119,13 @@ void main() {
 
   test('refuses a national number, an empty text and a long one', () async {
     final outbox = SmsCapability.fake();
-    for (final (phone, text) in [
-      ('06 12 34 56 78', 'Hello'),
-      ('+33612345678', ''),
-      ('+33612345678', 'x' * 641),
+    for (final each in [
+      const _Refused('06 12 34 56 78', text: 'Hello'),
+      const _Refused('+33612345678', text: ''),
+      _Refused('+33612345678', text: 'x' * 641),
     ]) {
+      final phone = each.phone;
+      final text = each.text;
       final template = SmsClientBuilder<_Account>('refused')
         ..to((account) => phone)
         ..text((account) => text);
@@ -223,4 +225,13 @@ void main() {
       },
     );
   });
+}
+
+/// An SMS refused: its number and its text.
+final class _Refused {
+  const _Refused(this.phone, {required this.text});
+
+  final String phone;
+
+  final String text;
 }

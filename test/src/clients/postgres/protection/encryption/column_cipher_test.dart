@@ -45,19 +45,22 @@ void main() {
     expect(pgDecrypt(first, 'orders.token'), 'secret');
   });
 
-  for (final (label, stored, hidden) in [
-    ('a plain text', 'planted by hand', 'planted by hand'),
-    ('an empty text', '', null),
-    ('a prefix alone', 'fiber1.', null),
-    ('a key without a body', 'fiber1.k1.', null),
-    ('a body too short for its nonce', 'fiber1.k1.AAAA', null),
-    ('a body that is not base64', 'fiber1.k1.not base64!', 'not base64'),
-    (
+  for (final each in [
+    const _Planted('a plain text', stored: 'planted by hand', hidden: 'planted by hand'),
+    const _Planted('an empty text', stored: '', hidden: null),
+    const _Planted('a prefix alone', stored: 'fiber1.', hidden: null),
+    const _Planted('a key without a body', stored: 'fiber1.k1.', hidden: null),
+    const _Planted('a body too short for its nonce', stored: 'fiber1.k1.AAAA', hidden: null),
+    const _Planted('a body that is not base64', stored: 'fiber1.k1.not base64!', hidden: 'not base64'),
+    const _Planted(
       'a key named by a planted text',
-      'fiber1.sk_live_planted_token.AAAA',
-      'sk_live_planted_token',
+      stored: 'fiber1.sk_live_planted_token.AAAA',
+      hidden: 'sk_live_planted_token',
     ),
   ]) {
+    final label = each.label;
+    final stored = each.stored;
+    final hidden = each.hidden;
     test('refuses $label, without naming it', () {
       expect(
         () => pgDecrypt(stored, 'orders.token'),
@@ -106,4 +109,15 @@ void main() {
       );
     });
   }
+}
+
+/// A text planted in an encrypted column, and the part its error must not name.
+final class _Planted {
+  const _Planted(this.label, {required this.stored, required this.hidden});
+
+  final String label;
+
+  final String stored;
+
+  final String? hidden;
 }

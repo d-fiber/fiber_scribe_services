@@ -43,7 +43,7 @@ void main() {
   group('policies', () {
     AuthenticatedCaller role(String id, String role) => AuthenticatedCaller(id: id, role: role);
 
-    Future<(Article, Article)> write() => asCaller(account(alice), () async {
+    Future<_Written> write() => asCaller(account(alice), () async {
       final draft = ok(
         await articleTable.insert(
           ArticleDraft(id: ArticleId(Identifier.next()), title: 'draft'),
@@ -58,13 +58,15 @@ void main() {
           ),
         ),
       );
-      return (draft, public);
+      return _Written(draft, public: public);
     });
 
     test(
       'lets anyone read the rows a read policy grants, and no more',
       () async {
-        final (draft, public) = await write();
+        final made = await write();
+        final draft = made.draft;
+        final public = made.public;
         Future<List<String>> titles(Caller caller) => asCaller(
           caller,
           () async => [
@@ -108,7 +110,8 @@ void main() {
     );
 
     test('hides a column from the callers who may not read it', () async {
-      final (_, public) = await write();
+      final made = await write();
+      final public = made.public;
       ok(
         await articleTable.unscoped(testSystem).where((o) => o.id.eq(public.id)).update((o) => o.note('internal')),
       );
@@ -179,7 +182,8 @@ void main() {
     );
 
     test('lets a role write every row a write policy grants', () async {
-      final (draft, _) = await write();
+      final made = await write();
+      final draft = made.draft;
       final editor = role(bob, 'editor');
       expect(
         ok(
@@ -359,4 +363,13 @@ void main() {
       await Postgres.verify([articleTable.schema]);
     });
   });
+}
+
+/// The draft and the published article alice wrote.
+final class _Written {
+  const _Written(this.draft, {required this.public});
+
+  final Article draft;
+
+  final Article public;
 }

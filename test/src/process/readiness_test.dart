@@ -36,12 +36,12 @@ import 'package:test/test.dart';
 
 String _required(String name) => Platform.environment[name] ?? (throw StateError('$name is not set'));
 
-Future<(int, String)> _ready(EngineServer server) async {
+Future<String> _ready(EngineServer server) async {
   final client = HttpClient();
   try {
     final request = await client.get('127.0.0.1', server.port, '/_health/ready');
     final response = await request.close();
-    return (response.statusCode, await utf8.decodeStream(response));
+    return '${response.statusCode} ${await utf8.decodeStream(response)}';
   } finally {
     client.close(force: true);
   }
@@ -72,7 +72,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     final reopened = await _ready(server);
 
-    expect(opened, (200, '{"status":"ready"}'));
-    expect(reopened, (200, '{"status":"ready"}'));
+    expect(opened, '200 {"status":"ready"}');
+    expect(reopened, '200 {"status":"ready"}');
   });
 }

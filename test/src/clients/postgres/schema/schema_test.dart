@@ -221,18 +221,20 @@ void main() {
 
   test('sums each kind of number with the type of its column', () async {
     final table = everythingTable.unscoped(_system);
-    Future<List<(double, int, Decimal)>> sums() => table.all.select(
-      (r) => (
+    Future<List<List<Object>>> sums() => table.all.select(
+      (r) => [
         r.sum((o) => o.ratio),
         r.sum((o) => o.big),
         r.sumDecimal((o) => o.price),
-      ),
+      ],
     );
-    expect(await sums(), [(0.0, 0, Decimal.zero)], reason: 'no row');
+    expect(await sums(), [
+      [0.0, 0, Decimal.zero],
+    ], reason: 'no row');
     expect(await table.all.sum((o) => o.big), 0);
     await table.insert(_sample());
     expect(await sums(), [
-      (0.5, _pastDoublePrecision, Decimal.parse('1234567890123456.1234')),
+      [0.5, _pastDoublePrecision, Decimal.parse('1234567890123456.1234')],
     ]);
     expect(await table.all.sum((o) => o.ratio), 0.5);
     final grouped = table.all.groupBy((o) => o.mood);

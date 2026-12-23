@@ -44,10 +44,9 @@ void main() {
   });
 
   test('authenticates only when the address names a user', () {
-    expect(
-      MailUrl.parse('smtp://user@smtp.example.com').credentials,
-      (user: 'user', password: null),
-    );
+    final credentials = MailUrl.parse('smtp://user@smtp.example.com').credentials;
+    expect(credentials?.user, 'user');
+    expect(credentials?.password, isNull);
     expect(
       MailUrl.parse('smtp://:secret@smtp.example.com').credentials,
       isNull,

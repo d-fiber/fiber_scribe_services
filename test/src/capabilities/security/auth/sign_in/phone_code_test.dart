@@ -104,11 +104,13 @@ void main() {
   });
 
   test('texts no number outside the prefixes of its role', () async {
-    for (final (role, phone) in [
-      (user, '+447700900123'),
-      (user, '06 12 34 56 78'),
-      (silent, freshPhone()),
+    for (final each in [
+      _Unreached(user, phone: '+447700900123'),
+      _Unreached(user, phone: '06 12 34 56 78'),
+      _Unreached(silent, phone: freshPhone()),
     ]) {
+      final role = each.role;
+      final phone = each.phone;
       final result = await askCode(role, phone, freshDevice());
       expect(
         (result as SignInRefused).reason,
@@ -146,4 +148,13 @@ void main() {
       'Ton code est $code.\n\n@app.example.com #$code',
     );
   });
+}
+
+/// A role and a number it texts no code to.
+final class _Unreached {
+  const _Unreached(this.role, {required this.phone});
+
+  final AuthClient role;
+
+  final String phone;
 }
