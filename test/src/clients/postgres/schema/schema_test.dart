@@ -209,16 +209,11 @@ void main() {
           );
       expect((changed as Written<int>).value, 1);
       final read = (await table.find(_id))!;
-      expect(
-        (read.mood, read.wait, read.day, read.price, read.note),
-        (
-          Mood.calm,
-          const Duration(minutes: 5),
-          DateTime.utc(2030, 1, 2),
-          Decimal.parse('0.0001'),
-          'moved',
-        ),
-      );
+      expect(read.mood, Mood.calm);
+      expect(read.wait, const Duration(minutes: 5));
+      expect(read.day, DateTime.utc(2030, 1, 2));
+      expect(read.price, Decimal.parse('0.0001'));
+      expect(read.note, 'moved');
       final sorted = await table.all.order((o) => o.createdAt, descending: true).get();
       expect(sorted, hasLength(1));
     },

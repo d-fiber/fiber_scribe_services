@@ -89,18 +89,16 @@ void main() {
             NoteDraft(id: first.id, body: 'upserted'),
           ]),
         ).single;
-        expect(
-          (upserted.body, upserted.version),
-          ('upserted', 2),
-          reason: 'an upsert that replaces counts a write',
-        );
+        expect(upserted.body, 'upserted', reason: 'an upsert that replaces counts a write');
+        expect(upserted.version, 2, reason: 'an upsert that replaces counts a write');
         expect(upserted.changedAt.isAfter(first.changedAt), isTrue);
         expect(
           ok(await noteTable.updateEach([(first.id, (o) => o.body('each'))])),
           1,
         );
         final updated = (await noteTable.find(first.id))!;
-        expect((updated.body, updated.version), ('each', 3));
+        expect(updated.body, 'each');
+        expect(updated.version, 3);
         expect(updated.changedAt.isAfter(upserted.changedAt), isTrue);
         ok(
           await noteTable
@@ -163,7 +161,8 @@ void main() {
           expect((await orderTable.find(order.id))?.total, 90);
           ok(await one.update((o) => o.status('paid')..incrementTotal(5)));
           final read = (await orderTable.find(order.id))!;
-          expect((read.status, read.total), ('paid', 95));
+          expect(read.status, 'paid');
+          expect(read.total, 95);
           expect(
             refusalKind(await one.update((o) => o.incrementTotal(1 << 31))),
             RefusalKind.invalid,

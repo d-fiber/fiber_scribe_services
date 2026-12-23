@@ -225,13 +225,8 @@ void main() {
         ),
       );
       expect(job.headers['x-ovh-signature'], '\$1\$$expected');
-      expect(
-        (job.headers['x-ovh-application'], job.headers['x-ovh-consumer']),
-        (
-          'ak',
-          'ck',
-        ),
-      );
+      expect(job.headers['x-ovh-application'], 'ak');
+      expect(job.headers['x-ovh-consumer'], 'ck');
       expect(job.json, containsPair('receivers', ['+33612345678']));
       expect(job.json, containsPair('noStopClause', true));
     });

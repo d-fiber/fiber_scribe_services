@@ -34,10 +34,9 @@ void main() {
   test('reads a bare address and a named one', () {
     expect(MailAddress.parse(' ada@example.com ').email, 'ada@example.com');
     final named = MailAddress.parse('Ada Lovelace <ada@example.com>');
-    expect(
-      (named.name, named.email, named.domain),
-      ('Ada Lovelace', 'ada@example.com', 'example.com'),
-    );
+    expect(named.name, 'Ada Lovelace');
+    expect(named.email, 'ada@example.com');
+    expect(named.domain, 'example.com');
     expect('$named', 'Ada Lovelace <ada@example.com>');
   });
 

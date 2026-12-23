@@ -204,7 +204,8 @@ void main() {
         isA<Changed>(),
       );
       final account = await accountTable.find(mine.accountId);
-      expect((account?.email, account?.emailVerifiedAt != null), (next, true));
+      expect(account?.email, next);
+      expect(account?.emailVerifiedAt != null, true);
       expect(sentNotices().map((n) => (n.kind, n.email)), [
         (AuthNoticeKind.emailChanged, email),
       ]);
@@ -292,7 +293,8 @@ void main() {
       isA<Changed>(),
     );
     final account = await accountTable.find(AccountId(caller.id));
-    expect((account?.phone, account?.phoneVerifiedAt != null), (phone, true));
+    expect(account?.phone, phone);
+    expect(account?.phoneVerifiedAt != null, true);
     expect(sentNotices().single.email, email);
     expect(sentNotices().single.kind, AuthNoticeKind.phoneChanged);
   });

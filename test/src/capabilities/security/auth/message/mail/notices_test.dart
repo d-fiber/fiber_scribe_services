@@ -82,7 +82,8 @@ void main() {
       final (email, trusted) = await signedUp(kiosk);
       expect(await signIn(kiosk, email, freshDevice()), isA<SignedIn>());
       final notice = sentNotices().single;
-      expect((notice.kind, notice.email), (AuthNoticeKind.newDevice, email));
+      expect(notice.kind, AuthNoticeKind.newDevice);
+      expect(notice.email, email);
       expect(notice.userAgent, 'Scribe/2.0 (notice test)');
       expect(notice.ip, startsWith('198.51.100.'));
       forgetSentMails();

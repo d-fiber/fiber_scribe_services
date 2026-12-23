@@ -593,7 +593,7 @@ final pendingUploadTable =
         ],
 
         indexes: [
-          IndexSchema([('expires_at', false)]),
+          IndexSchema([IndexColumn('expires_at')]),
         ],
       ),
       read: _$PendingUploadFromJson,

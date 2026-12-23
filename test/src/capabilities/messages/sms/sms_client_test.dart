@@ -214,7 +214,8 @@ void main() {
         expect(await QueueCapability.drain(), 1);
 
         final message = sender.sent.single;
-        expect((message.to, message.template), ('+33612345678', 'login-alert'));
+        expect(message.to, '+33612345678');
+        expect(message.template, 'login-alert');
         final log = lines.join('\n');
         expect(log, contains('login-alert'));
         expect(log, isNot(contains('New sign-in')));

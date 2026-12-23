@@ -87,11 +87,13 @@ final class RealtimeBus {
   /// The bus that sends through the transport [connect] builds, which
   /// tells this bus each event, each change of presence and each gap.
   RealtimeBus._(RealtimeTransport Function(TransportListener) connect) {
-    _transport = connect((
-      onMessage: _deliver,
-      onPresence: (topicId, payload) => presence.received(topicId, payload),
-      onGap: _endListeners,
-    ));
+    _transport = connect(
+      TransportListener(
+        onMessage: _deliver,
+        onPresence: (topicId, payload) => presence.received(topicId, payload),
+        onGap: _endListeners,
+      ),
+    );
     presence = PresenceBoard(_transport);
   }
 
@@ -262,7 +264,7 @@ final class RealtimeBus {
   /// millisecond does not fit in 64 bits, which a client forged since no
   /// stream writes one, is missed too.
   Future<KeptEvents> replay(String family, String after) async {
-    const missed = (events: <RealtimeEvent>[], complete: false);
+    const missed = KeptEvents(<RealtimeEvent>[], isComplete: false);
     final limit = realtimeReplayLimit(after, keep: _keeps[family], now: DateTime.now());
     if (limit == null) return missed;
     try {

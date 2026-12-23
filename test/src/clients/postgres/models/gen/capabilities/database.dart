@@ -946,7 +946,7 @@ final everythingTable = TableClient<Everything, EverythingId, EverythingWhere, E
       EnumSchema('mood', ['calm', 'busy']),
     ],
     composites: [
-      CompositeSchema('address', [('street', 'text'), ('zip', 'varchar(10)')]),
+      CompositeSchema('address', [CompositeField('street', type: 'text'), CompositeField('zip', type: 'varchar(10)')]),
     ],
     owner: 'owner_id',
   ),
@@ -1924,8 +1924,8 @@ final orderTable = TableClient<Order, OrderId, OrderWhere, OrderUpdate, OrderDra
 
     owner: 'owner_id',
     indexes: [
-      IndexSchema([('owner_id', false), ('created_at', true)]),
-      IndexSchema([('owner_id', false), ('note', false)], unique: true, where: '"note" IS NOT NULL'),
+      IndexSchema([IndexColumn('owner_id'), IndexColumn('created_at', isDescending: true)]),
+      IndexSchema([IndexColumn('owner_id'), IndexColumn('note')], unique: true, where: '"note" IS NOT NULL'),
     ],
 
     audited: true,
@@ -2513,7 +2513,7 @@ final teamTable = TableClient<Team, TeamId, TeamWhere, TeamUpdate, TeamDraft>(
 
     deletedAt: 'deleted_at',
 
-    expiry: ('deleted_at', Duration(seconds: 2592000)),
+    expiry: ExpirySchema('deleted_at', after: Duration(seconds: 2592000)),
   ),
   read: _$TeamFromJson,
   write: _$TeamDraftToRow,
@@ -3804,7 +3804,7 @@ final favoriteNoteTable =
 
         owner: 'customer_id',
         indexes: [
-          IndexSchema([('customer_id', false), ('article_id', false)]),
+          IndexSchema([IndexColumn('customer_id'), IndexColumn('article_id')]),
         ],
         foreignKeys: [
           CompositeForeignKey(
@@ -4137,12 +4137,12 @@ final bookingTable = TableClient<Booking, BookingId, BookingWhere, BookingUpdate
     ],
 
     indexes: [
-      IndexSchema([('code', false), ('starts_at', false)], unique: true),
+      IndexSchema([IndexColumn('code'), IndexColumn('starts_at')], unique: true),
     ],
 
     checks: ['starts_at < ends_at', 'num_nonnulls(card_id, transfer_id) = 1'],
     exclusions: [
-      (['room_id'], 'slot'),
+      ExclusionSchema('slot', columns: ['room_id']),
     ],
   ),
   read: _$BookingFromJson,

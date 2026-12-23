@@ -49,12 +49,16 @@ export 'package:decimal/decimal.dart' show Decimal;
 export 'package:engine/kit.dart'
     show
         ColumnSchema,
+        CompositeField,
         CompositeForeignKey,
         CompositeSchema,
         EnumSchema,
+        ExclusionSchema,
+        ExpirySchema,
         ForeignKey,
         Generated,
         Identity,
+        IndexColumn,
         IndexSchema,
         MembershipSchema,
         OnChange,

@@ -134,7 +134,8 @@ void main() {
           ['orders', 'order_lines'],
         );
         final (_, order) = exported.first;
-        expect((order['status'], order['api_token']), ('mine', 'sk_alice'));
+        expect(order['status'], 'mine');
+        expect(order['api_token'], 'sk_alice');
       },
     );
 
@@ -181,14 +182,9 @@ void main() {
           if (entry['message'] == 'owner filter bypassed') entry,
       ];
       expect(bypasses, hasLength(2));
-      expect(
-        (
-          bypasses.first['origin'],
-          bypasses.first['table'],
-          bypasses.first['verb'],
-        ),
-        ('tests', 'orders', 'SELECT'),
-      );
+      expect(bypasses.first['origin'], 'tests');
+      expect(bypasses.first['table'], 'orders');
+      expect(bypasses.first['verb'], 'SELECT');
       expect(bypasses.last.containsKey('table'), isFalse);
     });
 
@@ -533,7 +529,8 @@ void main() {
           startsWith('fiber1.'),
           reason: 'an encrypted column stays encrypted in the history',
         );
-        expect((history.first.actor, history.first.bySystem), (null, true));
+        expect(history.first.actor, null);
+        expect(history.first.bySystem, true);
         expect(history.first.after, isNull);
       },
     );

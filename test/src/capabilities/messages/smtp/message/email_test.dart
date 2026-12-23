@@ -64,12 +64,14 @@ void main() {
     expect(back.unsubscribe, email.unsubscribe);
     expect(back.language, MailLanguage.french);
     expect(back.id, email.id);
-    expect((back.template, back.tag), ('welcome', 'onboarding'));
+    expect(back.template, 'welcome');
+    expect(back.tag, 'onboarding');
     expect(back.to, email.to);
-    expect(
-      (back.subject, back.text, back.html, back.replyTo, back.from),
-      ('Hello', 'Hi', '<p>Hi</p>', email.replyTo, null),
-    );
+    expect(back.subject, 'Hello');
+    expect(back.text, 'Hi');
+    expect(back.html, '<p>Hi</p>');
+    expect(back.replyTo, email.replyTo);
+    expect(back.from, null);
   });
 
   test('writes its JSON sealed, with nothing of it in clear', () {

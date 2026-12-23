@@ -101,10 +101,8 @@ void main() {
     await SmtpCapability.deliver(_throughQueue(email));
 
     final file = mailer.sent.single.attachments.single as BytesAttachment;
-    expect(
-      (file.filename, file.contentType),
-      ('receipt-order-1.pdf', 'application/pdf'),
-    );
+    expect(file.filename, 'receipt-order-1.pdf');
+    expect(file.contentType, 'application/pdf');
     expect(file.bytes, _pdf);
   });
 

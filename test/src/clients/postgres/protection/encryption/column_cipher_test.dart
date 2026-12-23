@@ -92,12 +92,12 @@ void main() {
     },
   );
 
-  for (final (label, spec) in [
-    ('an entry without an identifier', _key(1)),
-    ('a key that is not base64', 'k1:not base64!'),
-    ('a key of 16 bytes', 'k1:${_key(1, 16)}'),
-    ('a key given twice', 'k1:${_key(1)},k1:${_key(2)}'),
-  ]) {
+  for (final MapEntry(key: label, value: spec) in {
+    'an entry without an identifier': _key(1),
+    'a key that is not base64': 'k1:not base64!',
+    'a key of 16 bytes': 'k1:${_key(1, 16)}',
+    'a key given twice': 'k1:${_key(1)},k1:${_key(2)}',
+  }.entries) {
     test('refuses $label', () {
       expect(
         () => ColumnKeys.use(spec),

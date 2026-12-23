@@ -96,7 +96,7 @@ void main() {
   late PresenceBoard board;
 
   setUp(() {
-    transport = MemoryTransport((
+    transport = MemoryTransport(TransportListener(
       onMessage: (_, _, _) {},
       onPresence: (topicId, payload) => board.received(topicId, payload),
       onGap: () {},
@@ -145,7 +145,7 @@ void main() {
 
   test('renews every topic at once, and once while a renewal runs', () async {
     final held = _HeldBack(
-      MemoryTransport((
+      MemoryTransport(TransportListener(
         onMessage: (_, _, _) {},
         onPresence: (_, _) {},
         onGap: () {},

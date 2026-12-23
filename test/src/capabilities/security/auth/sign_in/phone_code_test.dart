@@ -79,14 +79,9 @@ void main() {
     final created = await confirm(pending, phone, device);
     expect((created as SignedIn).created, isTrue);
     final account = await accountTable.find(created.session.accountId);
-    expect(
-      (account?.phone, account?.phoneVerifiedAt != null, account?.email),
-      (
-        phone,
-        true,
-        null,
-      ),
-    );
+    expect(account?.phone, phone);
+    expect(account?.phoneVerifiedAt != null, true);
+    expect(account?.email, null);
 
     final again = await askCode(user, phone, freshDevice());
     final signedIn = await confirm(again, phone, freshDevice());
@@ -94,10 +89,8 @@ void main() {
     final device2 = freshDevice();
     final third = await askCode(user, phone, device2);
     final opened = await confirm(third, phone, device2);
-    expect(
-      ((opened as SignedIn).created, opened.session.accountId),
-      (false, created.session.accountId),
-    );
+    expect((opened as SignedIn).created, false);
+    expect(opened.session.accountId, created.session.accountId);
   });
 
   test('reads a number however it is spaced', () async {

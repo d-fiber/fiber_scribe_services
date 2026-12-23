@@ -236,10 +236,8 @@ void main() {
           device: device,
         ),
       );
-      expect(
-        ((result as SignInRefused).reason, result.detail),
-        (SignInRefusal.banned, 'fraud'),
-      );
+      expect((result as SignInRefused).reason, SignInRefusal.banned);
+      expect(result.detail, 'fraud');
       expect(await AuthCapability.callerOf(session.accessToken), isNull);
       expect(await AuthCapability.refresh(session.refreshToken), isNull);
       await AuthCapability.unban(session.accountId);
@@ -281,10 +279,8 @@ void main() {
           device: device,
         ),
       );
-      expect(
-        ((result as SignInRefused).reason, result.detail),
-        (SignInRefusal.banned, 'fraud'),
-      );
+      expect((result as SignInRefused).reason, SignInRefusal.banned);
+      expect(result.detail, 'fraud');
       expect(
         await watched.sessions.of(account.id),
         isEmpty,
@@ -307,10 +303,8 @@ void main() {
         device: freshDevice(),
       ),
     );
-    expect(
-      ((result as SignInRefused).reason, result.detail),
-      (SignInRefusal.notAdmitted, 'region_unavailable'),
-    );
+    expect((result as SignInRefused).reason, SignInRefusal.notAdmitted);
+    expect(result.detail, 'region_unavailable');
   });
 
   Future<String> challengeOf(String email, DeviceProof device) async {

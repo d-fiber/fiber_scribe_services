@@ -632,7 +632,7 @@ void main() {
           (await RealtimeBus.current.replay(
             'kept-parcels',
             kept.single,
-          )).complete,
+          )).isComplete,
           isFalse,
           reason: 'nobody followed parcels before, so changes were missed',
         );
@@ -649,7 +649,7 @@ void main() {
           (await RealtimeBus.current.replay(
             'kept-parcels',
             kept.last,
-          )).complete,
+          )).isComplete,
           isTrue,
           reason: 'the table stayed followed',
         );

@@ -81,9 +81,11 @@ void main() {
       nonce: _nonce,
     );
     final ec = await verifier.verify(signEs256Token(claims()), nonce: _nonce);
-    expect((rsa?.subject, ec?.subject), ('staff-42', 'staff-42'));
+    expect(rsa?.subject, 'staff-42');
+    expect(ec?.subject, 'staff-42');
     expect(rsa?.provider.name, 'openid:keycloak');
-    expect((provider.discoveries, provider.keyFetches), (1, 1));
+    expect(provider.discoveries, 1);
+    expect(provider.keyFetches, 1);
   });
 
   test('refuses a token with no algorithm or an HMAC one', () async {

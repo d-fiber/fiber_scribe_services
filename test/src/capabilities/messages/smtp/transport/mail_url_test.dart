@@ -34,12 +34,13 @@ import 'package:test/test.dart';
 void main() {
   test('requires STARTTLS on smtp, and TLS from the start on smtps', () {
     final starttls = MailUrl.parse('smtp://user:p%40ss@smtp.example.com');
-    expect(
-      (starttls.security, starttls.port, starttls.username, starttls.password),
-      (SmtpSecurity.startTls, 587, 'user', 'p@ss'),
-    );
+    expect(starttls.security, SmtpSecurity.startTls);
+    expect(starttls.port, 587);
+    expect(starttls.username, 'user');
+    expect(starttls.password, 'p@ss');
     final implicit = MailUrl.parse('smtps://smtp.example.com');
-    expect((implicit.security, implicit.port), (SmtpSecurity.implicitTls, 465));
+    expect(implicit.security, SmtpSecurity.implicitTls);
+    expect(implicit.port, 465);
   });
 
   test('authenticates only when the address names a user', () {

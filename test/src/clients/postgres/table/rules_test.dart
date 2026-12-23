@@ -108,13 +108,13 @@ void main() {
     test('keeps the rules between and on columns in the database', () async {
       final stored = ok(await bookingTable.insert(booking()));
       expect(stored.codeKey, 'ab12', reason: 'Postgres computes the key');
-      for (final (label, draft) in [
-        ('ends before it starts', booking(length: const Duration(hours: -1))),
-        ('pays twice', booking(transferId: 'wire-1')),
-        ('pays nothing', booking(cardId: null)),
-        ('has a code too short', booking(code: 'A')),
-        ('has a card of another shape', booking(cardId: 'visa')),
-      ]) {
+      for (final MapEntry(key: label, value: draft) in {
+        'ends before it starts': booking(length: const Duration(hours: -1)),
+        'pays twice': booking(transferId: 'wire-1'),
+        'pays nothing': booking(cardId: null),
+        'has a code too short': booking(code: 'A'),
+        'has a card of another shape': booking(cardId: 'visa'),
+      }.entries) {
         expect(
           await bookingTable.insert(draft),
           isA<Rejected<Booking>>(),
@@ -179,14 +179,9 @@ void main() {
         "current_setting('idle_in_transaction_session_timeout') AS idle",
       );
       final row = rows.single;
-      expect(
-        (
-          row.get(const Column<String>('statement')),
-          row.get(const Column<String>('lock')),
-          row.get(const Column<String>('idle')),
-        ),
-        ('30s', '10s', '1min'),
-      );
+      expect(row.get(const Column<String>('statement')), '30s');
+      expect(row.get(const Column<String>('lock')), '10s');
+      expect(row.get(const Column<String>('idle')), '1min');
     });
   });
 }

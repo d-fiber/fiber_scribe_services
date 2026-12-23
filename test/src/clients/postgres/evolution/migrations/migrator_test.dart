@@ -110,13 +110,15 @@ void main() {
         ),
     ]);
     for (final result in sessions) {
-      expect(
-        (result.single[0], result.single[1], result.single[2]),
-        (schema, '', 'created_after'),
-        reason:
+      expect(result.single[0], schema, reason:
             'each connection of the pool has its own settings, none of '
-            'the migration',
-      );
+            'the migration');
+      expect(result.single[1], '', reason:
+            'each connection of the pool has its own settings, none of '
+            'the migration');
+      expect(result.single[2], 'created_after', reason:
+            'each connection of the pool has its own settings, none of '
+            'the migration');
     }
   });
 

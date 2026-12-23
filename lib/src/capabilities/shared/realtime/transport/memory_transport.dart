@@ -97,19 +97,20 @@ final class MemoryTransport implements RealtimeTransport {
     final places = _places[family];
     final dropped = _dropped[family];
     if (places == null || (dropped != null && RealtimeEvent.compareIds(after, dropped) < 0)) {
-      return (events: const <RealtimeEvent>[], complete: false);
+      return const KeptEvents(<RealtimeEvent>[], isComplete: false);
     }
     final kept = _kept[family]!;
     final events = <RealtimeEvent>[];
-    for (final (index, id) in places.indexed) {
+    for (var index = 0; index < places.length; index++) {
+      final id = places[index];
       if (RealtimeEvent.compareIds(id, after) <= 0) continue;
       final event = kept[index];
       if (event == null || events.length == limit) {
-        return (events: events, complete: false);
+        return KeptEvents(events, isComplete: false);
       }
       events.add(RealtimeEvent(event.topicId, event.data, id: id));
     }
-    return (events: events, complete: true);
+    return KeptEvents(events, isComplete: true);
   }
 
   @override

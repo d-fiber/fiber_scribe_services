@@ -139,7 +139,9 @@ void main() {
         [for (final e in url.endpoints) (e.host, e.port)],
         [('db1', 5433), ('10.0.0.2', 5432), ('2001:db8::1', 6432)],
       );
-      expect((url.database, url.user, url.password), ('main', 'app', 'p@ss'));
+      expect(url.database, 'main');
+      expect(url.user, 'app');
+      expect(url.password, 'p@ss');
       expect(url.hosts, 'db1:5433, 10.0.0.2:5432, 2001:db8::1:6432');
       expect(url.target, TargetSession.readWrite);
     });
@@ -189,7 +191,7 @@ void main() {
       final url = DatabaseUrl.parse(
         'postgres://app:pw@/main?host=/cloudsql/project:region:db',
       );
-      expect(url.endpoints.single.socket, isTrue);
+      expect(url.endpoints.single.isSocket, isTrue);
       expect(
         url.endpoints.single.host,
         '/cloudsql/project:region:db/.s.PGSQL.5432',
@@ -209,9 +211,9 @@ void main() {
           for (final e in DatabaseUrl.parse(
             'postgres://app:pw@/main?host=db1,db2:6000&port=5433',
           ).endpoints)
-            (e.host, e.port, e.socket),
+            '${e.host} ${e.port} ${e.isSocket}',
         ],
-        [('db1', 5433, false), ('db2', 6000, false)],
+        ['db1 5433 false', 'db2 6000 false'],
       );
     });
 

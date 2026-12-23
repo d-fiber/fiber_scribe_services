@@ -233,7 +233,11 @@ void main() {
 
     test('places the nulls of an order, and samples rows at random', () async {
       await asCaller(account(alice), () async {
-        for (final (total, note) in [(1, 'b'), (2, null), (3, 'a')]) {
+        for (final MapEntry(key: total, value: note) in {
+1: 'b',
+2: null,
+3: 'a',
+}.entries) {
           final order = ok(await orderTable.insert(orderDraft(total: total)));
           if (note != null) {
             ok(
@@ -397,7 +401,8 @@ void main() {
             FavoriteDraft(articleId: first, label: 'replaced'),
           ),
         );
-        expect((replaced.label, replaced.version), ('replaced', 2));
+        expect(replaced.label, 'replaced');
+        expect(replaced.version, 2);
         expect(
           ok(
             await favoriteTable.updateEach([

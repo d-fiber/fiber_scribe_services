@@ -77,13 +77,13 @@ void _deadLetterSuite(String description, Broker Function() create) {
       () async {
         await broker.publish(emails.deadLetterName, _dead('job-1', 'welcome'));
         final dead = (await emails.deadLetters.take()).single;
-        expect(
-          (dead.id, dead.data?.text, dead.attempt),
-          ('job-1', 'welcome', 6),
-        );
+        expect(dead.id, 'job-1');
+        expect(dead.data?.text, 'welcome');
+        expect(dead.attempt, 6);
         await dead.retry();
         final again = Envelope.decode((await waiting(name)).single);
-        expect((again.id, again.attempt), ('job-1', 1));
+        expect(again.id, 'job-1');
+        expect(again.attempt, 1);
         expect(await emails.deadLetters.take(), isEmpty);
       },
     );
@@ -117,7 +117,9 @@ void _deadLetterSuite(String description, Broker Function() create) {
     test('refuses to retry a job it cannot read, and purges it', () async {
       await broker.publish(emails.deadLetterName, 'not an envelope');
       final dead = (await emails.deadLetters.take()).single;
-      expect((dead.id, dead.data, dead.body), (null, null, 'not an envelope'));
+      expect(dead.id, null);
+      expect(dead.data, null);
+      expect(dead.body, 'not an envelope');
       expect(dead.retry, throwsStateError);
     });
 

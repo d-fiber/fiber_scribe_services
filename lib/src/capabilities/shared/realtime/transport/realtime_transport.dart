@@ -40,22 +40,47 @@ import '../realtime_event.dart';
 /// exists without someone to tell.
 ///
 /// ```dart
-/// final transport = MemoryTransport((
+/// final transport = MemoryTransport(TransportListener(
 ///   onMessage: (topicId, payload, id) => print('$topicId $payload'),
 ///   onPresence: (topicId, payload) {},
 ///   onGap: () {},
 /// ));
 /// ```
-typedef TransportListener = ({
-  void Function(String topicId, String payload, String? id) onMessage,
-  void Function(String topicId, String payload) onPresence,
-  void Function() onGap,
-});
+final class TransportListener {
+  /// The listener that hands each event to [onMessage], each change of
+  /// presence to [onPresence], and each gap to [onGap].
+  const TransportListener({required this.onMessage, required this.onPresence, required this.onGap});
+
+  /// Takes an event of [topicId], its [payload], and its place [id] for an
+  /// event its family keeps.
+  final void Function(String topicId, String payload, String? id) onMessage;
+
+  /// Takes a change of presence of [topicId], its [payload].
+  final void Function(String topicId, String payload) onPresence;
+
+  /// Takes a gap: messages may have been lost, so every follower reads the
+  /// state again.
+  final void Function() onGap;
+}
 
 /// The events a family kept after a place, oldest first, and whether they
-/// are every event published since: a replay that is not `complete` tells
+/// are every event published since: a replay that is not complete tells
 /// its client to read the state again.
-typedef KeptEvents = ({List<RealtimeEvent> events, bool complete});
+///
+/// ```dart
+/// final kept = await bus.replay('todos', since);
+/// if (!kept.isComplete) await client.readAgain();
+/// ```
+final class KeptEvents {
+  /// The kept [events], every one published since when [isComplete].
+  const KeptEvents(this.events, {required this.isComplete});
+
+  /// The events, oldest first.
+  final List<RealtimeEvent> events;
+
+  /// Whether [events] are every event published since the place asked.
+  final bool isComplete;
+}
 
 /// How a realtime bus reaches the other instances: Valkey in production,
 /// the process itself in a test.

@@ -234,7 +234,8 @@ void main() {
     ]) {
       final read = JobGate.fromJson(gate.toJson());
       expect(read.runtimeType, gate.runtimeType);
-      expect((read.key, read.span), (gate.key, gate.span));
+      expect(read.key, gate.key);
+      expect(read.span, gate.span);
     }
     expect(() => JobGate.fromJson(const {'other': 1}), throwsFormatException);
   });

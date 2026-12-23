@@ -127,10 +127,9 @@ void main() {
     );
     final received = await receivedWithSubject(subject);
     final attachment = (received['Attachments']! as List).single as Map;
-    expect(
-      (attachment['FileName'], attachment['ContentType'], attachment['Size']),
-      ('facture été.pdf', 'application/pdf', 18),
-    );
+    expect(attachment['FileName'], 'facture été.pdf');
+    expect(attachment['ContentType'], 'application/pdf');
+    expect(attachment['Size'], 18);
     expect(received['HTML'], contains('<b>123456</b>'));
   });
 

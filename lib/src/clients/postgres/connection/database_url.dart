@@ -191,7 +191,7 @@ final class DatabaseUrl {
   }) {
     return DatabaseUrl._(
       endpoints: List.unmodifiable([
-        for (final host in address.hosts) (host: host.name, port: host.port, socket: host.socket),
+        for (final host in address.hosts) PostgresEndpoint(host.name, port: host.port, isSocket: host.socket),
       ]),
       database: address.database,
       user: address.user ?? '',

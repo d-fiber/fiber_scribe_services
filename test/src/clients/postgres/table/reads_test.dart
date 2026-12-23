@@ -322,7 +322,8 @@ void main() {
         final (order, lines, notes) = nested.single;
         final (line, lineOrder) = lines.single;
         expect(order.id, first.id);
-        expect((line.quantity, lineOrder?.id), (3, first.id));
+        expect(line.quantity, 3);
+        expect(lineOrder?.id, first.id);
         expect([for (final note in notes) note.body], ['gift']);
         final bobs = await asCaller(
           account(bob),
@@ -365,7 +366,8 @@ void main() {
           final (_, lines, notes, sameLines) = rows.single;
           final (_, (_, deepNotes)!) = lines.single;
           expect(deepNotes.single.body, 'deep');
-          expect((notes.single.body, sameLines.length), ('deep', 1));
+          expect(notes.single.body, 'deep');
+          expect(sameLines.length, 1);
         });
       },
     );
@@ -392,10 +394,10 @@ void main() {
               .get();
           final (_, lines) = orders.single;
           final (line, lineOrder, owner, again) = lines.single;
-          expect(
-            (line.quantity, lineOrder?.id, owner?.id, again?.id),
-            (4, order.id, alice, order.id),
-          );
+          expect(line.quantity, 4);
+          expect(lineOrder?.id, order.id);
+          expect(owner?.id, alice);
+          expect(again?.id, order.id);
           final linesWithOrder = await orderLineTable.all
               .include(
                 (l) => l.order.include((o) => o.notes).and((o) => o.orderLines).and((o) => o.orderLines.count),
@@ -403,10 +405,10 @@ void main() {
               .get();
           final (_, included) = linesWithOrder.single;
           final (sameOrder, notes, orderLines, lineCount) = included!;
-          expect(
-            (sameOrder.id, notes.single.body, orderLines.length, lineCount),
-            (order.id, 'side', 1, 1),
-          );
+          expect(sameOrder.id, order.id);
+          expect(notes.single.body, 'side');
+          expect(orderLines.length, 1);
+          expect(lineCount, 1);
         });
       },
     );
@@ -629,16 +631,16 @@ void main() {
       () async {
         await asCaller(account(alice), () async {
           final order = ok(await orderTable.insert(OrderDraft.sample()));
-          expect(
-            (order.ownerId, order.total, order.status),
-            (alice, 0, 'sample'),
-          );
+          expect(order.ownerId, alice);
+          expect(order.total, 0);
+          expect(order.status, 'sample');
           final paid = ok(
             await orderTable.insert(
               OrderDraft.sample(status: 'paid', total: 5),
             ),
           );
-          expect((paid.status, paid.total), ('paid', 5));
+          expect(paid.status, 'paid');
+          expect(paid.total, 5);
           final line = ok(
             await orderLineTable.insert(
               OrderLineDraft.sample(orderId: order.id),

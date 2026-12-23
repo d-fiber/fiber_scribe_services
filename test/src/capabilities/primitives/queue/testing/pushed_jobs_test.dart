@@ -57,7 +57,9 @@ void main() {
         delay: const Duration(days: 1),
       );
       final email = pushed.of(emails).single;
-      expect((email.id, email.data.text, email.delay), (id, 'welcome', null));
+      expect(email.id, id);
+      expect(email.data.text, 'welcome');
+      expect(email.delay, null);
       expect(pushed.of(reminders).single.delay, const Duration(days: 1));
     },
   );

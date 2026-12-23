@@ -123,10 +123,8 @@ void main() {
         isTrue,
         reason: 'a timestamptz arrives as an ISO string',
       );
-      expect(
-        ((updated as UpdatedRow<Parcel>).before.status, updated.after.status),
-        ('new', 'paid'),
-      );
+      expect((updated as UpdatedRow<Parcel>).before.status, 'new');
+      expect(updated.after.status, 'paid');
       expect((deleted as DeletedRow<Parcel>).row.status, 'paid');
       expect({created.id, updated.id, deleted.id}, hasLength(3));
       expect(created.id, lessThan(deleted.id));
@@ -190,15 +188,9 @@ void main() {
       );
       await deliverAll();
       final change = seen.single as UpdatedRow<Parcel>;
-      expect(
-        (
-          change.changed((o) => o.status),
-          change.changed((o) => o.notes),
-          change.changed((o) => o.extra),
-        ),
-        (true, false, false),
-        reason: 'an equal JSON value read twice is two objects, not a change',
-      );
+      expect(change.changed((o) => o.status), true, reason: 'an equal JSON value read twice is two objects, not a change');
+      expect(change.changed((o) => o.notes), false, reason: 'an equal JSON value read twice is two objects, not a change');
+      expect(change.changed((o) => o.extra), false, reason: 'an equal JSON value read twice is two objects, not a change');
     },
   );
 
@@ -264,7 +256,8 @@ void main() {
       await Postgres.migrate();
       await sql("INSERT INTO parcels (id, status) VALUES ('$_first', 'new')");
       expect(await Reactions.deliver(), 1);
-      expect((runs, await outbox()), (1, 1));
+      expect(runs, 1);
+      expect(await outbox(), 1);
       expect(
         await Reactions.deliver(),
         0,
@@ -272,7 +265,8 @@ void main() {
       );
       await makeDue();
       await deliverAll();
-      expect((runs, await outbox()), (2, 0));
+      expect(runs, 2);
+      expect(await outbox(), 0);
       expect(
         log.entries.map((e) => e['message']),
         contains('reaction failed, tried again later'),
@@ -297,7 +291,8 @@ void main() {
       await makeDue();
       expect(await Reactions.deliver(), 0, reason: 'a failed change waits');
       final backlog = await Postgres.changeBacklog();
-      expect((backlog.waiting, backlog.failed), (0, 1));
+      expect(backlog.waiting, 0);
+      expect(backlog.failed, 1);
       final error = await sql('SELECT last_error FROM __trigger_outbox__');
       expect(
         error.single.get(const Column<String>('last_error')),
@@ -524,12 +519,15 @@ void main() {
       everything();
       await Postgres.migrate();
       final empty = await Postgres.changeBacklog();
-      expect((empty.waiting, empty.oldest, empty.failed), (0, null, 0));
+      expect(empty.waiting, 0);
+      expect(empty.oldest, null);
+      expect(empty.failed, 0);
       await sql(
         'INSERT INTO parcels (id, status) SELECT gen_random_uuid(), g::text FROM generate_series(1, 3) g',
       );
       final backlog = await Postgres.changeBacklog();
-      expect((backlog.waiting, backlog.failed), (3, 0));
+      expect(backlog.waiting, 3);
+      expect(backlog.failed, 0);
       expect(backlog.oldest, isNotNull);
     },
   );

@@ -119,12 +119,9 @@ final class ValkeyTransport implements RealtimeTransport {
     required int limit,
   }) async {
     final replay = await _realtime.keptAfter(family, after, limit: limit);
-    return (
-      events: [
-        for (final (:id, :topic, :data) in replay.events) RealtimeEvent(topic, data, id: id),
-      ],
-      complete: replay.complete,
-    );
+    return KeptEvents([
+      for (final event in replay.events) RealtimeEvent(event.topic, event.data, id: event.id),
+    ], isComplete: replay.isComplete);
   }
 
   /// Throws a [Refusal.unavailable] when Valkey does not mark the gap.
@@ -167,13 +164,12 @@ final class ValkeyTransport implements RealtimeTransport {
   /// as a message of the bus, such as a kept event whose place is not one
   /// Valkey writes, which only whoever can publish could send.
   void _received(String channel, String payload) {
-    switch (_realtime.read(channel, payload)) {
-      case null:
-        return;
-      case (:final topic, :final payload, presence: true, id: _):
-        _listener.onPresence(topic, payload);
-      case (:final topic, :final payload, :final id, presence: false):
-        _listener.onMessage(topic, payload, id);
+    final heard = _realtime.read(channel, payload);
+    if (heard == null) return;
+    if (heard.isPresence) {
+      _listener.onPresence(heard.topic, heard.payload);
+    } else {
+      _listener.onMessage(heard.topic, heard.payload, heard.id);
     }
   }
 }
