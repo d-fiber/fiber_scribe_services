@@ -27,14 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
-import '../../../../../types/values/clock.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../../../primitives/rate_limit/rate_limiter.dart';
-import '../../auth_capability.dart';
-import '../../limits/auth_limits.dart';
+import 'package:engine/kit.dart' as kit;
+
 import '../../tables/gen/database.dart';
-import '../../token/token_purpose.dart';
+import 'account_change.dart';
+import 'change_steps.dart';
 
 /// Sends [accountId] a link that proves its email, and answers whether one
 /// was sent; the work of `AuthCapability.requestEmailVerification`.
@@ -47,57 +44,13 @@ import '../../token/token_purpose.dart';
 /// ```dart
 /// final sent = await sendEmailProof(AccountId(id));
 /// ```
-Future<bool> sendEmailProof(AccountId accountId) async {
-  final runtime = AuthCapability.runtime;
-  final account = await accountTable.find(accountId);
-  final email = account?.email;
-  if (account == null ||
-      email == null ||
-      account.emailVerifiedAt != null ||
-      !runtime.messages.canSend(TokenPurpose.emailVerification)) {
-    return false;
-  }
-  final role = runtime.roles[account.role];
-  if (role == null) return false;
-  if (await RateLimiter.port(
-        AuthLimits.emailVerification,
-        AuthLimits.accountBucket(accountId),
-      )
-      is Limited) {
-    return false;
-  }
-  final link = await runtime.tokens.link(
-    accountId,
-    role.name,
-    TokenPurpose.emailVerification,
-    email,
-  );
-  return runtime.messages.send(
-    role,
-    TokenPurpose.emailVerification,
-    email: email,
-    secret: link,
-    accountId: accountId,
-  );
-}
+Future<bool> sendEmailProof(AccountId accountId) async =>
+    await runChange(kit.ChangeEntry.sendEmailProof, account: accountId) is Changed;
 
 /// Spends the email link [link], and answers whether it proved the email
 /// of its account; the work of `AuthCapability.verifyEmail`.
 ///
 /// A link proves the address it was sent to: once the account holds
 /// another one, the link is spent and proves nothing.
-Future<bool> spendEmailProof(String link) async {
-  final token = await AuthCapability.runtime.tokens.spendLink(
-    link,
-    TokenPurpose.emailVerification,
-  );
-  final accountId = token?.accountId;
-  if (token == null || accountId == null) return false;
-  final proved = await accountTable
-      .where((o) => o.id.eq(accountId)..email.eq(token.target))
-      .update((o) => o.emailVerifiedAt(Clock.now()));
-  return switch (proved) {
-    Written(value: 1) => true,
-    _ => false,
-  };
-}
+Future<bool> spendEmailProof(String link) async =>
+    await runChange(kit.ChangeEntry.spendEmailProof, link: link) is Changed;

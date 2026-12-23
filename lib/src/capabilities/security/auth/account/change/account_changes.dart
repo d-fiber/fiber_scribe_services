@@ -27,18 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import '../../../../../clients/postgres/table/write/write_result.dart';
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../../types/scope/caller.dart';
-import '../../../../../types/values/clock.dart';
-import '../../../../primitives/rate_limit/rate_decision.dart';
-import '../../auth_capability.dart';
 import '../../auth_client.dart';
 import '../../contact/contact.dart';
-import '../../limits/auth_limits.dart';
 import '../../message/mail/auth_notice.dart';
-import '../../tables/gen/database.dart';
-import '../caller_account.dart';
 import 'account_change.dart';
+import 'change_steps.dart';
 
 /// What the owner of an account of one role changes about it: its email,
 /// its phone, or its existence.
@@ -122,123 +118,38 @@ final class AccountChanges {
   ///
   /// The rows the project keeps for the account are the project's to
   /// remove, from that callback.
-  Future<AccountChange> delete(AuthenticatedCaller caller) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    if (!await AuthCapability.runtime.sessions.isRecent(session, account.id)) {
-      return const ChangeRefused(ChangeRefusal.reauthenticationRequired);
-    }
-    await AuthCapability.deleteAccount(account.id);
-    return const Changed();
-  }
+  Future<AccountChange> delete(AuthenticatedCaller caller) =>
+      runChange(kit.ChangeEntry.deleteAccount, role: role, caller: caller);
 
-  /// Sends the code that proves [raw], an address of [contact], for the
-  /// account of [caller], once the session is recent, the address is new
-  /// to the account and free in the role.
+  /// Sends the code that proves [raw], an address of [contact], once the
+  /// kit finds the session recent, the address new to the account, free in
+  /// the role and within its limits.
   ///
-  /// The change counts on the limit of the account, three an hour, and the
-  /// code on the limits of the address it goes to, the hourly budget of
-  /// the SMS of the role included.
-  Future<AccountChange> _request(
-    AuthenticatedCaller caller,
-    String raw,
-    Contact contact,
-  ) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    final runtime = AuthCapability.runtime;
-    if (!await runtime.sessions.isRecent(session, account.id)) {
-      return const ChangeRefused(ChangeRefusal.reauthenticationRequired);
-    }
-    final address = contact.normalize(role, raw);
-    if (address == null || address == contact.addressOf(account)) {
-      return const ChangeRefused(ChangeRefusal.invalidInput);
-    }
-    final limits = [
-      (
-        AuthLimits.contactChange(role.name),
-        AuthLimits.accountBucket(account.id),
-      ),
-      ...contact.limitsOf(role, address),
-    ];
-    if (await AuthLimits.firstLimited(limits) case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    if (await contact.holder(role.name, address) != null) {
-      return const ChangeRefused(ChangeRefusal.unavailable);
-    }
-    final (challenge, code) = await runtime.tokens.code(
-      role: role.name,
-      purpose: contact.changePurpose,
-      target: address,
-      deviceKey: session,
-      accountId: account.id,
-    );
-    await contact.deliver(
-      runtime.messages,
-      role,
-      contact.changePurpose,
-      address: address,
-      secret: code,
-      accountId: account.id,
-    );
-    return CodeSent(challenge);
-  }
+  /// A malformed address reaches the kit as none, which refuses it.
+  Future<AccountChange> _request(AuthenticatedCaller caller, String raw, Contact contact) => runChange(
+    kit.ChangeEntry.requestContactChange,
+    role: role,
+    caller: caller,
+    contact: _kitContact(contact),
+    text: contact.normalize(role, raw),
+  );
 
   /// Spends the code of [challenge] that proves a new address of [contact]
-  /// for the session of [caller], writes it, and tells whom it concerns.
-  Future<AccountChange> _confirm(
-    AuthenticatedCaller caller,
-    String challenge,
-    String code,
-    Contact contact,
-  ) async {
-    final found = await callerAccount(role, caller);
-    if (found == null) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final (account, session) = found;
-    if (await AuthLimits.firstLimited([
-          (AuthLimits.signInCaller(role.name), AuthLimits.callerBucket()),
-        ])
-        case final Limited limited) {
-      return ChangeRefused.limited(limited);
-    }
-    final runtime = AuthCapability.runtime;
-    final token = await runtime.tokens.spendCode(
-      PendingTokenId(challenge),
-      code,
-      role: role.name,
-      purposes: {contact.changePurpose},
-      deviceKey: session,
-    );
-    if (token == null || token.accountId != account.id) {
-      return const ChangeRefused(ChangeRefusal.invalidCredentials);
-    }
-    final written = await contact.replace(
-      account.id,
-      token.target,
-      Clock.now(),
-    );
-    if (written is Rejected) {
-      return const ChangeRefused(ChangeRefusal.unavailable);
-    }
-    await runtime.sessions.revokeAll(account.id, keep: session);
-    await runtime.tokens.revoke(account.id, contact.outdatedByChange);
-    await runtime.messages.notify(role, account, contact.changeNotice);
-    final callbacks = AuthCapability.callbacks;
-    await callbacks.tell(
-      callbacks.contactChanged,
-      account.id,
-      role.name,
-      contact.name,
-    );
-    return const Changed();
-  }
+  /// for the session of [caller], as the kit orders it, writes the address
+  /// and tells whom it concerns.
+  Future<AccountChange> _confirm(AuthenticatedCaller caller, String challenge, String code, Contact contact) =>
+      runChange(
+        kit.ChangeEntry.confirmContactChange,
+        role: role,
+        caller: caller,
+        contact: _kitContact(contact),
+        challenge: challenge,
+        code: code,
+      );
 }
+
+/// [contact] as the kit names it.
+kit.ChangeContact _kitContact(Contact contact) => switch (contact) {
+  EmailContact() => kit.ChangeContact.email,
+  PhoneContact() => kit.ChangeContact.phone,
+};

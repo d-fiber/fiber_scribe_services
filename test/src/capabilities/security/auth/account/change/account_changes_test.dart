@@ -297,6 +297,24 @@ void main() {
     expect(sentNotices().single.kind, AuthNoticeKind.phoneChanged);
   });
 
+  test('keeps a new phone written when its notice cannot be sent', () async {
+    // Arrange
+    final (_, caller, _) = await signedUp();
+    final phone = freshPhone();
+    final sent = await asRequest(() => user.account.requestPhoneChange(caller, phone)) as CodeSent;
+    breakMail();
+
+    // Act
+    final changed = await asRequest(
+      () => user.account.confirmPhoneChange(caller, sent.challenge, lastSmsCode(phone)),
+    );
+
+    // Assert
+    final account = await accountTable.find(AccountId(caller.id));
+    expect(changed, isA<Changed>());
+    expect(account?.phone, phone);
+  });
+
   test('deletes the account and everything that hangs on it', () async {
     final (_, caller, session) = await signedUp();
     final deleted = <String>[];

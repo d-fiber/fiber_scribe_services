@@ -182,6 +182,36 @@ void main() {
     expect(await signIn(authenticator, freshDevice()), isA<SignInRefused>());
   });
 
+  test('keeps a passkey added when its notice cannot be sent', () async {
+    // Arrange
+    final (caller, _) = await registered();
+    final creation = await asRequest(() => user.passkeys.creationOptions(caller)) as PasskeyCreation;
+    final credential = VirtualAuthenticator().create(creation.options);
+    breakMail();
+
+    // Act
+    final added = await asRequest(() => user.passkeys.register(caller, credential, name: 'Laptop'));
+
+    // Assert
+    final passkeys = await user.passkeys.of(AccountId(caller.id));
+    expect(added, isA<Changed>());
+    expect(passkeys.map((passkey) => passkey.name), containsAll(['Phone', 'Laptop']));
+  });
+
+  test('keeps a passkey removed when its notice cannot be sent', () async {
+    // Arrange
+    final (caller, _) = await registered();
+    final passkey = (await user.passkeys.of(AccountId(caller.id))).single;
+    breakMail();
+
+    // Act
+    final removed = await asRequest(() => user.passkeys.remove(caller, passkey.id));
+
+    // Assert
+    expect(removed, isA<Changed>());
+    expect(await user.passkeys.of(AccountId(caller.id)), isEmpty);
+  });
+
   test('answers malformed identifiers as no account and no passkey', () async {
     final (caller, _) = await registered();
     expect(await user.passkeys.of(const AccountId('not an id')), isEmpty);

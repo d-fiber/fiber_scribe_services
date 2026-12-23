@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.2.0
+
+- Changing the email or the phone of an account, deleting an account (by its owner or by
+  `AuthCapability.deleteAccount`), proving an email (`requestEmailVerification`, `verifyEmail`),
+  moving an account to another role, banning it, and the options, registration and removal of a
+  passkey run in the order the engine decides (`engine-v1.29.0`): the caller and its session, the
+  account, a recent session, the limiters, the holder of an address, the code, link or challenge
+  spent, the rows written, the sessions closed, the tokens ended, the notice and the callback. The
+  answers, the refusals and the rows do not change. Whether a ban still holds comes from the
+  engine; the checks of the caller are the engine's for every change, so `callerAccount` is gone.
+- Behaviour change: once an email or a phone is replaced, or a passkey added or removed, a notice
+  that cannot be sent is written to the journal (`notice not sent`, with the kind and the
+  account) and the change answers its success, as 6.1.0 does for the passwords and the
+  authenticator app. Before, the error of the mail reached the caller although the change was
+  made.
+
 ## 6.1.0
 
 - Changing, setting and resetting a password, requesting a reset and reauthenticating a session
