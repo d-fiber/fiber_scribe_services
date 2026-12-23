@@ -291,10 +291,10 @@ void main() {
       );
       expect(
         {
-          for (final entry in lost) [entry['severity'], entry['attempts']],
+          for (final entry in lost) '${entry['severity']} ${entry['attempts']}',
         },
         {
-          ['ERROR', TableRealtime.retryWaits.length + 1],
+          'ERROR ${TableRealtime.retryWaits.length + 1}',
         },
       );
       expect(
