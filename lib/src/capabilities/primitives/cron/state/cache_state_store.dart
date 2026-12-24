@@ -81,8 +81,8 @@ final class CacheStateStore implements StateStore {
   Future<void> ended(CronTry attempt, Outcome outcome) {
     final keys = CronKeys(attempt.cron.name);
     return CacheStore.current.setMany([
-      (keys.lastTry, StateStore.endedJson(attempt, outcome), keep),
-      if (outcome is Succeeded) (keys.lastSuccess, outcome.endedAt.toIso8601String(), keep),
+      CacheWrite(keys.lastTry, value: StateStore.endedJson(attempt, outcome), ttl: keep),
+      if (outcome is Succeeded) CacheWrite(keys.lastSuccess, value: outcome.endedAt.toIso8601String(), ttl: keep),
     ]);
   }
 

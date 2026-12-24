@@ -42,7 +42,7 @@ void main() {
   setUp(() => openAuth([user, kiosk, quiet]));
   tearDown(closeAuth);
 
-  Future<(String, DeviceProof)> signedUp(AuthClient role) async {
+  Future<_SignedUp> signedUp(AuthClient role) async {
     final email = freshEmail();
     final device = freshDevice();
     final session =
@@ -56,7 +56,7 @@ void main() {
                 as SignedIn)
             .session;
     forgetSentMails();
-    return (email, DeviceProof(device.id, token: session.deviceToken));
+    return _SignedUp(email, device: DeviceProof(device.id, token: session.deviceToken));
   }
 
   Future<SignInResult> signIn(
@@ -79,10 +79,13 @@ void main() {
   test(
     'tells the owner of a session opened on a new device without code',
     () async {
-      final (email, trusted) = await signedUp(kiosk);
+      final made = await signedUp(kiosk);
+      final email = made.email;
+      final trusted = made.device;
       expect(await signIn(kiosk, email, freshDevice()), isA<SignedIn>());
       final notice = sentNotices().single;
-      expect((notice.kind, notice.email), (AuthNoticeKind.newDevice, email));
+      expect(notice.kind, AuthNoticeKind.newDevice);
+      expect(notice.email, email);
       expect(notice.userAgent, 'Scribe/2.0 (notice test)');
       expect(notice.ip, startsWith('198.51.100.'));
       forgetSentMails();
@@ -92,7 +95,8 @@ void main() {
   );
 
   test('sends no notice for a device a code just proved', () async {
-    final (email, _) = await signedUp(user);
+    final made = await signedUp(user);
+    final email = made.email;
     final device = freshDevice();
     final pending = await signIn(user, email, device) as ChallengeRequired;
     final code = sentMails().last.secret;
@@ -110,21 +114,32 @@ void main() {
   });
 
   test('keeps a muted notice quiet', () async {
-    final (email, _) = await signedUp(quiet);
+    final made = await signedUp(quiet);
+    final email = made.email;
     expect(await signIn(quiet, email, freshDevice()), isA<SignedIn>());
     expect(sentNotices(), isEmpty);
   });
 
   test('tells the owner a password changed', () async {
-    final (email, _) = await signedUp(user);
+    final made = await signedUp(user);
+    final email = made.email;
     await asRequest(() => user.passwords.requestReset(email));
     final link = await lastResetLink();
     expect(
       await user.passwords.reset(link, 'another good one'),
       isA<Changed>(),
     );
-    expect(sentNotices().map((n) => (n.kind, n.email)), [
-      (AuthNoticeKind.passwordChanged, email),
+    expect(sentNotices().map((n) => [n.kind, n.email]), [
+      [AuthNoticeKind.passwordChanged, email],
     ]);
   });
+}
+
+/// An account a test made: email, device.
+final class _SignedUp {
+  const _SignedUp(this.email, {required this.device});
+
+  final String email;
+
+  final DeviceProof device;
 }

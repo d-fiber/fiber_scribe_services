@@ -269,8 +269,8 @@ final accountTable = TableClient<Account, AccountId, AccountWhere, AccountUpdate
     ],
 
     indexes: [
-      IndexSchema([('role', false), ('email', false)], unique: true),
-      IndexSchema([('role', false), ('phone', false)], unique: true),
+      IndexSchema([IndexColumn('role'), IndexColumn('email')], unique: true),
+      IndexSchema([IndexColumn('role'), IndexColumn('phone')], unique: true),
     ],
   ),
   read: _$AccountFromJson,
@@ -520,8 +520,8 @@ final credentialTable = TableClient<Credential, CredentialId, CredentialWhere, C
     ],
 
     indexes: [
-      IndexSchema([('role', false), ('provider', false), ('subject', false)], unique: true),
-      IndexSchema([('account_id', false), ('provider', false)], unique: true),
+      IndexSchema([IndexColumn('role'), IndexColumn('provider'), IndexColumn('subject')], unique: true),
+      IndexSchema([IndexColumn('account_id'), IndexColumn('provider')], unique: true),
     ],
   ),
   read: _$CredentialFromJson,
@@ -766,7 +766,7 @@ final deviceTable = TableClient<Device, DeviceId, DeviceWhere, DeviceUpdate, Dev
     ],
 
     indexes: [
-      IndexSchema([('account_id', false), ('device_key', false)], unique: true),
+      IndexSchema([IndexColumn('account_id'), IndexColumn('device_key')], unique: true),
     ],
   ),
   read: _$DeviceFromJson,
@@ -1111,9 +1111,9 @@ final sessionTable = TableClient<Session, SessionId, SessionWhere, SessionUpdate
     ],
 
     indexes: [
-      IndexSchema([('account_id', false)]),
-      IndexSchema([('device_id', false)]),
-      IndexSchema([('expires_at', false)]),
+      IndexSchema([IndexColumn('account_id')]),
+      IndexSchema([IndexColumn('device_id')]),
+      IndexSchema([IndexColumn('expires_at')]),
     ],
   ),
   read: _$SessionFromJson,
@@ -1638,9 +1638,9 @@ final pendingTokenTable =
         ],
 
         indexes: [
-          IndexSchema([('account_id', false)]),
-          IndexSchema([('target', false)]),
-          IndexSchema([('expires_at', false)]),
+          IndexSchema([IndexColumn('account_id')]),
+          IndexSchema([IndexColumn('target')]),
+          IndexSchema([IndexColumn('expires_at')]),
         ],
       ),
       read: _$PendingTokenFromJson,
@@ -2048,7 +2048,7 @@ final recoveryCodeTable =
         ],
 
         indexes: [
-          IndexSchema([('account_id', false)]),
+          IndexSchema([IndexColumn('account_id')]),
         ],
       ),
       read: _$RecoveryCodeFromJson,
@@ -2401,7 +2401,7 @@ final passkeyTable = TableClient<Passkey, PasskeyId, PasskeyWhere, PasskeyUpdate
     ],
 
     indexes: [
-      IndexSchema([('account_id', false)]),
+      IndexSchema([IndexColumn('account_id')]),
     ],
   ),
   read: _$PasskeyFromJson,
@@ -2531,6 +2531,6 @@ abstract final class Database {
   static Future<int> retryFailedChanges(System system) => DatabaseCapability.retryFailedChanges(system);
 
   /// Every row the account [ownerId] owns, table by table; see `DatabaseCapability.exportOwner`.
-  static Stream<(String, Map<String, Object?>)> exportOwner(System system, String ownerId) =>
+  static Stream<ExportedRow> exportOwner(System system, String ownerId) =>
       DatabaseCapability.exportOwner(system, ownerId);
 }

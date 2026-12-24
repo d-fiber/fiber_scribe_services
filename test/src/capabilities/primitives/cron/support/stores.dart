@@ -130,7 +130,7 @@ final class StatelessStore implements CacheStore {
   Future<void> set(String key, String value, Duration ttl) async => _fail(failure);
 
   @override
-  Future<void> setMany(List<(String, String, Duration)> entries) async => _fail(failure);
+  Future<void> setMany(List<CacheWrite> entries) async => _fail(failure);
 
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -161,7 +161,7 @@ final class UnreleasableStore implements CacheStore {
   Future<void> set(String key, String value, Duration ttl) => _memory.set(key, value, ttl);
 
   @override
-  Future<void> setMany(List<(String, String, Duration)> entries) => _memory.setMany(entries);
+  Future<void> setMany(List<CacheWrite> entries) => _memory.setMany(entries);
 
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

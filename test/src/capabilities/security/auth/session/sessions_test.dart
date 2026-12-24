@@ -235,8 +235,10 @@ void main() {
       ).then((result) => (result as SignedIn).session);
       final listed = await user.sessions.of(tokens.accountId);
       expect(
-        listed.map((s) => (s.id, s.ip, s.userAgent)),
-        [(tokens.sessionId, '192.0.2.7', 'Scribe/1.0 (test)')],
+        listed.map((s) => [s.id, s.ip, s.userAgent]),
+        [
+          [tokens.sessionId, '192.0.2.7', 'Scribe/1.0 (test)'],
+        ],
       );
       expect(listed.single.toJson(), isNot(contains('refresh_hash')));
     },

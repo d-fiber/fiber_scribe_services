@@ -91,7 +91,7 @@ TableSchema _expiring({required bool nullable}) => TableSchema(
       notNull: !nullable,
     ),
   ],
-  expiry: ('deleted_at', const Duration(days: 30)),
+  expiry: const ExpirySchema('deleted_at', after: Duration(days: 30)),
 );
 
 void main() {

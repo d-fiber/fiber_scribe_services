@@ -116,7 +116,9 @@ Future<SignInResult> createAccount(
       }
       await role.signedUp(account, fields);
       if (role.requiresMfa) return null;
-      final (trusted, token) = await runtime.devices.trust(account.id, device);
+      final trust = await runtime.devices.trust(account.id, device);
+      final trusted = trust.device;
+      final token = trust.token;
       return runtime.sessions.open(
         accountId: account.id,
         role: role.name,

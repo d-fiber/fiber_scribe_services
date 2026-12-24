@@ -36,7 +36,21 @@ export 'package:engine/kit.dart' show SmtpSecurity;
 
 /// The user an SMTP server authenticates the sender as, and the password,
 /// null when the address carries none.
-typedef SmtpCredentials = ({String user, String? password});
+///
+/// ```dart
+/// final credentials = MailUrl.parse('smtp://ada:pw@smtp.example.com').credentials;
+/// credentials?.user; // 'ada'
+/// ```
+final class SmtpCredentials {
+  /// The [user] to authenticate as, with [password].
+  const SmtpCredentials(this.user, {required this.password});
+
+  /// The user to authenticate as.
+  final String user;
+
+  /// The password, null when the address carries none.
+  final String? password;
+}
 
 /// The address of the SMTP server, read from `MAIL_URL`: a relay of the
 /// project's mail provider, or a local one.
@@ -73,7 +87,7 @@ extension type MailUrl._(MailAddress _address) implements MailAddress {
   /// A password without a user, as in `smtp://:secret@host`, is ignored,
   /// since `AUTH PLAIN` needs a user.
   SmtpCredentials? get credentials => switch (_address.user) {
-    final user? => (user: user, password: _address.password),
+    final user? => SmtpCredentials(user, password: _address.password),
     null => null,
   };
 

@@ -107,11 +107,8 @@ final class SignUp {
       return const SignInRefused(SignInRefusal.invalidInput);
     }
     if (await AuthLimits.firstLimited([
-          (AuthLimits.signUpCaller(role.name), AuthLimits.callerBucket()),
-          (
-            AuthLimits.signUpTarget(role.name),
-            AuthLimits.targetBucket(normalized),
-          ),
+          BucketLimit(AuthLimits.signUpCaller(role.name), bucket: AuthLimits.callerBucket()),
+          BucketLimit(AuthLimits.signUpTarget(role.name), bucket: AuthLimits.targetBucket(normalized)),
         ])
         case final Limited limited) {
       return SignInRefused.limited(limited);
@@ -171,13 +168,15 @@ final class SignUp {
       await runtime.messages.notify(role, holder, AuthNoticeKind.accountExists);
       return ChallengeRequired(runtime.tokens.decoy());
     }
-    final (challenge, code) = await runtime.tokens.code(
+    final issued = await runtime.tokens.code(
       role: role.name,
       purpose: TokenPurpose.signUp,
       target: email,
       deviceKey: device.id,
       payload: payload,
     );
+    final challenge = issued.challenge;
+    final code = issued.code;
     await runtime.messages.send(
       role,
       TokenPurpose.signUp,

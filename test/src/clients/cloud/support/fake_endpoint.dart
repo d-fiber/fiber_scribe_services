@@ -43,21 +43,21 @@ final class FakeEndpoint {
   /// A body of null sends nothing, a string is sent as is, and any other
   /// value as JSON.
   static Future<FakeEndpoint> start(
-    Future<(int, Object?)> Function(HttpRequest request) respond,
+    Future<FakeAnswer> Function(HttpRequest request) respond,
   ) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final requests = <HttpRequest>[];
     server.listen((request) async {
       requests.add(request);
-      final (status, body) = await respond(request);
-      request.response.statusCode = status;
-      switch (body) {
+      final answer = await respond(request);
+      request.response.statusCode = answer.status;
+      switch (answer.body) {
         case null:
           break;
         case final String text:
           request.response.write(text);
         default:
-          request.response.write(jsonEncode(body));
+          request.response.write(jsonEncode(answer.body));
       }
       await request.response.close();
     });
@@ -78,4 +78,17 @@ final class FakeEndpoint {
 
   /// Stops the server.
   Future<void> close() => _server.close(force: true);
+}
+
+/// The status and the body a [FakeEndpoint] answers a request with.
+final class FakeAnswer {
+  /// The answer of [status], with [body]: nothing when null, a string as
+  /// is, and any other value as JSON.
+  const FakeAnswer(this.status, {this.body});
+
+  /// The status code.
+  final int status;
+
+  /// The body.
+  final Object? body;
 }

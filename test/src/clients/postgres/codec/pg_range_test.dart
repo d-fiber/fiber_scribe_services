@@ -36,40 +36,38 @@ Object? _throughJson(Object? value) => jsonDecode(jsonEncode(value));
 
 void main() {
   test('reads back every range it writes, through JSON', () {
-    final ranges = [
-      (const PgRange(1, 10), pgEncodeIntRange, pgDecodeIntRange),
-      (const PgRange<int>.empty(), pgEncodeIntRange, pgDecodeIntRange),
-      (
-        const PgRange(null, 5, upperInclusive: true),
-        pgEncodeIntRange,
-        pgDecodeIntRange,
-      ),
-      (
+    for (final each in [
+      const _RoundTrip(PgRange(1, 10), encode: pgEncodeIntRange, decode: pgDecodeIntRange),
+      const _RoundTrip(PgRange<int>.empty(), encode: pgEncodeIntRange, decode: pgDecodeIntRange),
+      const _RoundTrip(PgRange(null, 5, upperInclusive: true), encode: pgEncodeIntRange, decode: pgDecodeIntRange),
+      _RoundTrip(
         PgRange(Decimal.parse('1.50'), Decimal.parse('2.25')),
-        pgEncodeNumericRange,
-        pgDecodeNumericRange,
+        encode: pgEncodeNumericRange,
+        decode: pgDecodeNumericRange,
       ),
-      (
+      _RoundTrip(
         PgRange(DateTime.utc(2026, 10), DateTime.utc(2026, 10, 5)),
-        pgEncodeDateRange,
-        pgDecodeDateRange,
+        encode: pgEncodeDateRange,
+        decode: pgDecodeDateRange,
       ),
-      (
+      _RoundTrip(
         PgRange(DateTime.utc(2026, 10, 1, 9, 30), null),
-        pgEncodeTimestampRange,
-        pgDecodeTimestampRange,
+        encode: pgEncodeTimestampRange,
+        decode: pgDecodeTimestampRange,
       ),
-      (
+      _RoundTrip(
         PgRange(
           DateTime.utc(2026, 10, 1, 9, 0, 0, 500),
           DateTime.utc(2026, 10, 2),
           lowerInclusive: false,
         ),
-        pgEncodeTimestamptzRange,
-        pgDecodeTimestamptzRange,
+        encode: pgEncodeTimestamptzRange,
+        decode: pgDecodeTimestamptzRange,
       ),
-    ];
-    for (final (range, encode, decode) in ranges) {
+    ]) {
+      final range = each.range;
+      final encode = each.encode;
+      final decode = each.decode;
       final written = Function.apply(encode, [range]);
       expect(
         Function.apply(decode, [_throughJson(written)]),
@@ -107,4 +105,15 @@ void main() {
       throwsFormatException,
     );
   });
+}
+
+/// A range, and the functions that write it and read it back.
+final class _RoundTrip {
+  const _RoundTrip(this.range, {required this.encode, required this.decode});
+
+  final Object range;
+
+  final Function encode;
+
+  final Function decode;
 }

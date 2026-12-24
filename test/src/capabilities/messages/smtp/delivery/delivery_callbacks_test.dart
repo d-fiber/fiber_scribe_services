@@ -40,11 +40,11 @@ void main() {
     ..text((name) => 'Hi $name')
     ..tag(_Tag.security);
 
-  List<(String, MailEvent)> recordEveryOutcome() {
-    final heard = <(String, MailEvent)>[];
-    SmtpCapability.onSent((event) async => heard.add(('sent', event)));
-    SmtpCapability.onRefused((event) async => heard.add(('refused', event)));
-    SmtpCapability.onFailed((event) async => heard.add(('failed', event)));
+  List<_Heard> recordEveryOutcome() {
+    final heard = <_Heard>[];
+    SmtpCapability.onSent((event) async => heard.add(_Heard('sent', event: event)));
+    SmtpCapability.onRefused((event) async => heard.add(_Heard('refused', event: event)));
+    SmtpCapability.onFailed((event) async => heard.add(_Heard('failed', event: event)));
     return heard;
   }
 
@@ -68,15 +68,15 @@ void main() {
         SmtpCapability.deliver(tagged.render('Ada', to: h.ada)),
         throwsA(isA<MailUnavailable>()),
       );
-      expect(heard.map((e) => e.$1), ['sent', 'refused', 'failed']);
-      expect(heard.first.$2.id, sent.id);
-      expect(heard.first.$2.reason, isNull);
+      expect(heard.map((e) => e.outcome), ['sent', 'refused', 'failed']);
+      expect(heard.first.event.id, sent.id);
+      expect(heard.first.event.reason, isNull);
       expect(
-        heard.map((e) => (e.$2.template, e.$2.tag, e.$2.recipients)).toSet(),
-        {('tagged', 'security', 1)},
+        heard.map((e) => '${e.event.template} ${e.event.tag} ${e.event.recipients}').toSet(),
+        {'tagged security 1'},
       );
-      expect(heard[1].$2.reason, '550 [redacted] unknown');
-      expect('${heard.map((e) => e.$2.toJson())}', isNot(contains('ada@')));
+      expect(heard[1].event.reason, '550 [redacted] unknown');
+      expect('${heard.map((e) => e.event.toJson())}', isNot(contains('ada@')));
     },
   );
 
@@ -126,7 +126,7 @@ void main() {
     SmtpCapability.openWith(MemoryMailer(), from: h.sender);
     SmtpCapability.openWith(MemoryMailer(), from: h.sender);
     await SmtpCapability.deliver(tagged.render('Ada', to: h.ada));
-    expect(heard.map((e) => e.$1), ['sent']);
+    expect(heard.map((e) => e.outcome), ['sent']);
   });
 
   test('forgets every callback on reset', () async {
@@ -139,3 +139,12 @@ void main() {
 }
 
 enum _Tag implements MailTag { security }
+
+/// An outcome a callback heard, and the event it was told.
+final class _Heard {
+  const _Heard(this.outcome, {required this.event});
+
+  final String outcome;
+
+  final MailEvent event;
+}

@@ -159,9 +159,9 @@ void main() {
       await idle.trigger(cron);
       halted.tick();
       await halted.settled();
-      expect(skipped.map((e) => (e.cron, e.skip)), [
-        ('contested', CronSkip.runningElsewhere),
-        ('halted', CronSkip.paused),
+      expect(skipped.map((e) => [e.cron, e.skip]), [
+        ['contested', CronSkip.runningElsewhere],
+        ['halted', CronSkip.paused],
       ]);
       release.complete();
       await busy.settled();

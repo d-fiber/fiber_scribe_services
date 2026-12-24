@@ -155,7 +155,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   Condition? get _condition => _state.condition;
 
   /// The columns this query is sorted by, each with whether it descends.
-  List<(String, bool)> get _order => _state.order;
+  List<_Ordered> get _order => _state.order;
 
   /// A query of the same step as this one, on [state].
   Q _next(_QueryState<T, W, U> state);
@@ -326,7 +326,7 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   ///
   /// The relations are generated from the `Ref` of each model. Each is read
   /// in one more query, under the owner filter of its own table.
-  IncludedQuery<T, W, (T, X)> include<X>(
+  IncludedQuery<T, W, Included1<T, X>> include<X>(
     RelationLink<W, T, X> Function(W o) link,
   ) => IncludedQuery._(this, _With1<T, X>(link(_session.table.columns())));
 
@@ -458,9 +458,9 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
     }
     final table = _session.table;
     final columns = [
-      for (final (column, _) in _order) column,
+      for (final entry in _order) entry.column,
       for (final key in table.keys)
-        if (!_order.any((entry) => entry.$1 == key)) key,
+        if (!_order.any((entry) => entry.column == key)) key,
     ];
     final PostgresAnswer rows;
     try {
@@ -522,8 +522,8 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
       unscoped: _session.system != null,
       transaction: ZoneTransaction.current != null,
       distinct: _state.distinctOn,
-      orderColumns: [for (final (column, _) in _order) column],
-      orderDescending: [for (final (_, descending) in _order) descending],
+      orderColumns: [for (final entry in _order) entry.column],
+      orderDescending: [for (final entry in _order) entry.isDescending],
       nullsFirst: {for (final entry in _state.nulls.entries) entry.key: entry.value == Nulls.first},
       withDeleted: _state.withDeleted,
       values: values,
@@ -570,7 +570,10 @@ sealed class QueryBase<T extends JsonModel, W extends Where<W>, U extends Update
   ) {
     final name = column(_session.table.columns()).name;
     return _state.copyWith(
-      order: [..._order, (name, descending)],
+      order: [
+        ..._order,
+        _Ordered(name, isDescending: descending),
+      ],
       nulls: nulls == null ? null : {..._state.nulls, name: nulls},
     );
   }

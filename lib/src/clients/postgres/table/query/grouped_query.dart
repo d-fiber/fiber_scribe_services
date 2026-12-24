@@ -152,7 +152,7 @@ final class GroupedQuery<T extends JsonModel, W extends Where<W>, U extends Upda
   /// The values of the keys in [row], by label, read from its first
   /// columns in the order of the keys.
   Map<String, Object?> _keysOf(PostgresRow row) => {
-    for (final (index, key) in _keys.indexed) key.label: row[index],
+    for (var index = 0; index < _keys.length; index++) _keys[index].label: row[index],
   };
 
   /// The rows of the keys and [aggregates] of at most [limit] groups,

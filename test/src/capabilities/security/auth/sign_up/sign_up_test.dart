@@ -65,10 +65,9 @@ void main() {
       final account = await accountTable.find(
         signedIn.session.accountId,
       );
-      expect(
-        (account?.email, account?.role, account?.emailVerifiedAt != null),
-        (email, 'user', false),
-      );
+      expect(account?.email, email);
+      expect(account?.role, 'user');
+      expect(account?.emailVerifiedAt != null, false);
       final proof = sentMails().single;
       expect(proof.purpose, TokenPurpose.emailVerification);
       expect(await AuthCapability.verifyEmail(proof.secret), isTrue);
@@ -255,14 +254,9 @@ void main() {
           reason: 'nothing exists before the address is proven',
         );
         final code = sentMails().last;
-        expect(
-          (code.purpose, code.email, code.accountId),
-          (
-            TokenPurpose.signUp,
-            email,
-            null,
-          ),
-        );
+        expect(code.purpose, TokenPurpose.signUp);
+        expect(code.email, email);
+        expect(code.accountId, null);
         final created = await asRequest(
           () => verified.signIn.confirm(
             challenge: (pending as ChallengeRequired).challenge,
@@ -305,8 +299,8 @@ void main() {
       final again = await signUp(email, freshDevice(), password: 'another one');
       expect(again, isA<ChallengeRequired>());
       expect(sentMails(), isEmpty, reason: 'no code goes to a taken address');
-      expect(sentNotices().map((n) => (n.kind, n.email)), [
-        (AuthNoticeKind.accountExists, email),
+      expect(sentNotices().map((n) => [n.kind, n.email]), [
+        [AuthNoticeKind.accountExists, email],
       ]);
       expect(
         await asRequest(

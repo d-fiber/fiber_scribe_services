@@ -34,20 +34,20 @@ import '../support/auth_harness.dart';
 
 void main() {
   final user = testRole('user');
-  final heard = <(String, String, String)>[];
+  final heard = <List<String>>[];
 
   void listen() {
     AuthCapability.onAccountCreated(
-      (event) async => heard.add(('created', event.method, event.role)),
+      (event) async => heard.add(['created', event.method, event.role]),
     );
     AuthCapability.onSignedIn(
-      (event) async => heard.add(('signedIn', event.method, event.role)),
+      (event) async => heard.add(['signedIn', event.method, event.role]),
     );
     AuthCapability.onPasswordChanged(
-      (event) async => heard.add(('passwordChanged', event.method, event.role)),
+      (event) async => heard.add(['passwordChanged', event.method, event.role]),
     );
     AuthCapability.onBanned(
-      (event) async => heard.add(('banned', event.method, event.role)),
+      (event) async => heard.add(['banned', event.method, event.role]),
     );
   }
 
@@ -90,10 +90,10 @@ void main() {
     );
     await AuthCapability.ban(created.accountId, reason: 'fraud');
     expect(heard, [
-      ('created', 'password', 'user'),
-      ('signedIn', 'password', 'user'),
-      ('passwordChanged', 'password', 'user'),
-      ('banned', 'ban', 'user'),
+      ['created', 'password', 'user'],
+      ['signedIn', 'password', 'user'],
+      ['passwordChanged', 'password', 'user'],
+      ['banned', 'ban', 'user'],
     ]);
   });
 
@@ -110,7 +110,9 @@ void main() {
       ),
     );
     expect(result, isA<SignedIn>());
-    expect(heard, [('created', 'password', 'user')]);
+    expect(heard, [
+      ['created', 'password', 'user'],
+    ]);
   });
 
   test('carries no secret nor address, and reads back from JSON', () async {

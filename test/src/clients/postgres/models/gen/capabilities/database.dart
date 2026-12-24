@@ -32,6 +32,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
+import 'package:meta/meta.dart';
 import '../../everything.dart';
 import '../../shop.dart';
 
@@ -946,7 +947,7 @@ final everythingTable = TableClient<Everything, EverythingId, EverythingWhere, E
       EnumSchema('mood', ['calm', 'busy']),
     ],
     composites: [
-      CompositeSchema('address', [('street', 'text'), ('zip', 'varchar(10)')]),
+      CompositeSchema('address', [CompositeField('street', type: 'text'), CompositeField('zip', type: 'varchar(10)')]),
     ],
     owner: 'owner_id',
   ),
@@ -1320,9 +1321,31 @@ final class ItemUpdate extends Updates<ItemUpdate> {
   ItemUpdate label(String? value) => assign('label', value);
 }
 
-/// The table `items`, whose rows are [Item], keyed by [ItemRegion]
+/// The key of a row of [itemTable]: its columns `region` and `number`.
+@immutable
+final class ItemKey {
+  /// The key of the row of [region] and [number].
+  const ItemKey(this.region, {required this.number});
+
+  /// The column `region`.
+  final ItemRegion region;
+
+  /// The column `number`.
+  final ItemNumber number;
+
+  @override
+  bool operator ==(Object other) => other is ItemKey && other.region == region && other.number == number;
+
+  @override
+  int get hashCode => Object.hash(region, number);
+
+  @override
+  String toString() => 'ItemKey($region, $number)';
+}
+
+/// The table `items`, whose rows are [Item], keyed by [ItemKey]
 /// and written from [ItemDraft].
-final itemTable = TableClient<Item, (ItemRegion, ItemNumber), ItemWhere, ItemUpdate, ItemDraft>(
+final itemTable = TableClient<Item, ItemKey, ItemWhere, ItemUpdate, ItemDraft>(
   const TableSchema('items', [
     ColumnSchema(name: 'region', sqlType: 'integer', catalogType: 'integer', notNull: true, primary: true),
     ColumnSchema(name: 'number', sqlType: 'integer', catalogType: 'integer', notNull: true, primary: true),
@@ -1333,16 +1356,16 @@ final itemTable = TableClient<Item, (ItemRegion, ItemNumber), ItemWhere, ItemUpd
   columns: ItemWhere.new,
   updates: ItemUpdate.new,
   keys: ['region', 'number'],
-  keyValues: (key) => [key.$1, key.$2],
+  keyValues: (key) => [key.region, key.number],
 );
 
 /// The queries of [itemTable] past its owner filter.
-extension ItemUnscoped on TableClient<Item, (ItemRegion, ItemNumber), ItemWhere, ItemUpdate, ItemDraft> {
+extension ItemUnscoped on TableClient<Item, ItemKey, ItemWhere, ItemUpdate, ItemDraft> {
   /// The queries of this table without the owner filter, for code that
   /// [system] proves serves no account: a cron, a job, a trigger, or a
   /// route after `requireService` or `requireRole`. On a table that keeps
   /// nothing, it is the conditions on its relations that it lifts.
-  TableSession<Item, (ItemRegion, ItemNumber), ItemWhere, ItemUpdate, ItemDraft> unscoped(System system) =>
+  TableSession<Item, ItemKey, ItemWhere, ItemUpdate, ItemDraft> unscoped(System system) =>
       // ignore: invalid_use_of_internal_member
       withoutOwnerFilter(system);
 }
@@ -1924,8 +1947,8 @@ final orderTable = TableClient<Order, OrderId, OrderWhere, OrderUpdate, OrderDra
 
     owner: 'owner_id',
     indexes: [
-      IndexSchema([('owner_id', false), ('created_at', true)]),
-      IndexSchema([('owner_id', false), ('note', false)], unique: true, where: '"note" IS NOT NULL'),
+      IndexSchema([IndexColumn('owner_id'), IndexColumn('created_at', isDescending: true)]),
+      IndexSchema([IndexColumn('owner_id'), IndexColumn('note')], unique: true, where: '"note" IS NOT NULL'),
     ],
 
     audited: true,
@@ -2513,7 +2536,7 @@ final teamTable = TableClient<Team, TeamId, TeamWhere, TeamUpdate, TeamDraft>(
 
     deletedAt: 'deleted_at',
 
-    expiry: ('deleted_at', Duration(seconds: 2592000)),
+    expiry: ExpirySchema('deleted_at', after: Duration(seconds: 2592000)),
   ),
   read: _$TeamFromJson,
   write: _$TeamDraftToRow,
@@ -3397,9 +3420,33 @@ final class FavoriteUpdate extends Updates<FavoriteUpdate> {
   FavoriteUpdate label(String value) => assign('label', value);
 }
 
-/// The table `favorites`, whose rows are [Favorite], keyed by [CustomerId]
+/// The key of a row of [favoriteTable]: its columns `customer_id` and
+/// `article_id`.
+@immutable
+final class FavoriteKey {
+  /// The key of the row of [customerId] and [articleId].
+  const FavoriteKey(this.customerId, {required this.articleId});
+
+  /// The column `customer_id`.
+  final CustomerId customerId;
+
+  /// The column `article_id`.
+  final ArticleId articleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FavoriteKey && other.customerId == customerId && other.articleId == articleId;
+
+  @override
+  int get hashCode => Object.hash(customerId, articleId);
+
+  @override
+  String toString() => 'FavoriteKey($customerId, $articleId)';
+}
+
+/// The table `favorites`, whose rows are [Favorite], keyed by [FavoriteKey]
 /// and written from [FavoriteDraft].
-final favoriteTable = TableClient<Favorite, (CustomerId, ArticleId), FavoriteWhere, FavoriteUpdate, FavoriteDraft>(
+final favoriteTable = TableClient<Favorite, FavoriteKey, FavoriteWhere, FavoriteUpdate, FavoriteDraft>(
   const TableSchema(
     'favorites',
     [
@@ -3431,18 +3478,17 @@ final favoriteTable = TableClient<Favorite, (CustomerId, ArticleId), FavoriteWhe
   columns: FavoriteWhere.new,
   updates: FavoriteUpdate.new,
   keys: ['customer_id', 'article_id'],
-  keyValues: (key) => [key.$1, key.$2],
+  keyValues: (key) => [key.customerId, key.articleId],
   owner: 'customer_id',
 );
 
 /// The queries of [favoriteTable] past its owner filter.
-extension FavoriteUnscoped
-    on TableClient<Favorite, (CustomerId, ArticleId), FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
+extension FavoriteUnscoped on TableClient<Favorite, FavoriteKey, FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
   /// The queries of this table without the owner filter, for code that
   /// [system] proves serves no account: a cron, a job, a trigger, or a
   /// route after `requireService` or `requireRole`. On a table that keeps
   /// nothing, it is the conditions on its relations that it lifts.
-  TableSession<Favorite, (CustomerId, ArticleId), FavoriteWhere, FavoriteUpdate, FavoriteDraft> unscoped(
+  TableSession<Favorite, FavoriteKey, FavoriteWhere, FavoriteUpdate, FavoriteDraft> unscoped(
     System system,
   ) =>
       // ignore: invalid_use_of_internal_member
@@ -3463,38 +3509,36 @@ extension FavoriteTransfer on FilteredQuery<Favorite, FavoriteWhere, FavoriteUpd
 }
 
 /// The writes of [favoriteTable] refused when the row changed since it was read.
-extension FavoriteVersions
-    on TableClient<Favorite, (CustomerId, ArticleId), FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
+extension FavoriteVersions on TableClient<Favorite, FavoriteKey, FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
   /// Sets the values [values] writes on the row [row] was read from, and
   /// answers it as stored; a `conflict` failure when the row changed or was
   /// deleted since, so that a write never erases another it did not see.
   Future<WriteResult<Favorite>> updateIfUnchanged(Favorite row, FavoriteUpdate Function(FavoriteUpdate o) values) =>
       // ignore: invalid_use_of_internal_member
-      session.updateIfUnchanged((row.customerId, row.articleId), row.version, values);
+      session.updateIfUnchanged(FavoriteKey(row.customerId, articleId: row.articleId), row.version, values);
 
   /// Deletes the row [row] was read from; a `conflict` failure when it
   /// changed or was deleted since.
   Future<WriteResult<void>> deleteIfUnchanged(Favorite row) =>
       // ignore: invalid_use_of_internal_member
-      session.deleteIfUnchanged((row.customerId, row.articleId), row.version);
+      session.deleteIfUnchanged(FavoriteKey(row.customerId, articleId: row.articleId), row.version);
 }
 
 /// The writes of a session of [favoriteTable] refused when the row changed since
 /// it was read.
-extension FavoriteSessionVersions
-    on TableSession<Favorite, (CustomerId, ArticleId), FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
+extension FavoriteSessionVersions on TableSession<Favorite, FavoriteKey, FavoriteWhere, FavoriteUpdate, FavoriteDraft> {
   /// Sets the values [values] writes on the row [row] was read from, and
   /// answers it as stored; a `conflict` failure when the row changed or was
   /// deleted since, so that a write never erases another it did not see.
   Future<WriteResult<Favorite>> updateIfUnchanged(Favorite row, FavoriteUpdate Function(FavoriteUpdate o) values) =>
       // ignore: invalid_use_of_internal_member
-      this.updateIfUnchanged((row.customerId, row.articleId), row.version, values);
+      this.updateIfUnchanged(FavoriteKey(row.customerId, articleId: row.articleId), row.version, values);
 
   /// Deletes the row [row] was read from; a `conflict` failure when it
   /// changed or was deleted since.
   Future<WriteResult<void>> deleteIfUnchanged(Favorite row) =>
       // ignore: invalid_use_of_internal_member
-      this.deleteIfUnchanged((row.customerId, row.articleId), row.version);
+      this.deleteIfUnchanged(FavoriteKey(row.customerId, articleId: row.articleId), row.version);
 }
 
 /// The rows of [favoriteTable] that reference a row of [customerTable]
@@ -3804,7 +3848,7 @@ final favoriteNoteTable =
 
         owner: 'customer_id',
         indexes: [
-          IndexSchema([('customer_id', false), ('article_id', false)]),
+          IndexSchema([IndexColumn('customer_id'), IndexColumn('article_id')]),
         ],
         foreignKeys: [
           CompositeForeignKey(
@@ -4137,12 +4181,12 @@ final bookingTable = TableClient<Booking, BookingId, BookingWhere, BookingUpdate
     ],
 
     indexes: [
-      IndexSchema([('code', false), ('starts_at', false)], unique: true),
+      IndexSchema([IndexColumn('code'), IndexColumn('starts_at')], unique: true),
     ],
 
     checks: ['starts_at < ends_at', 'num_nonnulls(card_id, transfer_id) = 1'],
     exclusions: [
-      (['room_id'], 'slot'),
+      ExclusionSchema('slot', columns: ['room_id']),
     ],
   ),
   read: _$BookingFromJson,
@@ -4400,6 +4444,6 @@ abstract final class Database {
   static Future<int> retryFailedChanges(System system) => DatabaseCapability.retryFailedChanges(system);
 
   /// Every row the account [ownerId] owns, table by table; see `DatabaseCapability.exportOwner`.
-  static Stream<(String, Map<String, Object?>)> exportOwner(System system, String ownerId) =>
+  static Stream<ExportedRow> exportOwner(System system, String ownerId) =>
       DatabaseCapability.exportOwner(system, ownerId);
 }

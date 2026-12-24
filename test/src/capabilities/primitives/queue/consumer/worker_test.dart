@@ -273,16 +273,16 @@ void main() {
   test(
     'tries a failed job again at the next attempt, keeping its identifier',
     () async {
-      final attempts = <(JobId<Note>, int)>[];
+      final attempts = <QueueMessage<Note>>[];
       final queue = textQueue('flaky-jobs', (message) async {
-        attempts.add((message.id, message.attempt));
+        attempts.add(message);
         if (message.attempt < 3) throw StateError('not yet');
       });
       await open([queue]);
       await queue.push(const Note('job'));
       await drainUntil(() => attempts.length == 3);
-      expect([for (final (_, attempt) in attempts) attempt], [1, 2, 3]);
-      expect({for (final (id, _) in attempts) id}, hasLength(1));
+      expect([for (final message in attempts) message.attempt], [1, 2, 3]);
+      expect({for (final message in attempts) message.id}, hasLength(1));
       expect(broker.bodies('flaky-jobs'), isEmpty);
       expect(broker.bodies('flaky-jobs-dead'), isEmpty);
     },
@@ -579,11 +579,11 @@ void main() {
     'runs a job again, with its identifier, when its acknowledgement is lost',
     () async {
       const lease = Duration(milliseconds: 300);
-      final runs = <(JobId<Note>, int)>[];
+      final runs = <QueueMessage<Note>>[];
       final losing = _AckLosingBroker(broker);
       final queue = textQueue(
         'unacknowledged-jobs',
-        (message) async => runs.add((message.id, message.attempt)),
+        (message) async => runs.add(message),
       );
       await QueueCapability.openWith(losing, queues: [queue]);
       await Postgres.migrate();
@@ -602,8 +602,8 @@ void main() {
       expect(await worker.turn(wait: Duration.zero), 1);
       await worker.settled();
       expect(runs, hasLength(2), reason: 'the job ran once, then was lost');
-      expect(runs.last.$1, runs.first.$1);
-      expect(runs.last.$2, 2);
+      expect(runs.last.id, runs.first.id);
+      expect(runs.last.attempt, 2);
       expect(broker.bodies('unacknowledged-jobs'), isEmpty);
     },
   );

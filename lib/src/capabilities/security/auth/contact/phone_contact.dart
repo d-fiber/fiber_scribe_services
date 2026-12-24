@@ -105,9 +105,9 @@ final class PhoneContact extends Contact {
   RateLimit callerLimit(AuthClient role) => AuthLimits.phoneCodeCaller(role.name);
 
   @override
-  List<(RateLimit, String)> limitsOf(AuthClient role, String address) => [
-    (AuthLimits.phoneCodeTarget(role.name), AuthLimits.targetBucket(address)),
-    (AuthLimits.smsBudget(role.name, role.smsHourlyLimit), AuthLimits.everyone),
+  List<BucketLimit> limitsOf(AuthClient role, String address) => [
+    BucketLimit(AuthLimits.phoneCodeTarget(role.name), bucket: AuthLimits.targetBucket(address)),
+    BucketLimit(AuthLimits.smsBudget(role.name, role.smsHourlyLimit), bucket: AuthLimits.everyone),
   ];
 
   @override

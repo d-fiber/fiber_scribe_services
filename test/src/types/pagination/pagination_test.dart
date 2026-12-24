@@ -42,8 +42,10 @@ void main() {
       final given = PageRequest.fromQuery(const {'offset': '40', 'size': '10'});
       final defaults = PageRequest.fromQuery(const {});
 
-      expect((given.offset, given.size), (40, 10));
-      expect((defaults.offset, defaults.size), (0, 20));
+      expect(given.offset, 40);
+      expect(given.size, 10);
+      expect(defaults.offset, 0);
+      expect(defaults.size, 20);
     });
 
     test('refuses a number it cannot read, naming the parameter', () {
@@ -77,8 +79,10 @@ void main() {
       });
       final defaults = CursorRequest.fromQuery(const {});
 
-      expect((given.size, given.after), (5, 'abc'));
-      expect((defaults.size, defaults.after), (20, null));
+      expect(given.size, 5);
+      expect(given.after, 'abc');
+      expect(defaults.size, 20);
+      expect(defaults.after, null);
     });
 
     test('refuses a size it cannot read or outside its bounds', () {

@@ -79,10 +79,8 @@ void main() {
     final pending = await askCode(email, device);
     expect(sentMails().last.purpose, TokenPurpose.emailSignIn);
     final result = await confirm(pending, device);
-    expect(
-      ((result as SignedIn).created, result.session.accountId),
-      (false, signedUp.session.accountId),
-    );
+    expect((result as SignedIn).created, false);
+    expect(result.session.accountId, signedUp.session.accountId);
     expect(
       (await accountTable.find(signedUp.session.accountId))?.emailVerifiedAt,
       isNotNull,
@@ -104,7 +102,8 @@ void main() {
       expect((result as SignedIn).created, isTrue);
       expect(signUpFields.last, {'first_name': 'Ada'});
       final account = await accountTable.find(result.session.accountId);
-      expect((account?.email, account?.emailVerifiedAt != null), (email, true));
+      expect(account?.email, email);
+      expect(account?.emailVerifiedAt != null, true);
       expect(
         await asRequest(
           () => user.signIn.password(

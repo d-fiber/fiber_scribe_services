@@ -45,40 +45,40 @@ void main() {
       'valkeys+cluster://:secret@node-1.cache.example.com:6379,203.0.113.4:6379',
     );
 
-    for (final (host, trusted) in [
-      ('node-1.cache.example.com', true),
-      ('NODE-7.Cache.Example.com', true),
-      ('replica.node-9.cache.example.com', true),
-      ('10.0.0.7', true),
-      ('192.168.1.2', true),
-      ('127.0.0.1', true),
-      ('valkey', true),
-      ('203.0.113.9', true),
-      ('cache.example.com', false),
-      ('node-1.cache.example.com.attacker.test', false),
-      ('attacker.test', false),
-      ('203.0.114.4', false),
-      ('198.51.100.4', false),
-      ('2001:db8::1', false),
-      ('134744072', false),
-      ('0x08080808', false),
-    ]) {
+    for (final MapEntry(key: host, value: trusted) in {
+      'node-1.cache.example.com': true,
+      'NODE-7.Cache.Example.com': true,
+      'replica.node-9.cache.example.com': true,
+      '10.0.0.7': true,
+      '192.168.1.2': true,
+      '127.0.0.1': true,
+      'valkey': true,
+      '203.0.113.9': true,
+      'cache.example.com': false,
+      'node-1.cache.example.com.attacker.test': false,
+      'attacker.test': false,
+      '203.0.114.4': false,
+      '198.51.100.4': false,
+      '2001:db8::1': false,
+      '134744072': false,
+      '0x08080808': false,
+    }.entries) {
       test('${trusted ? 'follows' : 'refuses'} $host', () {
-        expect(named.trusts((host: host, port: 6379)), trusted);
+        expect(named.trusts(ValkeyNode(host, port: 6379)), trusted);
       });
     }
 
     test('takes no top-level domain for the domain of a name', () {
       final url = ValkeyUrl.parse('valkeys+cluster://:secret@cache.com:6379');
 
-      expect(url.trusts((host: 'attacker.com', port: 6379)), isFalse);
+      expect(url.trusts(const ValkeyNode('attacker.com', port: 6379)), isFalse);
     });
 
     test('takes the /64 of an IPv6 address the address lists', () {
       final url = ValkeyUrl.parse('valkeys+cluster://:secret@[2001:db8::1]');
 
-      expect(url.trusts((host: '2001:db8::ff', port: 6379)), isTrue);
-      expect(url.trusts((host: '2001:db8:0:1::1', port: 6379)), isFalse);
+      expect(url.trusts(const ValkeyNode('2001:db8::ff', port: 6379)), isTrue);
+      expect(url.trusts(const ValkeyNode('2001:db8:0:1::1', port: 6379)), isFalse);
     });
   });
 
@@ -91,7 +91,7 @@ void main() {
 
       expect(ValkeyUrl.parse('valkey://valkey:6379').prefix, isEmpty);
       expect(url.prefix, 'staging-');
-      expect(url.at((host: '10.0.0.7', port: 6379)).prefix, 'staging-');
+      expect(url.at(const ValkeyNode('10.0.0.7', port: 6379)).prefix, 'staging-');
       expect(url.dedicated(const Duration(seconds: 5)).prefix, 'staging-');
     });
 
@@ -144,9 +144,9 @@ void main() {
 
       expect(url.topology, ValkeyTopology.sentinel);
       expect(url.nodes, [
-        (host: 's1', port: 26379),
-        (host: 's2', port: 26380),
-        (host: '10.0.0.3', port: 26379),
+        const ValkeyNode('s1', port: 26379),
+        const ValkeyNode('s2', port: 26380),
+        const ValkeyNode('10.0.0.3', port: 26379),
       ]);
       expect(url.master, 'main');
       expect(url.database, 2);
@@ -188,23 +188,23 @@ void main() {
         'valkey+sentinel://:secret@s1/3?master=main&sentinel_password=watch',
       );
 
-      final master = url.at((host: '10.0.0.9', port: 6380));
+      final master = url.at(const ValkeyNode('10.0.0.9', port: 6380));
       final sentinel = url.sentinelAt(url.nodes.first);
 
       expect(master.topology, ValkeyTopology.server);
-      expect(
-        (master.host, master.port, master.database),
-        ('10.0.0.9', 6380, 3),
-      );
+      expect(master.host, '10.0.0.9');
+      expect(master.port, 6380);
+      expect(master.database, 3);
       expect(master.password, 'secret');
-      expect((sentinel.password, sentinel.database), ('watch', 0));
+      expect(sentinel.password, 'watch');
+      expect(sentinel.database, 0);
     });
 
     test('marks a master outside the network as exposing the password', () {
       final url = ValkeyUrl.parse('valkey+sentinel://:secret@s1?master=m');
 
-      expect(url.at((host: '10.0.0.9', port: 6379)).exposesPassword, isFalse);
-      expect(url.at((host: '203.0.113.7', port: 6379)).exposesPassword, isTrue);
+      expect(url.at(const ValkeyNode('10.0.0.9', port: 6379)).exposesPassword, isFalse);
+      expect(url.at(const ValkeyNode('203.0.113.7', port: 6379)).exposesPassword, isTrue);
     });
   });
 

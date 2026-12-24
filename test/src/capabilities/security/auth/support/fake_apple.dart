@@ -70,7 +70,16 @@ bool verifiesWithTestP256(List<int> message, List<int> signature) {
 }
 
 /// A call [FakeApple] received: the endpoint and its form.
-typedef AppleCall = ({String endpoint, Map<String, String> form});
+final class AppleCall {
+  /// The call of [endpoint] with [form].
+  const AppleCall(this.endpoint, {required this.form});
+
+  /// The last segment of the path called: `token` or `revoke`.
+  final String endpoint;
+
+  /// The form sent.
+  final Map<String, String> form;
+}
 
 /// A local server answering for Apple's `token` and `revoke`.
 final class FakeApple {
@@ -122,7 +131,7 @@ final class FakeApple {
       await utf8.decoder.bind(request).join(),
     );
     final endpoint = request.uri.pathSegments.last;
-    calls.add((endpoint: endpoint, form: form));
+    calls.add(AppleCall(endpoint, form: form));
     final response = request.response;
     if (endpoint == 'revoke') {
       response.statusCode = revokeStatus;

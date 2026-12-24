@@ -101,10 +101,8 @@ void main() {
     await SmtpCapability.deliver(_throughQueue(email));
 
     final file = mailer.sent.single.attachments.single as BytesAttachment;
-    expect(
-      (file.filename, file.contentType),
-      ('receipt-order-1.pdf', 'application/pdf'),
-    );
+    expect(file.filename, 'receipt-order-1.pdf');
+    expect(file.contentType, 'application/pdf');
     expect(file.bytes, _pdf);
   });
 
@@ -128,10 +126,12 @@ void main() {
         for (final file in mailer.sent.single.attachments) file as BytesAttachment,
       ];
       expect(
-        [for (final file in files) (file.filename, file.contentType)],
         [
-          ('receipt-order-2.pdf', 'application/pdf'),
-          ('invoice-order-2.pdf', 'application/pdf'),
+          for (final file in files) [file.filename, file.contentType],
+        ],
+        [
+          ['receipt-order-2.pdf', 'application/pdf'],
+          ['invoice-order-2.pdf', 'application/pdf'],
         ],
       );
       expect(files.last.bytes, _pdf);

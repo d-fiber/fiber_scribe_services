@@ -136,15 +136,15 @@ abstract final class AuthLimits {
   ///
   /// ```dart
   /// final limited = await AuthLimits.firstLimited([
-  ///   (AuthLimits.signUpCaller('user'), AuthLimits.callerBucket()),
-  ///   (AuthLimits.signUpTarget('user'), AuthLimits.targetBucket(email)),
+  ///   BucketLimit(AuthLimits.signUpCaller('user'), bucket: AuthLimits.callerBucket()),
+  ///   BucketLimit(AuthLimits.signUpTarget('user'), bucket: AuthLimits.targetBucket(email)),
   /// ]);
   /// ```
   static Future<Limited?> firstLimited(
-    List<(RateLimit, String)> limits,
+    List<BucketLimit> limits,
   ) async {
-    for (final (limit, bucket) in limits) {
-      if (await RateLimiter.port(limit, bucket) case final Limited limited) {
+    for (final limit in limits) {
+      if (await RateLimiter.port(limit.limit, limit.bucket) case final Limited limited) {
         return limited;
       }
     }
@@ -173,4 +173,17 @@ abstract final class AuthLimits {
   /// The bucket of the account [accountId], for the limits counted once
   /// the account is known.
   static String accountBucket(String accountId) => 'account:$accountId';
+}
+
+/// A limit and the bucket it counts on, one of those
+/// [AuthLimits.firstLimited] checks in turn.
+final class BucketLimit {
+  /// The [limit] counted on [bucket].
+  const BucketLimit(this.limit, {required this.bucket});
+
+  /// The limit.
+  final RateLimit limit;
+
+  /// The bucket it counts on: a caller, a target or everyone.
+  final String bucket;
 }

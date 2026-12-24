@@ -96,11 +96,13 @@ void main() {
   late PresenceBoard board;
 
   setUp(() {
-    transport = MemoryTransport((
-      onMessage: (_, _, _) {},
-      onPresence: (topicId, payload) => board.received(topicId, payload),
-      onGap: () {},
-    ));
+    transport = MemoryTransport(
+      TransportListener(
+        onMessage: (_, _, _) {},
+        onPresence: (topicId, payload) => board.received(topicId, payload),
+        onGap: () {},
+      ),
+    );
     board = PresenceBoard(transport);
     addTearDown(board.close);
   });
@@ -145,11 +147,13 @@ void main() {
 
   test('renews every topic at once, and once while a renewal runs', () async {
     final held = _HeldBack(
-      MemoryTransport((
-        onMessage: (_, _, _) {},
-        onPresence: (_, _) {},
-        onGap: () {},
-      )),
+      MemoryTransport(
+        TransportListener(
+          onMessage: (_, _, _) {},
+          onPresence: (_, _) {},
+          onGap: () {},
+        ),
+      ),
     );
     final slow = PresenceBoard(held);
     addTearDown(slow.close);

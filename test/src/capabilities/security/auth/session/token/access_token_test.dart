@@ -59,10 +59,9 @@ void main() {
 
   test('reads back what it signed', () {
     final read = AccessToken.verify(token().sign(_keys.signing), _keys);
-    expect(
-      (read?.accountId, read?.role, read?.sessionId),
-      ('account-1', 'user', 'session-1'),
-    );
+    expect(read?.accountId, 'account-1');
+    expect(read?.role, 'user');
+    expect(read?.sessionId, 'session-1');
   });
 
   test('refuses a token signed with another secret, or expired', () {

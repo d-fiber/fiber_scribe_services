@@ -33,7 +33,7 @@ part of 'query.dart';
 ///
 /// The cases are the row alone, [_Rows], and the row with one, two or three
 /// relations, [_With1] to [_With3]: the entries a query or a relation
-/// answers are positional records whose length is the case. Each case
+/// answers are an [Included1], an [Included2] or an [Included3]. Each case
 /// answers one entry per row, in the order of the rows.
 sealed class _Shape<C extends JsonModel, E> {
   /// A way to turn rows into entries.
@@ -50,20 +50,20 @@ sealed class _Shape<C extends JsonModel, E> {
 
 /// The shape of a row with one relation, which an `and` grows by a second.
 ///
-/// Its entries are `(row, loaded)`, a shape only `include` builds, as a
+/// Its entries are an [Included1], a shape only `include` builds, as a
 /// [_With1]; the type of the entries cannot say which case it is, so the
 /// cast lives here once rather than at each `and`.
-extension _OneRelation<C extends JsonModel, X> on _Shape<C, (C, X)> {
+extension _OneRelation<C extends JsonModel, X> on _Shape<C, Included1<C, X>> {
   /// This shape with [second] loaded for each row as well.
   _With2<C, X, Y> withSecond<Y>(RelationLink<dynamic, C, Y> second) => _With2((this as _With1<C, X>).first, second);
 }
 
 /// The shape of a row with two relations, which an `and` grows by a third.
 ///
-/// Its entries are `(row, first, second)`, a shape only [_OneRelation]
+/// Its entries are an [Included2], a shape only [_OneRelation]
 /// builds, as a [_With2]; the cast lives here once rather than at each
 /// `and`.
-extension _TwoRelations<C extends JsonModel, X, Y> on _Shape<C, (C, X, Y)> {
+extension _TwoRelations<C extends JsonModel, X, Y> on _Shape<C, Included2<C, X, Y>> {
   /// This shape with [third] loaded for each row as well.
   _With3<C, X, Y, Z> withThird<Z>(RelationLink<dynamic, C, Z> third) {
     final shape = this as _With2<C, X, Y>;
@@ -85,7 +85,7 @@ final class _Rows<C extends JsonModel> extends _Shape<C, C> {
 }
 
 /// Each row with what one relation loads for it.
-final class _With1<C extends JsonModel, X> extends _Shape<C, (C, X)> {
+final class _With1<C extends JsonModel, X> extends _Shape<C, Included1<C, X>> {
   /// Each row with what [first] loads for it.
   const _With1(this.first);
 
@@ -93,18 +93,18 @@ final class _With1<C extends JsonModel, X> extends _Shape<C, (C, X)> {
   final RelationLink<dynamic, C, X> first;
 
   @override
-  Future<List<(C, X)>> build(
+  Future<List<Included1<C, X>>> build(
     TableClient<C, dynamic, dynamic, dynamic, dynamic> table,
     List<Map<String, Object?>> rows,
     System? system,
   ) async {
     final x = await first._loadFor(rows, system);
-    return [for (final (i, row) in rows.indexed) (table.read(row), x[i])];
+    return [for (var i = 0; i < rows.length; i++) Included1(table.read(rows[i]), first: x[i])];
   }
 }
 
 /// Each row with what two relations load for it.
-final class _With2<C extends JsonModel, X, Y> extends _Shape<C, (C, X, Y)> {
+final class _With2<C extends JsonModel, X, Y> extends _Shape<C, Included2<C, X, Y>> {
   /// Each row with what [first] and [second] load for it.
   const _With2(this.first, this.second);
 
@@ -115,7 +115,7 @@ final class _With2<C extends JsonModel, X, Y> extends _Shape<C, (C, X, Y)> {
   final RelationLink<dynamic, C, Y> second;
 
   @override
-  Future<List<(C, X, Y)>> build(
+  Future<List<Included2<C, X, Y>>> build(
     TableClient<C, dynamic, dynamic, dynamic, dynamic> table,
     List<Map<String, Object?>> rows,
     System? system,
@@ -123,13 +123,13 @@ final class _With2<C extends JsonModel, X, Y> extends _Shape<C, (C, X, Y)> {
     final x = await first._loadFor(rows, system);
     final y = await second._loadFor(rows, system);
     return [
-      for (final (i, row) in rows.indexed) (table.read(row), x[i], y[i]),
+      for (var i = 0; i < rows.length; i++) Included2(table.read(rows[i]), first: x[i], second: y[i]),
     ];
   }
 }
 
 /// Each row with what three relations load for it.
-final class _With3<C extends JsonModel, X, Y, Z> extends _Shape<C, (C, X, Y, Z)> {
+final class _With3<C extends JsonModel, X, Y, Z> extends _Shape<C, Included3<C, X, Y, Z>> {
   /// Each row with what [first], [second] and [third] load for it.
   const _With3(this.first, this.second, this.third);
 
@@ -143,7 +143,7 @@ final class _With3<C extends JsonModel, X, Y, Z> extends _Shape<C, (C, X, Y, Z)>
   final RelationLink<dynamic, C, Z> third;
 
   @override
-  Future<List<(C, X, Y, Z)>> build(
+  Future<List<Included3<C, X, Y, Z>>> build(
     TableClient<C, dynamic, dynamic, dynamic, dynamic> table,
     List<Map<String, Object?>> rows,
     System? system,
@@ -152,7 +152,81 @@ final class _With3<C extends JsonModel, X, Y, Z> extends _Shape<C, (C, X, Y, Z)>
     final y = await second._loadFor(rows, system);
     final z = await third._loadFor(rows, system);
     return [
-      for (final (i, row) in rows.indexed) (table.read(row), x[i], y[i], z[i]),
+      for (var i = 0; i < rows.length; i++) Included3(table.read(rows[i]), first: x[i], second: y[i], third: z[i]),
     ];
   }
+}
+
+/// A row with what the one relation its query includes loads for it.
+///
+/// `include` gives it; `and` turns it into an [Included2].
+///
+/// ```dart
+/// final rows = await orderTable.all.include((o) => o.orderLines).get();
+/// final order = rows.first.row; // Order
+/// final lines = rows.first.first; // List<OrderLine>
+/// ```
+final class Included1<C, X> {
+  /// The [row] with what the relation loads for it, [first].
+  const Included1(this.row, {required this.first});
+
+  /// The row read.
+  final C row;
+
+  /// What the relation loads for [row].
+  final X first;
+}
+
+/// A row with what the two relations its query includes load for it.
+///
+/// `include` then `and` give it; a second `and` turns it into an
+/// [Included3].
+///
+/// ```dart
+/// final rows = await orderTable.all.include((o) => o.orderLines).and((o) => o.notes).get();
+/// final notes = rows.first.second; // List<Note>
+/// ```
+final class Included2<C, X, Y> {
+  /// The [row] with what the first relation loads for it, [first], and
+  /// what the second loads, [second].
+  const Included2(this.row, {required this.first, required this.second});
+
+  /// The row read.
+  final C row;
+
+  /// What the first relation loads for [row].
+  final X first;
+
+  /// What the second relation loads for [row].
+  final Y second;
+}
+
+/// A row with what the three relations its query includes load for it.
+///
+/// `include` then two `and` give it; there is no fourth.
+///
+/// ```dart
+/// final rows = await orderTable.all
+///     .include((o) => o.orderLines)
+///     .and((o) => o.notes)
+///     .and((o) => o.orderLines.count)
+///     .get();
+/// final lineCount = rows.first.third; // int
+/// ```
+final class Included3<C, X, Y, Z> {
+  /// The [row] with what the first, second and third relations load for
+  /// it.
+  const Included3(this.row, {required this.first, required this.second, required this.third});
+
+  /// The row read.
+  final C row;
+
+  /// What the first relation loads for [row].
+  final X first;
+
+  /// What the second relation loads for [row].
+  final Y second;
+
+  /// What the third relation loads for [row].
+  final Z third;
 }

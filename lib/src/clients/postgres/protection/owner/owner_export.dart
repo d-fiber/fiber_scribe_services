@@ -50,11 +50,11 @@ import 'row_scope.dart';
 /// meanwhile with a key already passed is not exported.
 ///
 /// ```dart
-/// await for (final (table, row) in exportOwnerRows(customerId)) {
-///   archive.add(table, row);
+/// await for (final exported in exportOwnerRows(customerId)) {
+///   archive.add(exported.table, exported.row);
 /// }
 /// ```
-Stream<(String, Map<String, Object?>)> exportOwnerRows(String ownerId) async* {
+Stream<ExportedRow> exportOwnerRows(String ownerId) async* {
   for (final schema in Migrations.tables) {
     final export = tableExport(schema);
     if (export == null) continue;
@@ -66,7 +66,7 @@ Stream<(String, Map<String, Object?>)> exportOwnerRows(String ownerId) async* {
         scope: RowScope.system(),
       );
       for (final found in rows) {
-        yield (schema.name, _exported(schema.name, export, found[0]! as Map<String, Object?>));
+        yield ExportedRow(schema.name, row: _exported(schema.name, export, found[0]! as Map<String, Object?>));
       }
       if (rows.length < export.page) break;
       after = rows.last.sublist(1);
@@ -83,3 +83,23 @@ Map<String, Object?> _exported(String table, TableExport export, Map<String, Obj
         ? pgDecrypt(row[column.name], '$table.${column.name}')
         : row[column.name],
 };
+
+/// A row an account owns, as the export the GDPR gives a person reads it:
+/// the name of its [table] and its columns, without its secrets and
+/// decrypted.
+///
+/// ```dart
+/// await for (final exported in Database.exportOwner(system, customerId)) {
+///   archive.add(exported.table, exported.row);
+/// }
+/// ```
+final class ExportedRow {
+  /// The [row] of [table].
+  const ExportedRow(this.table, {required this.row});
+
+  /// The name of the table the row comes from.
+  final String table;
+
+  /// The columns of the row, by name.
+  final Map<String, Object?> row;
+}

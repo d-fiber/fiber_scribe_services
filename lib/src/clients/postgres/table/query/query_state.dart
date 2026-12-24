@@ -54,7 +54,7 @@ final class _QueryState<T extends JsonModel, W extends Where<W>, U extends Updat
   final Condition? condition;
 
   /// The columns the rows are sorted by, each descending or not, in order.
-  final List<(String, bool)> order;
+  final List<_Ordered> order;
 
   /// The place of the null values in the order of each column that says
   /// it; the order of Postgres for the others, last when ascending.
@@ -87,7 +87,7 @@ final class _QueryState<T extends JsonModel, W extends Where<W>, U extends Updat
   /// the table.
   _QueryState<T, W, U> copyWith({
     Condition? condition,
-    List<(String, bool)>? order,
+    List<_Ordered>? order,
     int? limit,
     int? offset,
     RowLock? lock,
@@ -142,4 +142,17 @@ enum RowLock {
 
   /// Locks the rows read and passes over those another transaction holds.
   skipLocked,
+}
+
+/// A column a query sorts its rows by, and whether descending.
+@immutable
+final class _Ordered {
+  /// The order by [column], descending when [isDescending].
+  const _Ordered(this.column, {required this.isDescending});
+
+  /// The name of the column.
+  final String column;
+
+  /// Whether the rows come from the largest value of [column] down.
+  final bool isDescending;
 }

@@ -1,5 +1,26 @@
 # Changelog
 
+## 7.0.0
+
+- Breaking: no public type is a record any more; each is a small named class (`engine-v2.0.0`).
+  - The realtime transport takes a `TransportListener(onMessage:, onPresence:, onGap:)` and
+    answers `KeptEvents(events, isComplete:)`; `complete` is now `isComplete`.
+  - `MailUrl.credentials` answers `SmtpCredentials(user, password:)`.
+  - `CacheStore.setMany` and `releaseAfter` take a `CacheWrite(key, value:, ttl:)`.
+  - The settings of a transaction (`RowScope.settings`, `DatabaseUrl.localSettings`,
+    `LocalSettings`, `ZoneTransaction`) are `PostgresSetting`s; `OpenPools.forRead` answers a
+    `ReadPool`.
+  - `exportOwner` streams `ExportedRow(table, row:)`.
+  - `updateEach` takes `KeyedUpdate(key, values:)`.
+  - A query that includes relations answers `Included1`, `Included2` or `Included3`, read
+    through `row`, `first`, `second` and `third`, in place of positional records.
+  - In `auth`: `IssuedCode`, `PasskeyDomain`, `BucketLimit`, `ReachedContact` and
+    `DeviceTrust` replace the records of the codes, the passkey domain, the limits, the
+    contacts and the trusted devices.
+  - The generated tables name `IndexColumn`, `CompositeField`, `ExclusionSchema` and
+    `ExpirySchema`, and a key of several columns is a class such as `FavoriteKey` with `==`.
+- The internal records and every `.indexed` are gone as well.
+
 ## 6.2.2
 
 - The keys of the identity providers are kept by the `KeyCache` of engine v1.30.0: when they are

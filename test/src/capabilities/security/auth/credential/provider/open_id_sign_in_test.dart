@@ -94,15 +94,11 @@ void main() {
     final first = await signIn(staff, subject, email: email);
     expect((first as SignedIn).created, isTrue);
     final again = await signIn(staff, subject, email: email);
-    expect(
-      ((again as SignedIn).created, again.session.accountId),
-      (false, first.session.accountId),
-    );
+    expect((again as SignedIn).created, false);
+    expect(again.session.accountId, first.session.accountId);
     final credential = await credentialTable.where((o) => o.accountId.eq(first.session.accountId)).one();
-    expect(
-      (credential?.provider, credential?.subject),
-      ('openid:keycloak', subject),
-    );
+    expect(credential?.provider, 'openid:keycloak');
+    expect(credential?.subject, subject);
     expect(events.single.method, 'openid:keycloak');
   });
 

@@ -182,19 +182,19 @@ void objectStoreConformity(
     if (overHttp) {
       test('serves a public object without a token, with its type', () async {
         await put(Visibility.public);
-        final (status, type, body) = await _fetch(store.publicUrl(key));
-        expect(status, 200);
-        expect(type, startsWith('application/pdf'));
-        expect(body, bytes);
+        final fetched = await _fetch(store.publicUrl(key));
+        expect(fetched.status, 200);
+        expect(fetched.type, startsWith('application/pdf'));
+        expect(fetched.body, bytes);
       });
 
       test('serves a private object at its signed address', () async {
         await put(Visibility.private);
-        final (status, _, body) = await _fetch(
+        final fetched = await _fetch(
           await store.signedUrl(key, const Duration(minutes: 5)),
         );
-        expect(status, 200);
-        expect(body, bytes);
+        expect(fetched.status, 200);
+        expect(fetched.body, bytes);
       });
     }
 
@@ -205,16 +205,16 @@ void objectStoreConformity(
         final privateAddress = publicAddress.replace(
           path: publicAddress.path.replaceFirst('-public/', '-private/'),
         );
-        final (status, _, _) = await _fetch(privateAddress);
-        expect(status, isNot(200));
+        final fetched = await _fetch(privateAddress);
+        expect(fetched.status, isNot(200));
       });
 
       test('stops serving a signed address once it has expired', () async {
         await put(Visibility.private);
         final address = await store.signedUrl(key, const Duration(seconds: 1));
         await Future<void>.delayed(const Duration(milliseconds: 2500));
-        final (status, _, _) = await _fetch(address);
-        expect(status, isNot(200));
+        final fetched = await _fetch(address);
+        expect(fetched.status, isNot(200));
       });
     }
   });
@@ -222,14 +222,29 @@ void objectStoreConformity(
 
 /// The status, the media type and the body of a plain GET of [address],
 /// as a browser would send it.
-Future<(int, String?, List<int>)> _fetch(Uri address) async {
+Future<_Fetched> _fetch(Uri address) async {
   final client = HttpClient();
   try {
     final response = await (await client.getUrl(address)).close();
     final body = <int>[];
     await response.forEach(body.addAll);
-    return (response.statusCode, response.headers.contentType?.mimeType, body);
+    return _Fetched(response.statusCode, type: response.headers.contentType?.mimeType, body: body);
   } finally {
     client.close(force: true);
   }
+}
+
+/// What a plain GET answered: its status, its media type and its body.
+final class _Fetched {
+  /// The answer of [status], of [type], holding [body].
+  const _Fetched(this.status, {required this.type, required this.body});
+
+  /// The status code.
+  final int status;
+
+  /// The media type, null when the answer names none.
+  final String? type;
+
+  /// The bytes of the body.
+  final List<int> body;
 }

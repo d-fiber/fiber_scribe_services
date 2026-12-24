@@ -50,7 +50,7 @@ final class _BrokenStore implements CacheStore {
   Future<void> set(String key, String value, Duration ttl) async => _fail();
 
   @override
-  Future<void> setMany(List<(String, String, Duration)> entries) async => _fail();
+  Future<void> setMany(List<CacheWrite> entries) async => _fail();
 
   @override
   Future<void> delete(List<String> keys) async => _fail();
@@ -66,7 +66,7 @@ final class _BrokenStore implements CacheStore {
 
   @override
   Future<bool> releaseAfter(
-    (String, String, Duration) write,
+    CacheWrite write,
     String key,
     String token,
   ) async => _fail();
@@ -94,7 +94,7 @@ final class _ExtensionCounter implements CacheStore {
   Future<void> set(String key, String value, Duration ttl) => inner.set(key, value, ttl);
 
   @override
-  Future<void> setMany(List<(String, String, Duration)> entries) => inner.setMany(entries);
+  Future<void> setMany(List<CacheWrite> entries) => inner.setMany(entries);
 
   @override
   Future<void> delete(List<String> keys) => inner.delete(keys);
@@ -107,7 +107,7 @@ final class _ExtensionCounter implements CacheStore {
 
   @override
   Future<bool> releaseAfter(
-    (String, String, Duration) write,
+    CacheWrite write,
     String key,
     String token,
   ) => inner.releaseAfter(write, key, token);
@@ -678,13 +678,13 @@ void main() {
       expect(await lock.claim(), isTrue);
 
       expect(
-        await lock.releaseAfter(('x', 'value', const Duration(minutes: 1))),
+        await lock.releaseAfter(const CacheWrite('x', value: 'value', ttl: Duration(minutes: 1))),
         isTrue,
       );
       expect(await store.get('x'), 'value');
       expect(await other.claim(), isTrue, reason: 'the lock was not freed');
       expect(
-        await lock.releaseAfter(('x', 'later', const Duration(minutes: 1))),
+        await lock.releaseAfter(const CacheWrite('x', value: 'later', ttl: Duration(minutes: 1))),
         isFalse,
       );
       expect(await store.get('x'), 'value');

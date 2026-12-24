@@ -99,12 +99,11 @@ void main() {
       final first = await google(user, subject, email: email);
       expect((first as SignedIn).created, isTrue);
       final account = await accountTable.find(first.session.accountId);
-      expect((account?.email, account?.emailVerifiedAt != null), (email, true));
+      expect(account?.email, email);
+      expect(account?.emailVerifiedAt != null, true);
       final again = await google(user, subject, email: email);
-      expect(
-        ((again as SignedIn).created, again.session.accountId),
-        (false, first.session.accountId),
-      );
+      expect((again as SignedIn).created, false);
+      expect(again.session.accountId, first.session.accountId);
     },
   );
 
@@ -239,7 +238,8 @@ void main() {
     final device = freshDevice();
     final first = await issuedNonce(user, device);
     final second = await issuedNonce(user, device);
-    expect((first.length, second.length), (43, 43));
+    expect(first.length, 43);
+    expect(second.length, 43);
     expect(first, isNot(second));
   });
 

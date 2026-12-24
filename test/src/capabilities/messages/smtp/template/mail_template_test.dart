@@ -41,10 +41,10 @@ void main() {
   test('renders its subject, text and HTML from the data', () {
     final template = welcome()..html((name) => '<p>Hello $name</p>');
     final email = template.render('Ada', to: ada);
-    expect(
-      (email.subject, email.text, email.html, email.to.single),
-      ('Welcome Ada', 'Hello Ada', '<p>Hello Ada</p>', ada),
-    );
+    expect(email.subject, 'Welcome Ada');
+    expect(email.text, 'Hello Ada');
+    expect(email.html, '<p>Hello Ada</p>');
+    expect(email.to.single, ada);
     expect(welcome().render('Ada', to: ada).html, isNull);
   });
 
@@ -121,10 +121,9 @@ void main() {
       ..html((name) => '<p>Hello $name</p>')
       ..sample(() => 'Ada');
     final preview = template.preview();
-    expect(
-      (preview.subject, preview.html, preview.to.single.email),
-      ('Welcome Ada', '<p>Hello Ada</p>', 'preview@example.com'),
-    );
+    expect(preview.subject, 'Welcome Ada');
+    expect(preview.html, '<p>Hello Ada</p>');
+    expect(preview.to.single.email, 'preview@example.com');
     expect(() => welcome().preview(), throwsStateError);
     expect(
       () => template.sample(() => 'Bob'),
@@ -136,7 +135,8 @@ void main() {
     const tag = _Tag.onboarding;
     final template = welcome()..tag(tag);
     final email = template.render('Ada', to: ada);
-    expect((email.template, email.tag), ('welcome', 'onboarding'));
+    expect(email.template, 'welcome');
+    expect(email.tag, 'onboarding');
     expect(
       () => welcome()..tag(_BadTag.on$boarding),
       throwsArgumentError,
@@ -161,24 +161,18 @@ void main() {
           text: (name) => 'Bonjour $name',
         );
       final translated = template.render('Ada', to: ada, language: french);
-      expect(
-        (
-          translated.subject,
-          translated.text,
-          translated.html,
-          translated.language,
-        ),
-        ('Bienvenue Ada', 'Bonjour Ada', null, french),
-      );
+      expect(translated.subject, 'Bienvenue Ada');
+      expect(translated.text, 'Bonjour Ada');
+      expect(translated.html, null);
+      expect(translated.language, french);
       final fallback = template.render(
         'Ada',
         to: ada,
         language: MailLanguage.german,
       );
-      expect(
-        (fallback.subject, fallback.html, fallback.language),
-        ('Welcome Ada', '<p>Hello Ada</p>', null),
-      );
+      expect(fallback.subject, 'Welcome Ada');
+      expect(fallback.html, '<p>Hello Ada</p>');
+      expect(fallback.language, null);
       expect(
         () => welcome()
           ..translation(french, subject: (_) => 's', text: (_) => 't')

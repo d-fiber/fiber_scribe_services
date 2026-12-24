@@ -100,7 +100,8 @@ void main() {
     Logger.configure(format: LogFormat.json);
     const Logger('test:log').info('kept', fields: {'count': 2, 'ok': true});
     final entry = jsonDecode(lines.last) as Map<String, Object?>;
-    expect((entry['count'], entry['ok']), (2, true));
+    expect(entry['count'], 2);
+    expect(entry['ok'], true);
   });
 
   test(

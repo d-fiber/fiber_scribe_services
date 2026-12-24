@@ -91,17 +91,17 @@ final class _RefusingBroker implements Broker {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<List<(int, bool)>> _outboxFailures() async {
+Future<List<List<Object>>> _outboxFailures() async {
   final rows = await Postgres.unscopedSql(
     _system,
     'SELECT failures, retry_at > now() AS held FROM __queue_outbox__',
   );
   return [
     for (final row in rows)
-      (
+      [
         row.get(const Column<int>('failures')),
         row.get(const Column<bool>('held')),
-      ),
+      ],
   ];
 }
 
@@ -267,9 +267,13 @@ void main() {
       final outbox = outboxOn(_RefusingBroker(broker));
       expect(await outbox.relay(), 1);
       expect(broker.bodies('receipts').single, contains('fine'));
-      expect(await _outboxFailures(), [(1, true)]);
+      expect(await _outboxFailures(), [
+        [1, true],
+      ]);
       expect(await outbox.relay(), 0, reason: 'the refused job was sent again');
-      expect(await _outboxFailures(), [(1, true)]);
+      expect(await _outboxFailures(), [
+        [1, true],
+      ]);
     },
   );
 
@@ -299,7 +303,9 @@ void main() {
         outboxOn(_RefusingBroker(broker, refuseDead: true)).relay(),
         throwsFormatException,
       );
-      expect(await _outboxFailures(), [(QueueOutbox.maxFailures + 1, true)]);
+      expect(await _outboxFailures(), [
+        [QueueOutbox.maxFailures + 1, true],
+      ]);
     },
   );
 
@@ -359,7 +365,9 @@ void main() {
       expect(await outboxOn(broker).relay(), 1);
       expect(handled, isEmpty);
       expect(broker.bodies('receipts').single, contains('order 6'));
-      expect(await _outboxFailures(), [(1, true)]);
+      expect(await _outboxFailures(), [
+        [1, true],
+      ]);
       await Postgres.unscopedSql(
         _system,
         r'UPDATE __queue_outbox__ SET failures = $1::int, retry_at = NULL',

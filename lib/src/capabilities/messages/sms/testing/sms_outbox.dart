@@ -56,18 +56,18 @@ import '../sms_client.dart';
 final class SmsOutbox {
   /// The messages caught, oldest first, each with its template and data,
   /// or neither for a code of `auth`.
-  final List<(SmsClient<Object?>?, Object?, SmsMessage)> _sent = [];
+  final List<_Caught> _sent = [];
 
   /// The messages [template] sent, oldest first, each with its data typed
   /// as the template's.
   List<SentSms<T>> sent<T>(SmsClient<T> template) => [
-    for (final (sender, data, message) in _sent)
-      if (identical(sender, template)) SentSms<T>(template, data as T, message),
+    for (final caught in _sent)
+      if (identical(caught.sender, template)) SentSms<T>(template, caught.data as T, caught.message),
   ];
 
   /// Every message sent, by a template or by `auth`, oldest first.
   List<SmsMessage> get messages => [
-    for (final (_, _, message) in _sent) message,
+    for (final caught in _sent) caught.message,
   ];
 
   /// Whether no message was sent.
@@ -78,11 +78,12 @@ final class SmsOutbox {
   /// `SmsClient.send` calls it in place of the queue once the outbox is
   /// installed.
   @internal
-  void record<T>(SmsClient<T> template, T data, SmsMessage message) => _sent.add((template, data, message));
+  void record<T>(SmsClient<T> template, T data, SmsMessage message) =>
+      _sent.add(_Caught(template, data: data, message: message));
 
   /// Records [message], a code `auth` wrote without a template.
   @internal
-  void recordCode(SmsMessage message) => _sent.add((null, null, message));
+  void recordCode(SmsMessage message) => _sent.add(_Caught(null, data: null, message: message));
 }
 
 /// One SMS of an [SmsOutbox]: the template, its data, and the message it
@@ -106,4 +107,20 @@ final class SentSms<T> {
 
   /// Its text.
   String get text => message.text;
+}
+
+/// A message an [SmsOutbox] caught, with the template that sent it and
+/// its data, or neither for a code of `auth`.
+final class _Caught {
+  /// The [message] [sender] made of [data].
+  const _Caught(this.sender, {required this.data, required this.message});
+
+  /// The template that sent it, null for a code of `auth`.
+  final SmsClient<Object?>? sender;
+
+  /// The data the template made it of.
+  final Object? data;
+
+  /// The message.
+  final SmsMessage message;
 }

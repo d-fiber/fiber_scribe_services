@@ -76,14 +76,14 @@ base mixin _KeyedWrites<
   /// functions that set different columns, or for one that sets none or adds
   /// to one.
   Future<WriteResult<int>> updateEach(
-    List<(K, U Function(U o))> changes,
+    List<KeyedUpdate<K, U>> changes,
   ) async {
     if (changes.isEmpty) return const Written(0);
     refuseView();
     _requireBatch(changes.length, 'changes');
     final List<Map<String, Object?>> rows;
     try {
-      rows = [for (final (key, values) in changes) _keyedUpdate(key, values)];
+      rows = [for (final change in changes) _keyedUpdate(change.key, change.values)];
     } on ColumnValueError catch (error) {
       return Rejected(TableSession.refusalOf(error));
     }
@@ -107,7 +107,7 @@ base mixin _KeyedWrites<
     final keyValues = table.keyValues(key);
     return {
       ...updates.values,
-      for (final (index, column) in table.keys.indexed) column: keyValues[index],
+      for (var index = 0; index < table.keys.length; index++) table.keys[index]: keyValues[index],
     };
   }
 }

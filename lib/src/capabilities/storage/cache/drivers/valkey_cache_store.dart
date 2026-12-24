@@ -145,7 +145,7 @@ final class ValkeyCacheStore implements CacheStore {
 
   @override
   Future<void> setMany(List<CacheWrite> entries) => _client.pipeline([
-    for (final (key, value, ttl) in entries) ['SET', _named(key), value, 'EX', ttl.wholeSeconds],
+    for (final entry in entries) ['SET', _named(entry.key), entry.value, 'EX', entry.ttl.wholeSeconds],
   ]);
 
   /// Runs [_releaseAfter], one script, so that nothing removes the lock
@@ -153,7 +153,9 @@ final class ValkeyCacheStore implements CacheStore {
   /// rather than four.
   @override
   Future<bool> releaseAfter(CacheWrite write, String key, String token) async {
-    final (entryKey, value, ttl) = write;
+    final entryKey = write.key;
+    final value = write.value;
+    final ttl = write.ttl;
     return await _client.command([
           'EVAL',
           _releaseAfter,

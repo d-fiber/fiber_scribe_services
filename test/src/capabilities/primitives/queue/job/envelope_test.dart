@@ -35,13 +35,16 @@ void main() {
     test('reads back what it wrote', () {
       const envelope = Envelope(id: 'job-1', data: {'n': 1}, attempt: 2);
       final read = Envelope.decode(envelope.encode());
-      expect((read.id, read.attempt), ('job-1', 2));
+      expect(read.id, 'job-1');
+      expect(read.attempt, 2);
       expect(read.data, {'n': 1});
     });
 
     test('keeps its identifier and data at another attempt', () {
       final next = const Envelope(id: 'job-1', data: 'x', attempt: 1).at(3);
-      expect((next.id, next.data, next.attempt), ('job-1', 'x', 3));
+      expect(next.id, 'job-1');
+      expect(next.data, 'x');
+      expect(next.attempt, 3);
     });
 
     test('writes the noncharacters SQS refuses as escapes it reads back', () {

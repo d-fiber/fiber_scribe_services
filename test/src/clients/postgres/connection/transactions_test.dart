@@ -84,7 +84,8 @@ void main() {
       final saved = ok(
         await noteTable.updateIfUnchanged(read, (o) => o.body('reviewed')),
       );
-      expect((saved.body, saved.version), ('reviewed', 2));
+      expect(saved.body, 'reviewed');
+      expect(saved.version, 2);
       expect(
         saved.changedAt.isAfter(read.changedAt),
         isTrue,

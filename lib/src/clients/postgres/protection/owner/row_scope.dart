@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/kit.dart' show AccessCaller, AccessSetting, accessSettings;
+import 'package:engine/services.dart' show PostgresSetting;
 import 'package:meta/meta.dart';
 
 /// Whose rows a statement may reach, as the row-level security of Postgres
@@ -55,7 +56,7 @@ final class RowScope {
   /// The scope under [settings], as the kit decided them for a statement
   /// of a table.
   RowScope.of(List<AccessSetting> settings)
-    : settings = List.unmodifiable([for (final setting in settings) (setting.name, setting.value)]);
+    : settings = List.unmodifiable([for (final setting in settings) PostgresSetting(setting.name, setting.value)]);
 
   /// The rows of the account [owner], whose role is [role], and the rows
   /// the policies grant it.
@@ -79,7 +80,7 @@ final class RowScope {
   ///
   /// ```dart
   /// RowScope.system().settings;
-  /// // [('fiber.owner', ''), ('fiber.scope', 'system'), ('fiber.role', '')]
+  /// // [fiber.owner=, fiber.scope=system, fiber.role=]
   /// ```
-  final List<(String, String)> settings;
+  final List<PostgresSetting> settings;
 }

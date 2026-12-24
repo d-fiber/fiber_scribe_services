@@ -99,18 +99,20 @@ void main() {
   test('catches the messages of a test, the number normalised', () async {
     final outbox = SmsCapability.fake();
     await SmsCapability.send(to: '+33 6 12 34 56 78', text: 'Hello');
-    expect(outbox.messages.map((m) => (m.to, m.text)), [
-      ('+33612345678', 'Hello'),
+    expect(outbox.messages.map((m) => [m.to, m.text]), [
+      ['+33612345678', 'Hello'],
     ]);
   });
 
   test('refuses a national number, an empty text and a long one', () async {
     SmsCapability.fake();
-    for (final (to, text) in [
-      ('06 12 34 56 78', 'Hello'),
-      ('+33612345678', ''),
-      ('+33612345678', 'x' * 641),
+    for (final each in [
+      const _Refused('06 12 34 56 78', text: 'Hello'),
+      const _Refused('+33612345678', text: ''),
+      _Refused('+33612345678', text: 'x' * 641),
     ]) {
+      final to = each.to;
+      final text = each.text;
       await expectLater(
         SmsCapability.send(to: to, text: text),
         throwsArgumentError,
@@ -269,4 +271,13 @@ void main() {
       throwsA(isA<ConfigurationError>()),
     );
   });
+}
+
+/// An SMS refused: its number and its text.
+final class _Refused {
+  const _Refused(this.to, {required this.text});
+
+  final String to;
+
+  final String text;
 }

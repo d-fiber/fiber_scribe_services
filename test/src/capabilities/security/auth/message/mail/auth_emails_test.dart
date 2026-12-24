@@ -104,7 +104,8 @@ void main() {
       ),
     );
     final link = sentMails().single.link!;
-    expect((link.path, link.query), ('/verify-email', ''));
+    expect(link.path, '/verify-email');
+    expect(link.query, '');
     expect(link.fragment, startsWith('token='));
   });
 

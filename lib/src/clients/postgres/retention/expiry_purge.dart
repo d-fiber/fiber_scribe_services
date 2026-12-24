@@ -52,7 +52,9 @@ Future<Map<String, int>> purgeExpiredRows(int batchSize) async {
   final removed = <String, int>{};
   for (final schema in Migrations.tables) {
     final table = SqlIdentifier.quote(schema.name);
-    if (schema.expiry case (final column, final after)?) {
+    if (schema.expiry case final expiry?) {
+      final column = expiry.column;
+      final after = expiry.after;
       removed[schema.name] = await _removeInBatches(
         'DELETE FROM $table WHERE ctid = ANY(ARRAY(SELECT ctid FROM $table '
         'WHERE ${SqlIdentifier.quote(column)} < now() - '

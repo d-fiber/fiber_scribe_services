@@ -109,17 +109,20 @@ final class UpdatedRow<T> extends RowChange<T> {
   bool changed(Object? Function(T row) field) => !_same(field(before), field(after));
 
   /// Whether [a] and [b] hold the same values, compared by content.
-  static bool _same(Object? a, Object? b) => switch ((a, b)) {
-    (final JsonModel a, final JsonModel b) => _same(a.toJson(), b.toJson()),
-    (final List<Object?> a, final List<Object?> b) =>
-      a.length == b.length &&
-          [
-            for (var i = 0; i < a.length; i++) i,
-          ].every((i) => _same(a[i], b[i])),
-    (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
-      a.length == b.length && a.keys.every((key) => b.containsKey(key) && _same(a[key], b[key])),
-    _ => a == b,
-  };
+  static bool _same(Object? a, Object? b) {
+    if (a is JsonModel && b is JsonModel) return _same(a.toJson(), b.toJson());
+    if (a is List<Object?> && b is List<Object?>) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_same(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is Map<Object?, Object?> && b is Map<Object?, Object?>) {
+      return a.length == b.length && a.keys.every((key) => b.containsKey(key) && _same(a[key], b[key]));
+    }
+    return a == b;
+  }
 }
 
 /// A row deleted from a table.

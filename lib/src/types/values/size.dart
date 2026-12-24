@@ -102,7 +102,8 @@ final class Size implements Comparable<Size> {
   @override
   String toString() {
     const units = ['GB', 'MB', 'KB'];
-    for (final (index, unit) in units.indexed) {
+    for (var index = 0; index < units.length; index++) {
+      final unit = units[index];
       final factor = 1 << (10 * (units.length - index));
       if (bytes != 0 && bytes % factor == 0) return '${bytes ~/ factor} $unit';
     }

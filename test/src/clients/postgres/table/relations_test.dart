@@ -41,7 +41,7 @@ void main() {
 
   group('conditions on relations', () {
     test('keeps the rows that have, or lack, related rows', () async {
-      final (a, b, c) = await asCaller(account(alice), () async {
+      final inserted = await asCaller(account(alice), () async {
         final a = ok(await orderTable.insert(orderDraft(total: 1)));
         final b = ok(
           await orderTable.insert(orderDraft(total: 2, status: 'paid')),
@@ -61,8 +61,11 @@ void main() {
             ),
           ]),
         );
-        return (a, b, c);
+        return [a, b, c];
       });
+      final a = inserted[0];
+      final b = inserted[1];
+      final c = inserted[2];
       ok(
         await orderLineTable
             .unscoped(testSystem)
@@ -102,9 +105,9 @@ void main() {
       );
       expect(
         [
-          for (final (order, lines, large) in counted) (order.total, lines, large),
+          for (final entry in counted) '${entry.row.total} ${entry.first} ${entry.second}',
         ],
-        [(1, 1, 0), (2, 1, 1), (3, 0, 0)],
+        ['1 1 0', '2 1 1', '3 0 0'],
         reason: "bob's line on order 1 is not alice's to count",
       );
       final paidLines = await asCaller(
@@ -129,21 +132,17 @@ void main() {
         ok(await orderTable.insert(orderDraft(total: 3)));
       });
       final grouped = orderTable.unscoped(testSystem).all.groupBy((o) => o.ownerId);
-      Future<List<(CustomerId, int, int)>> read(
+      Future<List<String>> read(
         GroupedQuery<Order, OrderWhere, OrderUpdate> groups,
       ) => groups.select(
-        (g) => (
-          g.value((o) => o.ownerId),
-          g.count(),
-          g.countDistinct((o) => o.status),
-        ),
+        (g) => '${g.value((o) => o.ownerId)} ${g.count()} ${g.countDistinct((o) => o.status)}',
       );
       expect(await read(grouped.having((h) => h.count().gt(1))), [
-        (alice, 2, 2),
+        '$alice 2 2',
       ]);
       expect(
         await read(grouped.having((h) => h.sum((o) => o.total).lte(3))),
-        [(bob, 1, 1)],
+        ['$bob 1 1'],
       );
       expect(
         await read(
@@ -174,14 +173,11 @@ void main() {
           .all
           .groupByTime((o) => o.createdAt, TimeUnit.month)
           .select(
-            (g) => (
-              g.time((o) => o.createdAt, TimeUnit.month),
-              g.count(),
-            ),
+            (g) => '${g.time((o) => o.createdAt, TimeUnit.month).toIso8601String()} ${g.count()}',
           );
       expect(months.toSet(), {
-        (DateTime.utc(2026), 1),
-        (DateTime.utc(2026, 2), 2),
+        '${DateTime.utc(2026).toIso8601String()} 1',
+        '${DateTime.utc(2026, 2).toIso8601String()} 2',
       });
     });
 
@@ -233,7 +229,11 @@ void main() {
 
     test('places the nulls of an order, and samples rows at random', () async {
       await asCaller(account(alice), () async {
-        for (final (total, note) in [(1, 'b'), (2, null), (3, 'a')]) {
+        for (final MapEntry(key: total, value: note) in {
+          1: 'b',
+          2: null,
+          3: 'a',
+        }.entries) {
           final order = ok(await orderTable.insert(orderDraft(total: total)));
           if (note != null) {
             ok(
@@ -355,9 +355,9 @@ void main() {
         reason: 'no note holds that body',
       );
       final notes = await noteTable.all.include((o) => o.noteTags).get();
-      expect(notes.single.$2.single.tag, 'red');
+      expect(notes.single.first.single.tag, 'red');
       final tags = await noteTagTable.all.include((o) => o.noteBodyRow).get();
-      expect(tags.single.$2?.body, 'gift');
+      expect(tags.single.first?.body, 'gift');
       ok(await noteTable.all.entireTable().delete());
       expect(await noteTagTable.all.count(), 0, reason: 'the cascade follows');
     });
@@ -380,9 +380,9 @@ void main() {
           ]),
         );
         final first = articles.first.id;
-        final found = await favoriteTable.find((alice, first));
+        final found = await favoriteTable.find(FavoriteKey(alice, articleId: first));
         expect(found?.label, 'a');
-        expect(await favoriteTable.find((bob, first)), isNull);
+        expect(await favoriteTable.find(FavoriteKey(bob, articleId: first)), isNull);
         expect(
           refusalKind(
             await favoriteTable.insert(
@@ -397,17 +397,18 @@ void main() {
             FavoriteDraft(articleId: first, label: 'replaced'),
           ),
         );
-        expect((replaced.label, replaced.version), ('replaced', 2));
+        expect(replaced.label, 'replaced');
+        expect(replaced.version, 2);
         expect(
           ok(
             await favoriteTable.updateEach([
-              ((alice, articles[1].id), (o) => o.label('B')),
-              ((alice, articles[2].id), (o) => o.label('C')),
+              KeyedUpdate(FavoriteKey(alice, articleId: articles[1].id), values: (o) => o.label('B')),
+              KeyedUpdate(FavoriteKey(alice, articleId: articles[2].id), values: (o) => o.label('C')),
             ]),
           ),
           2,
         );
-        final stale = (await favoriteTable.find((alice, first)))!;
+        final stale = (await favoriteTable.find(FavoriteKey(alice, articleId: first)))!;
         ok(await favoriteTable.updateIfUnchanged(stale, (o) => o.label('1')));
         expect(
           refusalKind(
@@ -448,16 +449,16 @@ void main() {
             .where((o) => o.id.eq(alice))
             .include((o) => o.favorites.through((f) => f.article))
             .get();
-        final (customer, liked) = rows.single;
-        expect(customer.id, alice);
-        expect([for (final a in liked) a.title]..sort(), ['first', 'second']);
+        final customer = rows.single;
+        expect(customer.row.id, alice);
+        expect([for (final a in customer.first) a.title]..sort(), ['first', 'second']);
       });
       final bobs = await asCaller(
         account(bob),
         () => customerTable.all.include((o) => o.favorites.through((f) => f.article)).get(),
       );
       expect(
-        [for (final (_, liked) in bobs) ...liked],
+        [for (final customer in bobs) ...customer.first],
         isEmpty,
         reason: "alice's favorites stay hers",
       );

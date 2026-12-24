@@ -48,12 +48,11 @@ void main() {
               as ValkeyQueueUrl;
       final cluster = QueueUrl.parse('valkeys+cluster://:pw@n1:6379,n2:6379?prefix=ci') as ValkeyQueueUrl;
 
-      expect(
-        (sentinel.valkey.master, sentinel.valkey.nodes.length),
-        ('main', 2),
-      );
+      expect(sentinel.valkey.master, 'main');
+      expect(sentinel.valkey.nodes.length, 2);
       expect(sentinel.prefix, 'dev-');
-      expect((cluster.valkey.secure, cluster.valkey.nodes.length), (true, 2));
+      expect(cluster.valkey.secure, true);
+      expect(cluster.valkey.nodes.length, 2);
       expect(cluster.prefix, 'ci');
     });
 
@@ -69,10 +68,10 @@ void main() {
                 'pubsub://my-project-1?emulator=127.0.0.1:8085&create=true&prefix=dev-',
               )
               as PubSubQueueUrl;
-      expect(
-        (url.project, url.emulator, url.create, url.prefix),
-        ('my-project-1', '127.0.0.1:8085', true, 'dev-'),
-      );
+      expect(url.project, 'my-project-1');
+      expect(url.emulator, '127.0.0.1:8085');
+      expect(url.create, true);
+      expect(url.prefix, 'dev-');
     });
 
     test(

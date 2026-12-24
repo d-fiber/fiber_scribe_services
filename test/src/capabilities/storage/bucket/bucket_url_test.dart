@@ -40,14 +40,11 @@ void main() {
                 's3://key:se%2Fcret@files?endpoint=http://seaweedfs:8333',
               )
               as S3BucketUrl;
-      expect(
-        (url.accessKey, url.secretKey, url.endpoint?.host),
-        ('key', 'se/cret', 'seaweedfs'),
-      );
-      expect(
-        (url.publicBucket, url.privateBucket),
-        ('files-public', 'files-private'),
-      );
+      expect(url.accessKey, 'key');
+      expect(url.secretKey, 'se/cret');
+      expect(url.endpoint?.host, 'seaweedfs');
+      expect(url.publicBucket, 'files-public');
+      expect(url.privateBucket, 'files-private');
     },
   );
 
@@ -55,10 +52,9 @@ void main() {
     'reads an S3 address with only a region, for the role of the container',
     () {
       final url = BucketUrl.parse('s3://files?region=eu-west-3') as S3BucketUrl;
-      expect(
-        (url.region, url.endpoint, url.accessKey),
-        ('eu-west-3', null, null),
-      );
+      expect(url.region, 'eu-west-3');
+      expect(url.endpoint, null);
+      expect(url.accessKey, null);
     },
   );
 

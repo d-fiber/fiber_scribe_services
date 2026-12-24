@@ -41,13 +41,13 @@ import 'support/part_uploads.dart';
 
 final Uint8List _png = plainPng;
 
-Future<(int, List<int>)> _fetch(Uri address) async {
+Future<_Fetched> _fetch(Uri address) async {
   final client = HttpClient();
   try {
     final response = await (await client.getUrl(address)).close();
     final body = <int>[];
     await response.forEach(body.addAll);
-    return (response.statusCode, body);
+    return _Fetched(response.statusCode, body: body);
   } finally {
     client.close(force: true);
   }
@@ -76,12 +76,12 @@ void main() {
       final id = Identifier.next();
       final result = await avatar.upload(_png, [id], filename: 'a.png');
       final address = (result as Stored).object.url!;
-      final (status, body) = await _fetch(address);
-      expect(status, 200);
-      expect(body, _png);
+      final fetched = await _fetch(address);
+      expect(fetched.status, 200);
+      expect(fetched.body, _png);
       await avatar.remove([id]);
-      final (after, _) = await _fetch(address);
-      expect(after, isNot(200));
+      final after = await _fetch(address);
+      expect(after.status, isNot(200));
     },
   );
 
@@ -111,4 +111,13 @@ void main() {
     expect((result as Stored).object.byteSize, video.length);
     expect(await videos.read([id]), video);
   });
+}
+
+/// The status and the body a plain GET answered.
+final class _Fetched {
+  const _Fetched(this.status, {required this.body});
+
+  final int status;
+
+  final List<int> body;
 }

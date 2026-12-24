@@ -84,9 +84,9 @@ void main() {
     await _loginAlert().send(_ada);
     await SmsCapability.send(to: '+33698765432', text: 'Your code 482913');
 
-    expect(outbox.messages.map((m) => (m.to, m.template)), [
-      ('+33612345678', 'login-alert'),
-      ('+33698765432', null),
+    expect(outbox.messages.map((m) => [m.to, m.template]), [
+      ['+33612345678', 'login-alert'],
+      ['+33698765432', null],
     ]);
   });
 
@@ -119,11 +119,13 @@ void main() {
 
   test('refuses a national number, an empty text and a long one', () async {
     final outbox = SmsCapability.fake();
-    for (final (phone, text) in [
-      ('06 12 34 56 78', 'Hello'),
-      ('+33612345678', ''),
-      ('+33612345678', 'x' * 641),
+    for (final each in [
+      const _Refused('06 12 34 56 78', text: 'Hello'),
+      const _Refused('+33612345678', text: ''),
+      _Refused('+33612345678', text: 'x' * 641),
     ]) {
+      final phone = each.phone;
+      final text = each.text;
       final template = SmsClientBuilder<_Account>('refused')
         ..to((account) => phone)
         ..text((account) => text);
@@ -214,7 +216,8 @@ void main() {
         expect(await QueueCapability.drain(), 1);
 
         final message = sender.sent.single;
-        expect((message.to, message.template), ('+33612345678', 'login-alert'));
+        expect(message.to, '+33612345678');
+        expect(message.template, 'login-alert');
         final log = lines.join('\n');
         expect(log, contains('login-alert'));
         expect(log, isNot(contains('New sign-in')));
@@ -222,4 +225,13 @@ void main() {
       },
     );
   });
+}
+
+/// An SMS refused: its number and its text.
+final class _Refused {
+  const _Refused(this.phone, {required this.text});
+
+  final String phone;
+
+  final String text;
 }

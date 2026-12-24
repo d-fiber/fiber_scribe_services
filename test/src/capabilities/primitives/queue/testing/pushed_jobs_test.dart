@@ -34,14 +34,14 @@ import 'package:test/test.dart';
 import '../support/jobs.dart';
 
 void main() {
-  final ran = <(String, int)>[];
+  final ran = <List<Object>>[];
   late QueueClient<Note> emails;
   late QueueClient<Note> reminders;
 
   setUp(() {
     ran.clear();
     emails = textQueue('emails', (message) async {
-      ran.add((message.data.text, message.attempt));
+      ran.add([message.data.text, message.attempt]);
     });
     reminders = textQueue('reminders', (message) async {});
   });
@@ -57,7 +57,9 @@ void main() {
         delay: const Duration(days: 1),
       );
       final email = pushed.of(emails).single;
-      expect((email.id, email.data.text, email.delay), (id, 'welcome', null));
+      expect(email.id, id);
+      expect(email.data.text, 'welcome');
+      expect(email.delay, null);
       expect(pushed.of(reminders).single.delay, const Duration(days: 1));
     },
   );
@@ -80,7 +82,9 @@ void main() {
       final pushed = QueueCapability.fake();
       await emails.push(const Note('welcome'));
       await pushed.of(emails).single.run();
-      expect(ran, [('welcome', 1)]);
+      expect(ran, [
+        ['welcome', 1],
+      ]);
     },
   );
 

@@ -497,11 +497,11 @@ void main() {
       expect(decision, isA<Allowed>().having((d) => d.remaining, 'left', 7));
     });
 
-    for (final (name, reply) in [
-      ('a null reply', '\$-1\r\n'),
-      ('an empty list', '*0\r\n'),
-      ('a list of the wrong types', '*3\r\n:1\r\n\$1\r\nx\r\n:0\r\n'),
-    ]) {
+    for (final MapEntry(key: name, value: reply) in {
+      'a null reply': '\$-1\r\n',
+      'an empty list': '*0\r\n',
+      'a list of the wrong types': '*3\r\n:1\r\n\$1\r\nx\r\n:0\r\n',
+    }.entries) {
       test('treats $name as an outage', () async {
         final valkey = await _ScriptedValkey.start([reply, reply]);
         final client = valkey.client();

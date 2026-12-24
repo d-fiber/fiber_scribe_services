@@ -121,7 +121,7 @@ final class Devices {
   /// Every trust draws a new token of 32 random bytes, so the token the
   /// client held before stops working. Throws a [StateError] when the row
   /// cannot be written.
-  Future<(Device, String)> trust(
+  Future<DeviceTrust> trust(
     AccountId accountId,
     DeviceProof proof,
   ) async {
@@ -140,7 +140,7 @@ final class Devices {
     );
     final written = existing == null ? await deviceTable.insert(device) : await deviceTable.upsert(device);
     return switch (written) {
-      Written(:final value) => (value, token),
+      Written(:final value) => DeviceTrust(value, token: token),
       Rejected(:final refusal) => throw StateError(
         'A device could not be written: ${refusal.message}',
       ),
@@ -169,4 +169,16 @@ final class Devices {
   /// The device of [accountId] that the client calls [key], or null.
   Future<Device?> _find(AccountId accountId, String key) =>
       deviceTable.where((o) => o.accountId.eq(accountId)..key.eq(key)).one();
+}
+
+/// A device just trusted, and the new token to hand to its client.
+final class DeviceTrust {
+  /// The [device] trusted, whose client holds [token].
+  const DeviceTrust(this.device, {required this.token});
+
+  /// The device, as written.
+  final Device device;
+
+  /// The token to hand to the client, never stored.
+  final String token;
 }

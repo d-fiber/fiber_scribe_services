@@ -66,6 +66,7 @@ import '../field/field.dart';
 import '../query/query.dart';
 import '../table.dart';
 import '../updates.dart';
+import '../write/keyed_update.dart';
 import '../write/write_result.dart';
 
 part 'table_access.dart';

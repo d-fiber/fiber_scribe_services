@@ -209,16 +209,11 @@ void main() {
           );
       expect((changed as Written<int>).value, 1);
       final read = (await table.find(_id))!;
-      expect(
-        (read.mood, read.wait, read.day, read.price, read.note),
-        (
-          Mood.calm,
-          const Duration(minutes: 5),
-          DateTime.utc(2030, 1, 2),
-          Decimal.parse('0.0001'),
-          'moved',
-        ),
-      );
+      expect(read.mood, Mood.calm);
+      expect(read.wait, const Duration(minutes: 5));
+      expect(read.day, DateTime.utc(2030, 1, 2));
+      expect(read.price, Decimal.parse('0.0001'));
+      expect(read.note, 'moved');
       final sorted = await table.all.order((o) => o.createdAt, descending: true).get();
       expect(sorted, hasLength(1));
     },
@@ -226,18 +221,20 @@ void main() {
 
   test('sums each kind of number with the type of its column', () async {
     final table = everythingTable.unscoped(_system);
-    Future<List<(double, int, Decimal)>> sums() => table.all.select(
-      (r) => (
+    Future<List<List<Object>>> sums() => table.all.select(
+      (r) => [
         r.sum((o) => o.ratio),
         r.sum((o) => o.big),
         r.sumDecimal((o) => o.price),
-      ),
+      ],
     );
-    expect(await sums(), [(0.0, 0, Decimal.zero)], reason: 'no row');
+    expect(await sums(), [
+      [0.0, 0, Decimal.zero],
+    ], reason: 'no row');
     expect(await table.all.sum((o) => o.big), 0);
     await table.insert(_sample());
     expect(await sums(), [
-      (0.5, _pastDoublePrecision, Decimal.parse('1234567890123456.1234')),
+      [0.5, _pastDoublePrecision, Decimal.parse('1234567890123456.1234')],
     ]);
     expect(await table.all.sum((o) => o.ratio), 0.5);
     final grouped = table.all.groupBy((o) => o.mood);
@@ -256,9 +253,11 @@ void main() {
     expect(await counted((h) => h.sum((o) => o.ratio).gte(0.5)), [1]);
     expect(
       await grouped.select(
-        (g) => (g.value((o) => o.mood), g.sumDecimal((o) => o.price)),
+        (g) => [g.value((o) => o.mood), g.sumDecimal((o) => o.price)],
       ),
-      [(Mood.busy, Decimal.parse('1234567890123456.1234'))],
+      [
+        [Mood.busy, Decimal.parse('1234567890123456.1234')],
+      ],
     );
   });
 

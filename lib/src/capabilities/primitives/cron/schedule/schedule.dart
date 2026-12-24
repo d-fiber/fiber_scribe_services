@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show CronSchedule, ScheduleDays;
+import 'package:engine/kit.dart' show CalendarTime, CronSchedule, ScheduleDays;
 import 'package:meta/meta.dart';
 
 import 'month_day.dart';
@@ -108,7 +108,7 @@ sealed class Schedule {
       throw ArgumentError.value(minute, 'minute', 'must be 0 to 59');
     }
     return Calendar._(zone, ScheduleDays.everyDay, [
-      for (var hour = 0; hour < 24; hour++) (hour, minute),
+      for (var hour = 0; hour < 24; hour++) CalendarTime(hour: hour, minute: minute),
     ]);
   }
 
@@ -214,13 +214,13 @@ sealed class Schedule {
   @internal
   int get handle => _computed.handle;
 
-  /// [times] as the `(hour, minute)` pairs the kit reads, after checking
+  /// [times] as the times of the calendar the kit reads, after checking
   /// each.
-  static List<(int, int)> _timesOf(List<TimeOfDay> times) {
+  static List<CalendarTime> _timesOf(List<TimeOfDay> times) {
     for (final time in times) {
       time.check();
     }
-    return [for (final time in times) (time.hour, time.minute)];
+    return [for (final time in times) CalendarTime(hour: time.hour, minute: time.minute)];
   }
 }
 
@@ -267,7 +267,7 @@ final class Every extends Schedule {
 /// day.
 final class Calendar extends Schedule {
   /// The schedule of [times] on [days], read on the clocks of [zone].
-  Calendar._(this.zone, ScheduleDays days, List<(int, int)> times)
+  Calendar._(this.zone, ScheduleDays days, List<CalendarTime> times)
     : _computed = CronSchedule.calendar(
         zone: zone.name,
         days: days,

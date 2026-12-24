@@ -188,10 +188,8 @@ void main() {
         'APPLE_PRIVATE_KEY': testP256Pem,
       }),
     );
-    expect(
-      (settings.appleSigning?.teamId, settings.appleSigning?.keyId),
-      ('TEAM123456', 'KEY1234567'),
-    );
+    expect(settings.appleSigning?.teamId, 'TEAM123456');
+    expect(settings.appleSigning?.keyId, 'KEY1234567');
     expect(
       AuthSettings.from(
         Environment({'SESSION_SECRET': _session, 'TOKEN_SECRET': _token}),

@@ -85,7 +85,8 @@ void main() {
           await orderTable.where((o) => o.id.eq(mine.id)).update((o) => o.createdAt(later)..note('moved')),
         );
         final found = await orderTable.where((o) => o.createdAt.gte(DateTime.utc(2029))).one();
-        expect((found?.createdAt, found?.note), (later, 'moved'));
+        expect(found?.createdAt, later);
+        expect(found?.note, 'moved');
       });
     });
 

@@ -44,13 +44,13 @@ void main() {
     issued = 0;
     metadata = await FakeEndpoint.start((request) async {
       if (request.headers.value('metadata-flavor') != 'Google') {
-        return (403, null);
+        return const FakeAnswer(403);
       }
       if (request.uri.path.endsWith('/email')) {
-        return (200, 'runner@project.iam.gserviceaccount.com');
+        return const FakeAnswer(200, body: 'runner@project.iam.gserviceaccount.com');
       }
       issued++;
-      return (200, {'access_token': 'token-$issued', 'expires_in': 3599});
+      return FakeAnswer(200, body: {'access_token': 'token-$issued', 'expires_in': 3599});
     });
   });
   tearDown(() async {

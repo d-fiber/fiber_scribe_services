@@ -40,7 +40,7 @@ void main() {
   setUp(() => openAuth([user]));
   tearDown(closeAuth);
 
-  Future<(AuthenticatedCaller, VirtualAuthenticator)> registered() async {
+  Future<_Registered> registered() async {
     final session =
         (await asRequest(
                   () => user.signUp.password(
@@ -69,7 +69,7 @@ void main() {
       isA<Changed>(),
     );
     forgetSentMails();
-    return (caller, authenticator);
+    return _Registered(caller, authenticator: authenticator);
   }
 
   Future<SignInResult> signIn(
@@ -87,7 +87,9 @@ void main() {
   }
 
   test('adds a passkey, then signs in with it alone', () async {
-    final (caller, authenticator) = await registered();
+    final made = await registered();
+    final caller = made.caller;
+    final authenticator = made.authenticator;
     final passkeys = await user.passkeys.of(AccountId(caller.id));
     expect(passkeys.single.name, 'Phone');
     authenticator.signCount = 1;
@@ -99,7 +101,8 @@ void main() {
   test(
     'refuses an answer from another origin, or without a verified user',
     () async {
-      final (_, authenticator) = await registered();
+      final made = await registered();
+      final authenticator = made.authenticator;
       expect(
         await signIn(authenticator, freshDevice(), verified: false),
         isA<SignInRefused>(),
@@ -110,7 +113,8 @@ void main() {
   );
 
   test('refuses a challenge signed twice, or from another device', () async {
-    final (_, authenticator) = await registered();
+    final made = await registered();
+    final authenticator = made.authenticator;
     final device = freshDevice();
     final options = await asRequest(() => user.signIn.passkeyOptions(device: device)) as PasskeyChallenge;
     authenticator.signCount = 1;
@@ -139,15 +143,16 @@ void main() {
   });
 
   test('refuses a passkey whose counter went back', () async {
-    final (_, authenticator) = await registered();
-    authenticator.signCount = 5;
+    final authenticator = (await registered()).authenticator..signCount = 5;
     expect(await signIn(authenticator, freshDevice()), isA<SignedIn>());
     authenticator.signCount = 4;
     expect(await signIn(authenticator, freshDevice()), isA<SignInRefused>());
   });
 
   test('asks no authenticator app of a passkey', () async {
-    final (caller, authenticator) = await registered();
+    final made = await registered();
+    final caller = made.caller;
+    final authenticator = made.authenticator;
     final started = await asRequest(() => user.mfa.enrollTotp(caller)) as TotpStarted;
     final secret = <int>[];
     var buffer = 0;
@@ -171,7 +176,9 @@ void main() {
   });
 
   test('removes a passkey, which signs in no more', () async {
-    final (caller, authenticator) = await registered();
+    final made = await registered();
+    final caller = made.caller;
+    final authenticator = made.authenticator;
     final passkey = (await user.passkeys.of(AccountId(caller.id))).single;
     expect(
       await asRequest(() => user.passkeys.remove(caller, passkey.id)),
@@ -184,7 +191,8 @@ void main() {
 
   test('keeps a passkey added when its notice cannot be sent', () async {
     // Arrange
-    final (caller, _) = await registered();
+    final made = await registered();
+    final caller = made.caller;
     final creation = await asRequest(() => user.passkeys.creationOptions(caller)) as PasskeyCreation;
     final credential = VirtualAuthenticator().create(creation.options);
     breakMail();
@@ -200,7 +208,8 @@ void main() {
 
   test('keeps a passkey removed when its notice cannot be sent', () async {
     // Arrange
-    final (caller, _) = await registered();
+    final made = await registered();
+    final caller = made.caller;
     final passkey = (await user.passkeys.of(AccountId(caller.id))).single;
     breakMail();
 
@@ -213,7 +222,8 @@ void main() {
   });
 
   test('answers malformed identifiers as no account and no passkey', () async {
-    final (caller, _) = await registered();
+    final made = await registered();
+    final caller = made.caller;
     expect(await user.passkeys.of(const AccountId('not an id')), isEmpty);
     final removed = await asRequest(
       () => user.passkeys.remove(caller, const PasskeyId('0199')),
@@ -221,4 +231,13 @@ void main() {
     expect((removed as ChangeRefused).reason, ChangeRefusal.invalidInput);
     expect(await user.passkeys.of(AccountId(caller.id)), hasLength(1));
   });
+}
+
+/// An account a test made: caller, authenticator.
+final class _Registered {
+  const _Registered(this.caller, {required this.authenticator});
+
+  final AuthenticatedCaller caller;
+
+  final VirtualAuthenticator authenticator;
 }

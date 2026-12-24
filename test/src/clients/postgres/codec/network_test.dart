@@ -35,7 +35,8 @@ void main() {
     'reads a network with its prefix, and writes it back as Postgres does',
     () {
       final network = PgCidr.parse('10.20.0.0/16');
-      expect((network.address.address, network.prefix), ('10.20.0.0', 16));
+      expect(network.address.address, '10.20.0.0');
+      expect(network.prefix, 16);
       expect(network.toString(), '10.20.0.0/16');
       expect(PgCidr.parse('2001:db8::/32').prefix, 32);
       expect(

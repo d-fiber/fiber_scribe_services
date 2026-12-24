@@ -78,7 +78,7 @@ final class _QueueGoneBroker implements Broker {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<List<(int, int)>> _failuresAndWait() async {
+Future<List<List<int>>> _failuresAndWait() async {
   final rows = await Postgres.unscopedSql(
     _system,
     'SELECT failures, '
@@ -87,10 +87,10 @@ Future<List<(int, int)>> _failuresAndWait() async {
   );
   return [
     for (final row in rows)
-      (
+      [
         row.get(const Column<int>('failures')),
         row.get(const Column<int>('wait')),
-      ),
+      ],
   ];
 }
 
@@ -194,12 +194,12 @@ void main() {
       final failing = PostgresDelayedJobs(_FailingBroker());
       await failing.park(queue, _job('kept'), Duration.zero);
       await failing.promote();
-      final [(firstCount, firstWait)] = await _failuresAndWait();
+      final [[firstCount, firstWait]] = await _failuresAndWait();
       expect(firstCount, 1);
       expect(firstWait, inInclusiveRange(28, 30));
       await _makeDue();
       await failing.promote();
-      final [(secondCount, secondWait)] = await _failuresAndWait();
+      final [[secondCount, secondWait]] = await _failuresAndWait();
       expect(secondCount, 2);
       expect(secondWait, inInclusiveRange(58, 60));
     });
@@ -229,7 +229,7 @@ void main() {
         await failing.park(queue, _job('kept'), Duration.zero);
         await _makeDue(failures: PostgresDelayedJobs.maxFailures);
         await failing.promote();
-        final [(count, wait)] = await _failuresAndWait();
+        final [[count, wait]] = await _failuresAndWait();
         expect(count, PostgresDelayedJobs.maxFailures + 1);
         expect(wait, inInclusiveRange(3598, 3600));
       },

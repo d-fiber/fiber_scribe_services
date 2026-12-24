@@ -28,7 +28,7 @@
 // in legal action.
 
 import 'package:engine/services.dart'
-    show PostgresReactionSession, QueueSendingHost, QueueSendingLevel, QueueSendingLine, ValkeyDelayedSet;
+    show DelayedDone, PostgresReactionSession, QueueSendingHost, QueueSendingLevel, QueueSendingLine, ValkeyDelayedSet;
 import 'package:meta/meta.dart';
 
 import '../../../../../clients/postgres/database/open_pools.dart';
@@ -96,7 +96,7 @@ final class SendingHost implements QueueSendingHost {
 
   @override
   Future<void> remove(List<String> members, List<String> ids) =>
-      _set!.remove([for (var index = 0; index < members.length; index++) (members[index], ids[index])]);
+      _set!.remove([for (var index = 0; index < members.length; index++) DelayedDone(members[index], id: ids[index])]);
 
   @override
   Future<void> park(String queue, String body, String id, Duration delay) => _park!(queue, body, delay);

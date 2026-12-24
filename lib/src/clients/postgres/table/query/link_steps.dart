@@ -66,7 +66,7 @@ extension HasManyThrough<PW extends Where<PW>, P extends JsonModel, J extends Js
 /// level instead of one per row.
 ///
 /// It is available on a [HasMany] whose entries are still plain rows. Its
-/// entries become `(row, loaded)`, and [HasManyAnd] adds a second relation
+/// entries become an [Included1], and [HasManyAnd] adds a second relation
 /// to the same rows.
 ///
 /// `include` names a relation of the related rows.
@@ -75,14 +75,14 @@ extension HasManyThrough<PW extends Where<PW>, P extends JsonModel, J extends Js
 /// final rows = await orderTable.all
 ///     .include((o) => o.orderLines.include((l) => l.order))
 ///     .get();
-/// final (order, lines) = rows.first;
-/// final (line, sameOrder) = lines.first; // OrderLine, Order?
+/// final lines = rows.first.first;
+/// final sameOrder = lines.first.first; // Order?
 /// ```
 extension HasManyInclude<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>>
     on HasMany<PW, P, C, CW, C> {
   /// This relation, each row read with what [link] loads for it:
-  /// `(row, loaded)`.
-  HasMany<PW, P, C, CW, (C, X)> include<X>(
+  /// an [Included1].
+  HasMany<PW, P, C, CW, Included1<C, X>> include<X>(
     RelationLink<CW, C, X> Function(CW c) link,
   ) => _shaped(_With1<C, X>(link(_table.columns())));
 }
@@ -93,7 +93,7 @@ extension HasManyInclude<PW extends Where<PW>, P extends JsonModel, C extends Js
 /// `include` would replace the first.
 ///
 /// It is available once a [HasMany] includes one relation. Its entries
-/// become `(row, first, second)`, and [HasManyAndMore] adds a third.
+/// become an [Included2], and [HasManyAndMore] adds a third.
 ///
 /// `and` follows `include` in the chain.
 ///
@@ -101,26 +101,26 @@ extension HasManyInclude<PW extends Where<PW>, P extends JsonModel, C extends Js
 /// final rows = await customerTable.all
 ///     .include((c) => c.orders.include((o) => o.orderLines).and((o) => o.notes))
 ///     .get();
-/// final (customer, orders) = rows.first;
-/// final (order, lines, notes) = orders.first;
+/// final orders = rows.first.first;
+/// final notes = orders.first.second;
 /// ```
 extension HasManyAnd<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>, X>
-    on HasMany<PW, P, C, CW, (C, X)> {
+    on HasMany<PW, P, C, CW, Included1<C, X>> {
   /// This relation, each row read with what [link] loads for it as well:
-  /// `(row, first, second)`.
-  HasMany<PW, P, C, CW, (C, X, Y)> and<Y>(
+  /// an [Included2].
+  HasMany<PW, P, C, CW, Included2<C, X, Y>> and<Y>(
     RelationLink<CW, C, Y> Function(CW c) link,
   ) => _shaped(_shape.withSecond(link(_table.columns())));
 }
 
 /// The third relation a [HasMany] includes in each row.
 ///
-/// A row may need a third relation read with it. The entries stay
-/// positional records, which the generic code composes at any depth
-/// without a record type generated per combination of relations.
+/// A row may need a third relation read with it. The entries stay generic
+/// classes, which the code composes at any depth without a type generated
+/// per combination of relations.
 ///
 /// It is available once a [HasMany] includes two relations. Its entries
-/// become `(row, first, second, third)`, and there is no fourth.
+/// become an [Included3], and there is no fourth.
 ///
 /// A second `and` follows the first in the chain.
 ///
@@ -133,10 +133,10 @@ extension HasManyAnd<PW extends Where<PW>, P extends JsonModel, C extends JsonMo
 ///     .get();
 /// ```
 extension HasManyAndMore<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>, X, Y>
-    on HasMany<PW, P, C, CW, (C, X, Y)> {
+    on HasMany<PW, P, C, CW, Included2<C, X, Y>> {
   /// This relation, each row read with what [link] loads for it as well:
-  /// `(row, first, second, third)`.
-  HasMany<PW, P, C, CW, (C, X, Y, Z)> and<Z>(
+  /// an [Included3].
+  HasMany<PW, P, C, CW, Included3<C, X, Y, Z>> and<Z>(
     RelationLink<CW, C, Z> Function(CW c) link,
   ) => _shaped(_shape.withThird(link(_table.columns())));
 }
@@ -148,7 +148,7 @@ extension HasManyAndMore<PW extends Where<PW>, P extends JsonModel, C extends Js
 /// of one per row.
 ///
 /// It is available on a [BelongsTo] whose entry is still a plain row. Its
-/// entry becomes `(row, loaded)`, or null when the row cannot be read, and
+/// entry becomes an [Included1], or null when the row cannot be read, and
 /// [BelongsToAnd] adds a second relation.
 ///
 /// `include` names a relation of the referenced row.
@@ -157,13 +157,13 @@ extension HasManyAndMore<PW extends Where<PW>, P extends JsonModel, C extends Js
 /// final rows = await orderLineTable.all
 ///     .include((l) => l.order.include((o) => o.notes))
 ///     .get();
-/// final (line, order) = rows.first; // OrderLine, (Order, List<Note>)?
+/// final notes = rows.first.first?.first; // List<Note>?
 /// ```
 extension BelongsToInclude<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>>
     on BelongsTo<PW, P, C, CW, C> {
   /// This relation, its row read with what [link] loads for it:
-  /// `(row, loaded)`.
-  BelongsTo<PW, P, C, CW, (C, X)> include<X>(
+  /// an [Included1].
+  BelongsTo<PW, P, C, CW, Included1<C, X>> include<X>(
     RelationLink<CW, C, X> Function(CW c) link,
   ) => _shaped(_With1<C, X>(link(_table.columns())));
 }
@@ -174,7 +174,7 @@ extension BelongsToInclude<PW extends Where<PW>, P extends JsonModel, C extends 
 /// `include` would replace the first.
 ///
 /// It is available once a [BelongsTo] includes one relation. Its entry
-/// becomes `(row, first, second)`, and [BelongsToAndMore] adds a third.
+/// becomes an [Included2], and [BelongsToAndMore] adds a third.
 ///
 /// `and` follows `include` in the chain.
 ///
@@ -184,22 +184,22 @@ extension BelongsToInclude<PW extends Where<PW>, P extends JsonModel, C extends 
 ///     .get();
 /// ```
 extension BelongsToAnd<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>, X>
-    on BelongsTo<PW, P, C, CW, (C, X)> {
+    on BelongsTo<PW, P, C, CW, Included1<C, X>> {
   /// This relation, its row read with what [link] loads for it as well:
-  /// `(row, first, second)`.
-  BelongsTo<PW, P, C, CW, (C, X, Y)> and<Y>(
+  /// an [Included2].
+  BelongsTo<PW, P, C, CW, Included2<C, X, Y>> and<Y>(
     RelationLink<CW, C, Y> Function(CW c) link,
   ) => _shaped(_shape.withSecond(link(_table.columns())));
 }
 
 /// The third relation a [BelongsTo] includes in its row.
 ///
-/// A row may need a third relation read with it. The entries stay
-/// positional records, which the generic code composes at any depth
-/// without a record type generated per combination of relations.
+/// A row may need a third relation read with it. The entries stay generic
+/// classes, which the code composes at any depth without a type generated
+/// per combination of relations.
 ///
 /// It is available once a [BelongsTo] includes two relations. Its entry
-/// becomes `(row, first, second, third)`, and there is no fourth.
+/// becomes an [Included3], and there is no fourth.
 ///
 /// A second `and` follows the first in the chain.
 ///
@@ -212,10 +212,10 @@ extension BelongsToAnd<PW extends Where<PW>, P extends JsonModel, C extends Json
 ///     .get();
 /// ```
 extension BelongsToAndMore<PW extends Where<PW>, P extends JsonModel, C extends JsonModel, CW extends Where<CW>, X, Y>
-    on BelongsTo<PW, P, C, CW, (C, X, Y)> {
+    on BelongsTo<PW, P, C, CW, Included2<C, X, Y>> {
   /// This relation, its row read with what [link] loads for it as well:
-  /// `(row, first, second, third)`.
-  BelongsTo<PW, P, C, CW, (C, X, Y, Z)> and<Z>(
+  /// an [Included3].
+  BelongsTo<PW, P, C, CW, Included3<C, X, Y, Z>> and<Z>(
     RelationLink<CW, C, Z> Function(CW c) link,
   ) => _shaped(_shape.withThird(link(_table.columns())));
 }

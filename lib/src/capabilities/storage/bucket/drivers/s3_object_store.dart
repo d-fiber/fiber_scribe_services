@@ -195,8 +195,8 @@ final class S3ObjectStore with ServiceResumable implements CheckedObjectStore, R
       ),
     );
     return ObjectListing([
-      for (final (key, modified) in page.objects) ListedObject(key, modified),
-    ], isComplete: page.complete);
+      for (final object in page.objects) ListedObject(object.key, object.changed),
+    ], isComplete: page.isComplete);
   }
 
   @override

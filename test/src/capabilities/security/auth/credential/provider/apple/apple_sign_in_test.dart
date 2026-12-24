@@ -135,18 +135,16 @@ void main() {
     final result = await signIn(subject, code: 'code-1');
     expect((result as SignedIn).created, isTrue);
     final form = apple.callsTo('token').single;
-    expect(
-      (form['client_id'], form['code'], form['grant_type']),
-      (_client, 'code-1', 'authorization_code'),
-    );
+    expect(form['client_id'], _client);
+    expect(form['code'], 'code-1');
+    expect(form['grant_type'], 'authorization_code');
     expect(form.containsKey('redirect_uri'), isFalse);
     final secret = form['client_secret']!;
     expect(part(secret, 0), {'alg': 'ES256', 'kid': 'KEY1234567'});
     final claims = part(secret, 1);
-    expect(
-      (claims['iss'], claims['sub'], claims['aud']),
-      ('TEAM123456', _client, 'https://appleid.apple.com'),
-    );
+    expect(claims['iss'], 'TEAM123456');
+    expect(claims['sub'], _client);
+    expect(claims['aud'], 'https://appleid.apple.com');
     expect((claims['exp']! as int) - (claims['iat']! as int), 300);
     expect(signedByProjectKey(secret), isTrue);
   });
@@ -235,10 +233,9 @@ void main() {
         isTrue,
       );
       final form = apple.callsTo('revoke').single;
-      expect(
-        (form['client_id'], form['token'], form['token_type_hint']),
-        (_client, FakeApple.refreshTokenOf('code-6'), 'refresh_token'),
-      );
+      expect(form['client_id'], _client);
+      expect(form['token'], FakeApple.refreshTokenOf('code-6'));
+      expect(form['token_type_hint'], 'refresh_token');
       expect(signedByProjectKey(form['client_secret']!), isTrue);
     },
   );

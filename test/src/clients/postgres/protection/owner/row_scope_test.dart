@@ -30,7 +30,7 @@
 import 'package:fiber_scribe_services/src/clients/postgres/protection/owner/row_scope.dart';
 import 'package:test/test.dart';
 
-List<String> _lines(RowScope scope) => [for (final (name, value) in scope.settings) '$name=$value'];
+List<String> _lines(RowScope scope) => [for (final setting in scope.settings) '${setting.name}=${setting.value}'];
 
 void main() {
   group('RowScope', () {
