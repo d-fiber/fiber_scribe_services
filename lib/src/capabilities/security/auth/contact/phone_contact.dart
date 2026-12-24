@@ -54,9 +54,6 @@ final class PhoneContact extends Contact {
   AuthNoticeKind get changeNotice => AuthNoticeKind.phoneChanged;
 
   @override
-  Set<TokenPurpose> get outdatedByChange => const {};
-
-  @override
   String? normalize(AuthClient role, String raw) => switch (normalizePhone(raw)) {
     final phone? when role.acceptsPhone(phone) => phone,
     _ => null,

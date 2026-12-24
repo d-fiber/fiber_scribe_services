@@ -53,6 +53,7 @@ import '../runtime/auth_runtime.dart';
 import '../session/token/session_tokens.dart';
 import '../tables/gen/database.dart';
 import '../token/token_purpose.dart';
+import 'pending_sign_up.dart';
 import 'provider_way.dart';
 import 'sign_in_result.dart';
 
@@ -78,8 +79,9 @@ const Set<TokenPurpose> _codes = {
 /// the ticket, sends the codes and the notices, and opens the session.
 /// [account] is the account a way in already proved, [password] the
 /// password presented, [secret] the code or the ticket presented with its
-/// [challenge], [payload] the fields a sign-up keeps until its code, and
-/// [way] the work of a sign-in through a provider.
+/// [challenge], [payload] the fields a sign-up keeps until its code,
+/// [fields] the rows of the project a sign-up by password writes, and [way]
+/// the work of a sign-in through a provider.
 ///
 /// ```dart
 /// final result = await runSignIn(role, kit.SignInEntry.password(email), device, password: password);
@@ -93,6 +95,7 @@ Future<SignInResult?> runSignIn(
   String? challenge,
   String? secret,
   String? payload,
+  Map<String, Object?> fields = const {},
   ProviderWay? way,
 }) async {
   final run = _SignInRun(
@@ -103,6 +106,7 @@ Future<SignInResult?> runSignIn(
     challenge: challenge,
     secret: secret,
     payload: payload,
+    fields: fields,
     way: way,
   );
   final steps = kit.SignInSteps(signInRole(role), entry);
@@ -156,6 +160,7 @@ final class _SignInRun {
     required this.challenge,
     required this.secret,
     required this.payload,
+    required this.fields,
     required this.way,
   });
 
@@ -174,8 +179,18 @@ final class _SignInRun {
   /// The code presented.
   final String? secret;
 
-  /// The fields of a sign-up, in JSON.
-  final String? payload;
+  /// The fields of a sign-up, in JSON, given or kept with the hash of a
+  /// sign-up by password.
+  String? payload;
+
+  /// The rows of the project a sign-up by password writes.
+  final Map<String, Object?> fields;
+
+  /// The hash of the password of a sign-up.
+  String? hash;
+
+  /// How the creation of the account of a sign-up by password ended.
+  SignInResult? created;
 
   /// The work of a sign-in through a provider.
   final ProviderWay? way;
@@ -270,6 +285,7 @@ final class _SignInRun {
           kit.SignInNotice.newDevice => AuthNoticeKind.newDevice,
           kit.SignInNotice.mfaEnabled => AuthNoticeKind.mfaEnabled,
           kit.SignInNotice.recoveryCodeUsed => AuthNoticeKind.recoveryCodeUsed,
+          kit.SignInNotice.accountExists => AuthNoticeKind.accountExists,
         });
       case kit.SignInSpendCodeStep():
         token = await runtime.tokens.spendCode(
@@ -365,6 +381,35 @@ final class _SignInRun {
           'passkey counter went back, a copy may be in use',
           fields: {'account': account, 'passkey': passkey},
         );
+      case kit.SignInAdmitSignUpStep(:final address):
+        final account = Account(
+          id: AccountId(Identifier.next()),
+          role: role.name,
+          email: address,
+          createdAt: Clock.now(),
+        );
+        fresh = account;
+        return kit.SignInAnswer.reason(_reason(await role.admission(account)));
+      case kit.SignInBreachedStep():
+        return kit.SignInAnswer.whether(isTrue: await runtime.refusesPassword(role, password!));
+      case kit.SignInHashStep():
+        hash = await runtime.hasher.hash(password!);
+      case kit.SignInKeepFieldsStep():
+        payload = pendingSignUp(hash, fields);
+        return kit.SignInAnswer.whether(isTrue: payload != null);
+      case kit.SignInCreatePasswordStep():
+        final result = await createAccount(
+          role,
+          fresh!,
+          NewCredential('password', secret: hash),
+          device,
+          fields,
+          'password',
+        );
+        created = result;
+        return kit.SignInAnswer.whether(isTrue: result is SignedIn);
+      case kit.SignInProveEmailStep():
+        await AuthCapability.requestEmailVerification(fresh!.id);
       case kit.SignInLastStep():
         throw StateError('A last step of a sign-in is not an intermediate one: $step.');
     }
@@ -440,6 +485,7 @@ final class _SignInRun {
           kit.SignInDenial.notAdmitted => SignInRefusal.notAdmitted,
           kit.SignInDenial.invalidInput => SignInRefusal.invalidInput,
           kit.SignInDenial.providerUnavailable => SignInRefusal.providerUnavailable,
+          kit.SignInDenial.breachedPassword => SignInRefusal.breachedPassword,
         }, detail: detail);
       case kit.SignInRefuseLimitedStep():
         return SignInRefused.limited(decision! as Limited);
@@ -451,6 +497,15 @@ final class _SignInRun {
         return way!.created;
       case kit.SignInUnservedStep():
         throw AuthRuntime.unserved();
+      case kit.SignInUnsendableStep():
+        throw StateError(
+          'The role ${role.name} requires a verified email, but no email can '
+          'be sent: open the mail before signing anyone up.',
+        );
+      case kit.SignInDecoyStep():
+        return ChallengeRequired(runtime.tokens.decoy());
+      case kit.SignInSignedUpStep():
+        return created!;
       case kit.SignInPasskeyChallengeStep():
         final challenge = await runtime.tokens.challenge(
           role: role.name,
@@ -502,6 +557,8 @@ final class _SignInRun {
     kit.SignInLimit.signInTarget => AuthLimits.signInTarget(role.name),
     kit.SignInLimit.secondFactor => AuthLimits.secondFactor(role.name),
     kit.SignInLimit.codeSent => AuthLimits.codeSent(role.name),
+    kit.SignInLimit.signUpCaller => AuthLimits.signUpCaller(role.name),
+    kit.SignInLimit.signUpTarget => AuthLimits.signUpTarget(role.name),
   };
 
   /// The reason [admission] refuses, or null when it admits.

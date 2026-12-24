@@ -51,15 +51,6 @@ final class EmailContact extends Contact {
   AuthNoticeKind get changeNotice => AuthNoticeKind.emailChanged;
 
   @override
-  Set<TokenPurpose> get outdatedByChange => const {
-    TokenPurpose.signIn,
-    TokenPurpose.passwordReset,
-    TokenPurpose.emailVerification,
-    TokenPurpose.emailSignIn,
-    TokenPurpose.reauthentication,
-  };
-
-  @override
   String? normalize(AuthClient role, String raw) => normalizeEmail(raw);
 
   @override

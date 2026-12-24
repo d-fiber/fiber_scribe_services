@@ -27,13 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/policy/policy.dart';
 import '../../../../types/scope/request_scope.dart';
 import '../../../primitives/rate_limit/rate_bucket.dart';
 import '../../../primitives/rate_limit/rate_decision.dart';
 import '../../../primitives/rate_limit/rate_limit.dart';
 import '../../../primitives/rate_limit/rate_limiter.dart';
-import '../crypto/digests.dart';
 
 /// The limits of the authentication flows, all closed when Valkey cannot
 /// measure them: without a measure, no password is tried.
@@ -51,18 +52,18 @@ import '../crypto/digests.dart';
 /// ceiling, since an address is shared by an office or a school.
 abstract final class AuthLimits {
   /// Sign-in attempts from one address.
-  static RateLimit signInCaller(String role) => _read('sign_in_caller', key: 'auth:$role:sign-in:caller');
+  static RateLimit signInCaller(String role) => _read('sign_in_caller', role: role);
 
   /// Failed sign-ins against one account; a sign-in that succeeds gives
   /// its attempt back, so it costs its target nothing.
-  static RateLimit signInTarget(String role) => _read('sign_in_target', key: 'auth:$role:sign-in:target');
+  static RateLimit signInTarget(String role) => _read('sign_in_target', role: role);
 
   /// Sign-ups from one address, tighter than sign-ins: a sign-up sends an
   /// email, so it costs and reaches someone.
-  static RateLimit signUpCaller(String role) => _read('sign_up_caller', key: 'auth:$role:sign-up:caller');
+  static RateLimit signUpCaller(String role) => _read('sign_up_caller', role: role);
 
   /// Sign-ups for one address.
-  static RateLimit signUpTarget(String role) => _read('sign_up_target', key: 'auth:$role:sign-up:target');
+  static RateLimit signUpTarget(String role) => _read('sign_up_target', role: role);
 
   /// Sign-in codes sent to one account, keyed on the account.
   ///
@@ -71,38 +72,37 @@ abstract final class AuthLimits {
   /// codes an hour give twenty-five guesses, one chance in forty thousand
   /// to find a code of six digits. It also keeps someone who knows the
   /// password from flooding the owner's inbox with codes.
-  static RateLimit codeSent(String role) => _read('code_sent', key: 'auth:$role:code:target');
+  static RateLimit codeSent(String role) => _read('code_sent', role: role);
 
   /// Wrong current passwords given to change the password of one account,
   /// or to prove its owner again, keyed on the account: a stolen access
   /// token must not let its holder guess the password at will.
-  static RateLimit passwordChange(String role) => _read('password_change', key: 'auth:$role:password-change:target');
+  static RateLimit passwordChange(String role) => _read('password_change', role: role);
 
   /// Email proofs sent to one account, keyed on the account, so that a
   /// route exposing the request cannot flood an inbox.
-  static RateLimit get emailVerification => _read('email_verification', key: 'auth:email-verification:target');
+  static RateLimit get emailVerification => _read('email_verification');
 
   /// Sign-in codes asked from one address, tighter than sign-ins with a
   /// password: each one sends an email.
-  static RateLimit emailCodeCaller(String role) => _read('email_code_caller', key: 'auth:$role:email-code:caller');
+  static RateLimit emailCodeCaller(String role) => _read('email_code_caller', role: role);
 
   /// Sign-in codes sent to one address, keyed on its digest, whether an
   /// account holds it or not: five an hour bound the guesses against it
   /// to twenty-five, and keep anyone from flooding its inbox.
-  static RateLimit emailCodeTarget(String role) => _read('email_code_target', key: 'auth:$role:email-code:target');
+  static RateLimit emailCodeTarget(String role) => _read('email_code_target', role: role);
 
   /// SMS codes asked from one address, an SMS costing money: five an hour.
-  static RateLimit phoneCodeCaller(String role) => _read('phone_code_caller', key: 'auth:$role:phone-code:caller');
+  static RateLimit phoneCodeCaller(String role) => _read('phone_code_caller', role: role);
 
   /// SMS codes sent to one number, keyed on its digest: three a quarter of
   /// an hour, so that nobody floods a phone or runs up a bill on one
   /// number.
-  static RateLimit phoneCodeTarget(String role) => _read('phone_code_target', key: 'auth:$role:phone-code:target');
+  static RateLimit phoneCodeTarget(String role) => _read('phone_code_target', role: role);
 
   /// Every SMS of one role in an hour, all numbers and addresses together,
   /// [perHour] at most: the last guard against a fraud that rotates both.
-  static RateLimit smsBudget(String role, int perHour) =>
-      _read('sms_budget', key: 'auth:$role:sms:budget', limit: perHour);
+  static RateLimit smsBudget(String role, int perHour) => _read('sms_budget', role: role, limit: perHour);
 
   /// The one bucket of [smsBudget], which every SMS of the role shares.
   static const String everyone = 'role';
@@ -110,22 +110,22 @@ abstract final class AuthLimits {
   /// Changes of the email or the phone asked for one account, keyed on the
   /// account: three an hour, so a session cannot send codes to addresses in
   /// a loop.
-  static RateLimit contactChange(String role) => _read('contact_change', key: 'auth:$role:contact-change:target');
+  static RateLimit contactChange(String role) => _read('contact_change', role: role);
 
   /// Wrong second factors given for one account, keyed on the account: a
   /// code of six digits accepted over three steps leaves three chances in a
   /// million per guess, and five guesses a quarter of an hour keep it that
   /// way for whoever stole the password.
-  static RateLimit secondFactor(String role) => _read('second_factor', key: 'auth:$role:second-factor:target');
+  static RateLimit secondFactor(String role) => _read('second_factor', role: role);
 
   /// Passkeys started for one account, keyed on the account: ten an hour.
-  static RateLimit passkeyRegistration(String role) => _read('passkey_registration', key: 'auth:$role:passkey:target');
+  static RateLimit passkeyRegistration(String role) => _read('passkey_registration', role: role);
 
   /// Password reset requests from one address.
-  static RateLimit resetCaller(String role) => _read('reset_caller', key: 'auth:$role:reset:caller');
+  static RateLimit resetCaller(String role) => _read('reset_caller', role: role);
 
   /// Password reset requests for one address.
-  static RateLimit resetTarget(String role) => _read('reset_target', key: 'auth:$role:reset:target');
+  static RateLimit resetTarget(String role) => _read('reset_target', role: role);
 
   /// The decision of the first of [limits] that refuses its bucket, or null
   /// when every one lets the call through.
@@ -151,11 +151,11 @@ abstract final class AuthLimits {
     return null;
   }
 
-  /// The limit [name] of the policy table of the engine, counted on [key],
-  /// closed when it cannot be measured; [limit] when given, otherwise the
-  /// count of the table.
-  static RateLimit _read(String name, {required String key, int? limit}) => RateLimit(
-    key: key,
+  /// The limit [name] of the policy table of the engine, counted on the key
+  /// the engine gives to [name] in [role], closed when it cannot be
+  /// measured; [limit] when given, otherwise the count of the table.
+  static RateLimit _read(String name, {String role = '', int? limit}) => RateLimit(
+    key: kit.authLimitKey(name, role: role)!,
     limit: limit ?? Policy.count('auth.$name.limit'),
     window: Policy.duration('auth.$name.window_ms'),
     penalty: Policy.duration('auth.$name.penalty_ms'),
@@ -168,11 +168,11 @@ abstract final class AuthLimits {
 
   /// The bucket of the account an address names, by its digest, so that
   /// the address never appears in Valkey.
-  static String targetBucket(String email) => 'target:${sha256Hex(email)}';
+  static String targetBucket(String email) => kit.authTargetBucket(email);
 
   /// The bucket of the account [accountId], for the limits counted once
   /// the account is known.
-  static String accountBucket(String accountId) => 'account:$accountId';
+  static String accountBucket(String accountId) => kit.authAccountBucket(accountId);
 }
 
 /// A limit and the bucket it counts on, one of those

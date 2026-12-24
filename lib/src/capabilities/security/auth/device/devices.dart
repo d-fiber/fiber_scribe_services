@@ -27,15 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:math';
+import 'package:engine/kit.dart' as kit;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
 import '../../../../process/logging/logger.dart';
 import '../../../../process/policy/policy.dart';
 import '../../../../types/values/clock.dart';
 import '../../../../types/values/identifier.dart';
-import '../crypto/digests.dart';
-import '../crypto/encoding/base64_url.dart';
 import '../tables/gen/database.dart';
 import 'device_proof.dart';
 
@@ -76,7 +74,9 @@ final class ImpersonatedDevice extends DeviceStanding {
 /// A device is trusted for [trustWindow] after a sign-in that proved it,
 /// renewed at each sign-in from it. Its token is the only secret, compared
 /// in constant time to the SHA-256 stored; what the client says about the
-/// device otherwise is a signal against fraud, never a proof.
+/// device otherwise is a signal against fraud, never a proof. The kit of
+/// the engine judges a device and draws its tokens, so every binding
+/// trusts the same devices.
 ///
 /// ```dart
 /// final devices = Devices();
@@ -90,9 +90,6 @@ final class Devices {
   /// The most devices [of] answers for one account.
   static int get listed => Policy.count('devices.listed');
 
-  /// The source of the trust tokens, drawn from the system.
-  static final Random _random = Random.secure();
-
   /// How [proof] stands for [accountId].
   ///
   /// A known device whose token is missing or wrong is logged and answers
@@ -103,16 +100,23 @@ final class Devices {
     DeviceProof proof,
   ) async {
     final device = await _find(accountId, proof.id);
-    if (device == null) return const UnknownDevice();
-    final token = proof.token;
-    if (token == null || !sameDigest(device.tokenHash, sha256Hex(token))) {
-      _log.warning(
-        'device token did not match',
-        fields: {'account': accountId},
-      );
-      return const ImpersonatedDevice();
+    final standing = kit.deviceStanding(
+      Clock.now(),
+      stored: device == null ? null : kit.StoredDevice(device.tokenHash ?? '', trustedUntil: device.trustedUntil),
+      token: proof.token,
+    );
+    switch (standing) {
+      case kit.DeviceStanding.trusted:
+        return TrustedDevice(device!);
+      case kit.DeviceStanding.unknown:
+        return const UnknownDevice();
+      case kit.DeviceStanding.impersonated:
+        _log.warning(
+          'device token did not match',
+          fields: {'account': accountId},
+        );
+        return const ImpersonatedDevice();
     }
-    return Clock.now().isBefore(device.trustedUntil) ? TrustedDevice(device) : const UnknownDevice();
   }
 
   /// Trusts [proof] for [accountId] for [trustWindow], and answers the
@@ -125,17 +129,16 @@ final class Devices {
     AccountId accountId,
     DeviceProof proof,
   ) async {
-    final token = encodeBase64Url(
-      List.generate(32, (_) => _random.nextInt(256)),
-    );
     final now = Clock.now();
+    final drawn = kit.newDeviceTrust(now);
+    final token = drawn.token;
     final existing = await _find(accountId, proof.id);
     final device = DeviceDraft(
       id: existing?.id ?? DeviceId(Identifier.next()),
       accountId: accountId,
       key: proof.id,
-      tokenHash: sha256Hex(token),
-      trustedUntil: now.add(trustWindow),
+      tokenHash: drawn.tokenHash,
+      trustedUntil: drawn.trustedUntil,
       lastSeenAt: now,
     );
     final written = existing == null ? await deviceTable.insert(device) : await deviceTable.upsert(device);

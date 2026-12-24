@@ -27,24 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
-
 import 'package:engine/kit.dart' as kit;
 
-import '../../../../types/values/clock.dart';
-import '../../../../types/values/identifier.dart';
-import '../../../primitives/rate_limit/rate_decision.dart';
-import '../account/admission.dart';
-import '../account/lifecycle/account_creation.dart';
-import '../auth_capability.dart';
 import '../auth_client.dart';
-import '../contact/contact.dart';
 import '../device/device_proof.dart';
-import '../limits/auth_limits.dart';
 import '../message/mail/auth_notice.dart';
+import '../sign_in/pending_sign_up.dart' as pending;
 import '../sign_in/sign_in_result.dart';
-import '../tables/gen/database.dart';
-import '../token/token_purpose.dart';
+import '../sign_in/sign_in_steps.dart';
 
 /// The ways to create an account of one role.
 ///
@@ -64,7 +54,7 @@ final class SignUp {
 
   /// The most bytes the fields of a sign-up that waits for its code take
   /// once written as JSON, since they wait in the database.
-  static const int maxPendingFields = 16 * 1024;
+  static const int maxPendingFields = pending.maxPendingFields;
 
   /// The role these ways create.
   final AuthClient role;
@@ -101,109 +91,17 @@ final class SignUp {
     required String password,
     required DeviceProof device,
     Map<String, Object?> fields = const {},
-  }) async {
-    final normalized = normalizeEmail(email);
-    if (normalized == null || !kit.isAcceptablePassword(password)) {
-      return const SignInRefused(SignInRefusal.invalidInput);
-    }
-    if (await AuthLimits.firstLimited([
-          BucketLimit(AuthLimits.signUpCaller(role.name), bucket: AuthLimits.callerBucket()),
-          BucketLimit(AuthLimits.signUpTarget(role.name), bucket: AuthLimits.targetBucket(normalized)),
-        ])
-        case final Limited limited) {
-      return SignInRefused.limited(limited);
-    }
-    final account = Account(
-      id: AccountId(Identifier.next()),
-      role: role.name,
-      email: normalized,
-      createdAt: Clock.now(),
-    );
-    if (await role.admission(account) case NotAdmitted(:final reason)) {
-      return SignInRefused(SignInRefusal.notAdmitted, detail: reason);
-    }
-    final runtime = AuthCapability.runtime;
-    if (await runtime.refusesPassword(role, password)) {
-      return const SignInRefused(SignInRefusal.breachedPassword);
-    }
-    final hash = await runtime.hasher.hash(password);
-    if (role.verifiesEmailFirst) {
-      return _proveFirst(normalized, hash, device, fields);
-    }
-    final result = await createAccount(
-      role,
-      account,
-      NewCredential('password', secret: hash),
-      device,
-      fields,
-      'password',
-    );
-    if (result is SignedIn) {
-      await AuthCapability.requestEmailVerification(account.id);
-    }
-    return result;
-  }
-
-  /// Sends the code that proves [email] before an account with the
-  /// password [hash] and [fields] is created, or, when an account of the
-  /// role holds [email], tells its owner and answers a challenge that
-  /// names no code.
-  Future<SignInResult> _proveFirst(
-    String email,
-    String hash,
-    DeviceProof device,
-    Map<String, Object?> fields,
-  ) async {
-    final runtime = AuthCapability.runtime;
-    if (!runtime.messages.canSend(TokenPurpose.signUp)) {
-      throw StateError(
-        'The role ${role.name} requires a verified email, but no email can '
-        'be sent: open the mail before signing anyone up.',
-      );
-    }
-    final payload = pendingSignUp(hash, fields);
-    if (payload == null) return const SignInRefused(SignInRefusal.invalidInput);
-    final holder = await Contact.email.holder(role.name, email);
-    if (holder != null) {
-      await runtime.messages.notify(role, holder, AuthNoticeKind.accountExists);
-      return ChallengeRequired(runtime.tokens.decoy());
-    }
-    final issued = await runtime.tokens.code(
-      role: role.name,
-      purpose: TokenPurpose.signUp,
-      target: email,
-      deviceKey: device.id,
-      payload: payload,
-    );
-    final challenge = issued.challenge;
-    final code = issued.code;
-    await runtime.messages.send(
-      role,
-      TokenPurpose.signUp,
-      email: email,
-      secret: code,
-    );
-    return ChallengeRequired(challenge);
-  }
+  }) async => (await runSignIn(
+    role,
+    kit.SignInEntry.signUp(email, password: password, isProvingFirst: role.verifiesEmailFirst),
+    device,
+    password: password,
+    fields: fields,
+  ))!;
 
   /// The JSON a sign-up waiting for its code keeps until it is confirmed:
   /// the password [hash], when it has one, and the [fields] of the
   /// project; or null when the fields cannot be written or take more than
   /// [maxPendingFields] bytes.
-  static String? pendingSignUp(String? hash, Map<String, Object?> fields) {
-    if (!_isJson(fields)) return null;
-    final written = jsonEncode(fields);
-    if (utf8.encode(written).length > maxPendingFields) return null;
-    return jsonEncode({'password': ?hash, 'fields': fields});
-  }
-
-  /// Whether JSON writes [value] as it is: null, a boolean, a finite
-  /// number, a text, or a list or a map of text keys made of those.
-  static bool _isJson(Object? value) => switch (value) {
-    null || bool() || String() => true,
-    final num number => number.isFinite,
-    final List<Object?> list => list.every(_isJson),
-    final Map<String, Object?> map => map.values.every(_isJson),
-    _ => false,
-  };
+  static String? pendingSignUp(String? hash, Map<String, Object?> fields) => pending.pendingSignUp(hash, fields);
 }

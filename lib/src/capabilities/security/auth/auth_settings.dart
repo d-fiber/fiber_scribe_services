@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
 import '../../../process/config/environment.dart';
@@ -213,7 +214,7 @@ final class AuthSettings {
   /// than 32 characters.
   static String _secret(Environment environment, String name) {
     final value = environment.get<String>(name);
-    if (value.length < 32) {
+    if (!kit.isAcceptableSecret(value)) {
       throw ConfigurationError.invalid(
         name,
         'a secret of 32 characters at least',

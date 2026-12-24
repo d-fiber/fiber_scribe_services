@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/policy/policy.dart';
 
 /// What a one-time token is for: the code of a new device, a password
@@ -52,11 +54,11 @@ enum TokenPurpose {
 
   /// The link that sets a new password, spent within thirty minutes on the
   /// page `reset-password` of the application.
-  passwordReset('tokens.password_reset_lifetime_ms', linkPage: 'reset-password'),
+  passwordReset('tokens.password_reset_lifetime_ms'),
 
   /// The link that proves the owner of an email, spent within a day on the
   /// page `verify-email` of the application.
-  emailVerification('tokens.email_verification_lifetime_ms', linkPage: 'verify-email'),
+  emailVerification('tokens.email_verification_lifetime_ms'),
 
   /// The code that proves the address of a sign-up before its account is
   /// created, spent within fifteen minutes.
@@ -108,9 +110,8 @@ enum TokenPurpose {
   providerNonce('tokens.provider_nonce_lifetime_ms');
 
   /// A purpose whose tokens live as long as the engine holds under
-  /// [_lifetime], sent as a link to [linkPage] when given, as a code
-  /// otherwise.
-  const TokenPurpose(this._lifetime, {this.linkPage});
+  /// [_lifetime].
+  const TokenPurpose(this._lifetime);
 
   /// The name of the lifetime of this purpose in the policy table of the
   /// engine.
@@ -122,6 +123,6 @@ enum TokenPurpose {
 
   /// The page of the application, under `PUBLIC_URL`, that spends a link of
   /// this purpose, or null for a purpose sent as a code, a ticket, a
-  /// challenge or a nonce.
-  final String? linkPage;
+  /// challenge or a nonce, as the engine holds it.
+  String? get linkPage => kit.authLinkPage(name);
 }
