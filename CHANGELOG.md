@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.2.2
+
+- The keys of the identity providers are kept by the `KeyCache` of engine v1.30.0: when they are
+  fetched again, how long they hold, the fetch shared by the sign-ins that need it, the minute after
+  a failed fetch and the discovery document of an OpenID Connect provider are decided by the engine;
+  the server only fetches over HTTP. The client secret of Apple and the subject of the identity token
+  Apple returns with a refresh token come from the engine too, as do the variables, the issuer rules
+  and the constants of Google, Apple and OpenID Connect providers. Nothing public changes and every
+  answer stays the same, including a `max-age` past 64 bits read as an hour.
+
 ## 6.2.1
 
 - The start of an authenticator app answers a small class of its secret and address instead of a

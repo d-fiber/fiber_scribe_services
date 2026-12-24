@@ -27,11 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart';
 import 'package:meta/meta.dart';
 
 import '../../../../../process/config/environment.dart';
 import '../../../../../types/errors/programming_error.dart';
-import 'verification/provider_key_set.dart';
 
 /// An OpenID Connect provider as the project knows it: who issues its
 /// tokens, and who the project is there.
@@ -73,19 +73,18 @@ final class OpenIdSettings {
   /// OpenIdSettings.fromEnvironment(environment, 'azure-ad'); // reads OPENID_AZURE_AD_ISSUER
   /// ```
   static OpenIdSettings? fromEnvironment(Environment environment, String name) {
-    final prefix = 'OPENID_${name.toUpperCase().replaceAll('-', '_')}';
-    final issuer = environment.get<String?>('${prefix}_ISSUER')?.trim();
+    final variables = OpenIdVariables.of(name);
+    final issuer = environment.get<String?>(variables.issuer)?.trim();
     if (issuer == null || issuer.isEmpty) return null;
-    final uri = Uri.tryParse(issuer);
-    if (uri == null || uri.host.isEmpty || uri.hasQuery || uri.hasFragment || !ProviderKeySet.isSecureAddress(uri)) {
+    if (!isAcceptableOpenIdIssuer(issuer)) {
       throw ConfigurationError.invalid(
-        '${prefix}_ISSUER',
+        variables.issuer,
         'the https address of the issuer, without query or fragment',
       );
     }
-    final clientIds = environment.get<List<String>>('${prefix}_CLIENT_IDS', fallback: const []).toSet();
+    final clientIds = environment.get<List<String>>(variables.clientIds, fallback: const []).toSet();
     if (clientIds.isEmpty) {
-      throw ConfigurationError.missing('${prefix}_CLIENT_IDS');
+      throw ConfigurationError.missing(variables.clientIds);
     }
     return OpenIdSettings(issuer: issuer, clientIds: clientIds);
   }
