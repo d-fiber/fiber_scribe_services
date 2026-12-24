@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart';
 import 'package:meta/meta.dart';
 
 import '../../auth_settings.dart';
@@ -35,15 +36,16 @@ import '../../auth_settings.dart';
 /// an OpenID Connect provider a role names, such as Microsoft, Keycloak,
 /// Auth0 or Okta.
 ///
-/// It says who signs the tokens and how: the issuers a token may name,
-/// where the keys are published, the algorithms the keys sign with, and
-/// the client identifiers of the project a token must be issued to. The
-/// three cases differ in where those come from: Google and Apple are fixed
-/// here and read their clients in [AuthSettings], an OpenID Connect
-/// provider is built from the issuer and the clients the environment
-/// gives, and finds its keys through the discovery document of the issuer.
-/// A sign-in that treats one of them apart, Apple and its authorization
-/// code, matches on [AppleProvider], which the compiler keeps exhaustive.
+/// It says who signs the tokens and how, in its [profile]: the issuers a
+/// token may name, where the keys are published, the algorithms the keys
+/// sign with; and the client identifiers of the project a token must be
+/// issued to. The three cases differ in where those come from: Google and
+/// Apple are fixed by the engine and read their clients in
+/// [AuthSettings], an OpenID Connect provider is built from the issuer and
+/// the clients the environment gives, and finds its keys through the
+/// discovery document of the issuer. A sign-in that treats one of them
+/// apart, Apple and its authorization code, matches on [AppleProvider],
+/// which the compiler keeps exhaustive.
 ///
 /// ```dart
 /// final keycloak = IdentityProvider.openId(
@@ -55,15 +57,9 @@ import '../../auth_settings.dart';
 /// ```
 @immutable
 sealed class IdentityProvider {
-  /// The provider [name], trusting tokens of [issuers] signed with one of
-  /// [algorithms] by the keys at [keys], or by the keys its discovery
-  /// document names when [keys] is null.
-  const IdentityProvider._(
-    this.name, {
-    required this.issuers,
-    required this.algorithms,
-    this.keys,
-  });
+  /// The provider [profile] describes, its keys read at [keys] when given
+  /// rather than where the profile says.
+  IdentityProvider._(this.profile, {Uri? keys}) : keys = keys ?? _keysOf(profile);
 
   /// The OpenID Connect provider the role names [openIdName], whose tokens
   /// name [issuer], exactly as the environment writes it, and are issued
@@ -80,28 +76,18 @@ sealed class IdentityProvider {
   /// Apple, whose keys are published at `appleid.apple.com`.
   static final IdentityProvider apple = AppleProvider();
 
-  /// What starts the stored name of an OpenID Connect provider, so that
-  /// none can take the name of Google, Apple or a password.
-  static const String openIdPrefix = 'openid:';
-
-  /// The name stored with the credential and given as the method of the
-  /// account events: `google`, `apple`, or `openid:` then the name the
-  /// role gave, such as `openid:keycloak`.
-  final String name;
+  /// Who signs the tokens of this provider, and how, as the engine
+  /// describes it.
+  final ProviderProfile profile;
 
   /// Where the provider publishes the keys that sign its tokens, or null
   /// when its discovery document names it.
   final Uri? keys;
 
-  /// The issuers a token of this provider names.
-  final Set<String> issuers;
-
-  /// The algorithms of the signatures this provider's tokens may carry.
-  final Set<String> algorithms;
-
-  /// The discovery document that names the keys and the algorithms, or
-  /// null for a provider whose keys are fixed.
-  Uri? get discovery => null;
+  /// The name stored with the credential and given as the method of the
+  /// account events: `google`, `apple`, or `openid:` then the name the
+  /// role gave, such as `openid:keycloak`.
+  String get name => profile.name;
 
   /// The client identifiers of the project at this provider, read in
   /// [settings] or given with the provider; empty turns it off.
@@ -111,19 +97,20 @@ sealed class IdentityProvider {
   /// point at a local key set.
   @internal
   IdentityProvider withKeys(Uri keys);
+
+  /// The keys address of [profile], or null when its discovery document
+  /// names it.
+  static Uri? _keysOf(ProviderProfile profile) => switch (profile.keys) {
+    final keys? => Uri.parse(keys),
+    null => null,
+  };
 }
 
 /// Google: its keys at `www.googleapis.com`, RS256, and the clients of
 /// `GOOGLE_CLIENT_IDS`.
 final class GoogleProvider extends IdentityProvider {
   /// Google, its keys read at [keys] when given.
-  GoogleProvider({Uri? keys})
-    : super._(
-        'google',
-        keys: keys ?? Uri.https('www.googleapis.com', '/oauth2/v3/certs'),
-        issuers: const {'accounts.google.com', 'https://accounts.google.com'},
-        algorithms: const {'RS256'},
-      );
+  GoogleProvider({super.keys}) : super._(ProviderProfile.google());
 
   @override
   Set<String> clientIdsIn(AuthSettings settings) => settings.googleClientIds;
@@ -140,13 +127,7 @@ final class GoogleProvider extends IdentityProvider {
 /// so that a deleted account is revoked at Apple.
 final class AppleProvider extends IdentityProvider {
   /// Apple, its keys read at [keys] when given.
-  AppleProvider({Uri? keys})
-    : super._(
-        'apple',
-        keys: keys ?? Uri.https('appleid.apple.com', '/auth/keys'),
-        issuers: const {'https://appleid.apple.com'},
-        algorithms: const {'RS256'},
-      );
+  AppleProvider({super.keys}) : super._(ProviderProfile.apple());
 
   @override
   Set<String> clientIdsIn(AuthSettings settings) => settings.appleClientIds;
@@ -167,15 +148,14 @@ final class OpenIdProvider extends IdentityProvider {
   /// and are issued to one of [clientIds], its keys read at [keys] when
   /// given rather than from its discovery document.
   OpenIdProvider(
-    String openIdName,
+    this.openIdName,
     this.issuer, {
     this.clientIds = const {},
     super.keys,
-  }) : super._(
-         '${IdentityProvider.openIdPrefix}$openIdName',
-         issuers: {issuer},
-         algorithms: const {'RS256', 'ES256'},
-       );
+  }) : super._(ProviderProfile.openId(openIdName, issuer: issuer));
+
+  /// The name the role gives the provider.
+  final String openIdName;
 
   /// The issuer of the tokens, exactly as the environment writes it.
   final String issuer;
@@ -184,19 +164,8 @@ final class OpenIdProvider extends IdentityProvider {
   final Set<String> clientIds;
 
   @override
-  Uri get discovery {
-    final base = issuer.endsWith('/') ? issuer.substring(0, issuer.length - 1) : issuer;
-    return Uri.parse('$base/.well-known/openid-configuration');
-  }
-
-  @override
   Set<String> clientIdsIn(AuthSettings settings) => clientIds;
 
   @override
-  OpenIdProvider withKeys(Uri keys) => OpenIdProvider(
-    name.substring(IdentityProvider.openIdPrefix.length),
-    issuer,
-    clientIds: clientIds,
-    keys: keys,
-  );
+  OpenIdProvider withKeys(Uri keys) => OpenIdProvider(openIdName, issuer, clientIds: clientIds, keys: keys);
 }

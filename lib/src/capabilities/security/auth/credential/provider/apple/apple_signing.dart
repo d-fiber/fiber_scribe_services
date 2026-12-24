@@ -66,7 +66,8 @@ final class AppleSigning {
       for (final name in names) environment.get<String?>(name)?.trim(),
     ];
     if (values.every((value) => value == null || value.isEmpty)) return null;
-    for (final (index, value) in values.indexed) {
+    for (var index = 0; index < names.length; index++) {
+      final value = values[index];
       if (value == null || value.isEmpty) {
         throw ConfigurationError.invalid(
           names[index],

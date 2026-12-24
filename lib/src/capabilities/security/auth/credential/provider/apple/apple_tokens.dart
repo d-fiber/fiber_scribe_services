@@ -29,13 +29,13 @@
 
 import 'dart:convert';
 
+import 'package:engine/kit.dart';
 import 'package:meta/meta.dart';
 
 import '../../../../../../clients/cloud/http/cloud_client.dart';
 import '../../../../../../clients/cloud/http/cloud_exception.dart';
 import '../../../../../../process/logging/logger.dart';
 import '../../../../../../types/values/clock.dart';
-import '../../../crypto/encoding/base64_url.dart';
 import '../../../crypto/sealed_box.dart';
 import '../../../tables/gen/database.dart';
 import 'apple_signing.dart';
@@ -94,9 +94,6 @@ final class AppleTokens {
        _base = base ?? Uri.https('appleid.apple.com', '/auth/'),
        _client = client ?? CloudClient(timeout: const Duration(seconds: 10));
 
-  /// How long a client secret is valid.
-  static const Duration secretLifetime = Duration(minutes: 5);
-
   /// The key and identifiers that sign the client secrets.
   final AppleSigning signing;
 
@@ -135,7 +132,7 @@ final class AppleTokens {
       'refresh_token': final String refreshToken,
       'id_token': final String idToken,
     }) {
-      final subject = _subject(idToken, clientId);
+      final subject = appleGrantSubject(idToken, clientId: clientId);
       return subject == null ? null : AppleGrant(subject, refreshToken);
     }
     return null;
@@ -201,21 +198,15 @@ final class AppleTokens {
   }
 
   /// The client secret of [clientId]: a token signed with ES256 by the
-  /// project's key, whose subject is [clientId], valid [secretLifetime].
+  /// project's key, whose subject is [clientId], valid five minutes.
   @visibleForTesting
-  String clientSecret(String clientId) {
-    final now = Clock.now().millisecondsSinceEpoch ~/ 1000;
-    final header = _part({'alg': 'ES256', 'kid': signing.keyId});
-    final claims = _part({
-      'iss': signing.teamId,
-      'iat': now,
-      'exp': now + secretLifetime.inSeconds,
-      'aud': 'https://appleid.apple.com',
-      'sub': clientId,
-    });
-    final signature = signing.key.sign(utf8.encode('$header.$claims'));
-    return '$header.$claims.${encodeBase64Url(signature)}';
-  }
+  String clientSecret(String clientId) => appleClientSecret(
+    signing.key.signer,
+    teamId: signing.teamId,
+    keyId: signing.keyId,
+    clientId: clientId,
+    now: Clock.now(),
+  );
 
   /// Releases the connections of the client.
   void close() => _client.close();
@@ -227,30 +218,4 @@ final class AppleTokens {
     headers: const {'content-type': 'application/x-www-form-urlencoded'},
     body: utf8.encode(Uri(queryParameters: fields).query),
   );
-
-  /// The `sub` of the identity token [idToken] Apple returned with a
-  /// grant, or null when the token was not issued to [clientId].
-  ///
-  /// Its signature is not checked: the token arrives straight from Apple
-  /// over TLS, in the answer to a call the server made, which is how
-  /// OpenID Connect allows a token endpoint's answer to be trusted.
-  static String? _subject(String idToken, String clientId) {
-    final parts = idToken.split('.');
-    if (parts.length != 3) return null;
-    try {
-      final claims = jsonDecode(utf8.decode(decodeBase64Url(parts[1])));
-      if (claims case {
-        'sub': final String subject,
-        'aud': final aud,
-      } when aud == clientId || (aud is List && aud.contains(clientId))) {
-        return subject;
-      }
-    } on FormatException {
-      return null;
-    }
-    return null;
-  }
-
-  /// [json] encoded as one part of a JSON Web Token.
-  static String _part(Map<String, Object?> json) => encodeBase64Url(utf8.encode(jsonEncode(json)));
 }

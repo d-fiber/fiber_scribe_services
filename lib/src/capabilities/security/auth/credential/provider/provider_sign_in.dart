@@ -332,15 +332,18 @@ final class _Presented implements ProviderWay {
 
   @override
   Future<void> drop() async {
-    if ((apple, grant) case (final apple?, final grant?)) {
+    final apple = this.apple;
+    final grant = this.grant;
+    if (apple != null && grant != null) {
       await apple.revoke(_held.clientId, grant.refreshToken);
     }
   }
 
   /// The grant sealed for the credential of [accountId], or null when
   /// there is none.
-  String? _sealFor(AccountId accountId) => switch ((apple, grant)) {
-    (final apple?, final grant?) => apple.seal(accountId, _held.clientId, grant),
-    _ => null,
-  };
+  String? _sealFor(AccountId accountId) {
+    final apple = this.apple;
+    final grant = this.grant;
+    return apple == null || grant == null ? null : apple.seal(accountId, _held.clientId, grant);
+  }
 }

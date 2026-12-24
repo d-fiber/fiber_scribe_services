@@ -27,8 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
-
 import 'package:engine/kit.dart';
 
 import '../../../../../../clients/cloud/http/cloud_client.dart';
@@ -44,30 +42,41 @@ const Logger _log = Logger('auth');
 /// The keys a provider signs its identity tokens with, fetched from it and
 /// kept for the time it says.
 ///
-/// The kit of the engine reads each key set and checks the signatures
-/// with it (`ProviderKeys`); this class decides when to fetch. The keys
-/// are kept for the time the `Cache-Control` of the key set says,
-/// between a minute and a day, and fetched again when a token names a key
-/// not seen yet, at most once a minute, so that a flood of forged key
-/// identifiers cannot make the server hammer the provider, while a key the
-/// provider rotated in is found within a minute. Requests that need the
-/// keys at the same moment share one fetch. For an OpenID Connect provider
-/// each fetch reads the discovery document first, whose `issuer` must be
-/// the configured one exactly and whose `jwks_uri` must be https, and
-/// keeps the algorithms of `id_token_signing_alg_values_supported` the
-/// provider allows; a document that does not hold is written to the
-/// journal and answered as a provider out of reach.
+/// The `KeyCache` of the engine decides when to fetch and checks the
+/// signatures; this class only fetches what it names. The keys are kept
+/// for the time the `Cache-Control` of the key set says, between a minute
+/// and a day, and fetched again when a token names a key not seen yet, at
+/// most once a minute, so that a flood of forged key identifiers cannot
+/// make the server hammer the provider, while a key the provider rotated in
+/// is found within a minute. Requests that need the keys at the same moment
+/// share one fetch. For an OpenID Connect provider each fetch reads the
+/// discovery document first, whose `issuer` must be the configured one
+/// exactly and whose `jwks_uri` must be https, and keeps the algorithms of
+/// `id_token_signing_alg_values_supported` the provider allows; a document
+/// that does not hold is written to the journal and answered as a provider
+/// out of reach.
 ///
 /// ```dart
 /// final keys = ProviderKeySet(IdentityProvider.google);
-/// final current = keys.current ?? await keys.refresh();
+/// var verdict = keys.check(token, nonce: nonce, audiences: clients, skew: skew);
+/// if (verdict is UnknownIdTokenKey && await keys.refresh()) {
+///   verdict = keys.check(token, nonce: nonce, audiences: clients, skew: skew, isFresh: true);
+/// }
 /// ```
 final class ProviderKeySet {
   /// The keys of [provider], fetched through [client], by default one that
   /// gives up after ten seconds.
   ProviderKeySet(this.provider, {CloudClient? client})
     : _client = client ?? CloudClient(timeout: const Duration(seconds: 10)),
-      _algorithms = provider.algorithms;
+      _cache = KeyCache(
+        ProviderProfile(
+          name: provider.name,
+          keys: provider.keys?.toString(),
+          discovery: provider.profile.discovery,
+          issuers: provider.profile.issuers,
+          algorithms: provider.profile.algorithms,
+        ),
+      );
 
   /// The provider whose keys these are.
   final IdentityProvider provider;
@@ -79,43 +88,31 @@ final class ProviderKeySet {
   /// The client that fetches the keys.
   final CloudClient _client;
 
-  /// The algorithms accepted now: those of [provider], narrowed to the
-  /// ones its discovery document announces.
-  Set<String> _algorithms;
-
-  /// The keys last fetched, or null before the first fetch.
-  ProviderKeys? _keys;
-
-  /// When [_keys] stop being trusted, from the `Cache-Control` of the
-  /// fetch.
-  DateTime _keysExpire = DateTime.utc(0);
-
-  /// When the keys were last fetched, which spaces two fetches for an
-  /// unknown key by a minute.
-  DateTime _lastFetch = DateTime.utc(0);
-
-  /// Whether the last fetch failed, so that a token that needs the keys
-  /// within the minute after it is answered as a provider out of reach
-  /// rather than as a token that proves nothing.
-  bool _lastFetchFailed = false;
+  /// The keys, the time they hold and the decisions of the fetches.
+  final KeyCache _cache;
 
   /// The fetch of the keys in progress, which the requests that need them
   /// at the same moment wait for, or null.
-  Future<ProviderKeys>? _fetching;
-
-  /// The algorithms a token may be signed with now: those of the
-  /// provider, narrowed by its discovery document once it was read.
-  Set<String> get algorithms => _algorithms;
+  Future<void>? _fetching;
 
   /// Releases the connections of the client.
   void close() => _client.close();
 
-  /// The keys last fetched, or null before the first fetch and once they
-  /// expired.
-  ProviderKeys? get current => Clock.now().isBefore(_keysExpire) ? _keys : null;
+  /// What [token] proves for the sign-in of [nonce], for a project whose
+  /// client identifiers are [audiences], allowing [skew] between the
+  /// clocks: checked with the keys while they hold, or, when [isFresh],
+  /// with the keys [refresh] just fetched.
+  IdTokenVerdict check(
+    String token, {
+    required String nonce,
+    required Iterable<String> audiences,
+    required Duration skew,
+    bool isFresh = false,
+  }) => _cache.verify(token, nonce: nonce, audiences: audiences, now: Clock.now(), skew: skew, isFresh: isFresh);
 
-  /// The keys fetched again, for a token that names a key [current] does
-  /// not hold, or null when the keys were fetched less than a minute ago.
+  /// Fetches the keys again, for a token that names a key the keys held do
+  /// not, and answers whether fresh keys are there to check it, false when
+  /// the keys were fetched less than a minute ago.
   ///
   /// Calls at the same moment share one fetch. Throws a [CloudUnavailable]
   /// when the keys cannot be fetched or the discovery document of an
@@ -123,82 +120,53 @@ final class ProviderKeySet {
   /// the minute that follows such a failure: no fetch is tried then, and a
   /// sign-in answered as a wrong token would tell its person to check a
   /// password they never typed.
-  Future<ProviderKeys?> refresh() async {
-    final fetching = _fetching;
-    if (fetching != null) return fetching;
-    final now = Clock.now();
-    if (now.difference(_lastFetch) < const Duration(minutes: 1)) {
-      if (_lastFetchFailed) {
-        throw CloudUnavailable(
-          'the keys of ${provider.name} could not be fetched a moment ago',
-        );
-      }
-      return null;
-    }
-    _lastFetch = now;
-    final fetch = _fetch(now);
-    _fetching = fetch;
-    try {
-      final keys = await fetch;
-      _lastFetchFailed = false;
-      return keys;
-    } on Object {
-      _lastFetchFailed = true;
-      rethrow;
-    } finally {
-      _fetching = null;
+  Future<bool> refresh() async {
+    switch (_cache.refresh(Clock.now())) {
+      case KeyJoinStep():
+        await _fetching;
+        return true;
+      case KeyUnavailableStep(:final message):
+        throw CloudUnavailable(message);
+      case final KeyFetchStep first:
+        final fetch = _fetch(first);
+        _fetching = fetch;
+        try {
+          await fetch;
+          return true;
+        } finally {
+          _fetching = null;
+        }
+      default:
+        return false;
     }
   }
 
-  /// The keys the provider publishes now, kept from [now] for the time its
-  /// `Cache-Control` says.
+  /// Fetches what [first] names, then what each answer leads to, until the
+  /// keys are kept.
   ///
   /// Throws a [CloudUnavailable] when they cannot be fetched, or when the
   /// discovery document of an OpenID Connect provider cannot be used.
-  Future<ProviderKeys> _fetch(DateTime now) async {
-    final response = await _get(await _keysUri(), 'keys');
-    final keys = ProviderKeys.parse(
-      utf8.decode(response.bytes, allowMalformed: true),
-    );
-    _keys = keys;
-    _keysExpire = now.add(_maxAge(response.headers['cache-control']));
-    return keys;
-  }
-
-  /// Where the keys of [provider] are published: its own address for
-  /// Google and Apple, the `jwks_uri` of its discovery document for an
-  /// OpenID Connect provider, whose algorithms narrow [algorithms].
-  ///
-  /// Throws a [CloudUnavailable] when the document cannot be fetched,
-  /// names another issuer, has no https key set, or announces no
-  /// algorithm the provider allows.
-  Future<Uri> _keysUri() async {
-    final keys = provider.keys;
-    if (keys != null) return keys;
-    final discovery = provider.discovery!;
-    final document = (await _get(discovery, 'discovery document')).json;
-    if (document case {
-      'issuer': final String issuer,
-      'jwks_uri': final String jwks,
-      'id_token_signing_alg_values_supported': final List<Object?> announced,
-    } when provider.issuers.contains(issuer)) {
-      final uri = Uri.tryParse(jwks);
-      final allowed = provider.algorithms.where(announced.contains).toSet();
-      if (uri != null && isSecureAddress(uri) && allowed.isNotEmpty) {
-        _algorithms = allowed;
-        return uri;
+  Future<void> _fetch(KeyFetchStep first) async {
+    KeyStep step = first;
+    while (step is KeyFetchStep) {
+      final CloudResponse response;
+      try {
+        response = await _get(Uri.parse(step.uri), step.what);
+      } on Object {
+        _cache.settle(body: null);
+        rethrow;
       }
+      step = _cache.settle(body: response.bytes, cacheControl: response.headers['cache-control']);
     }
-    _log.warning(
-      'identity provider discovery refused',
-      fields: {
-        'provider': provider.name,
-        'reason':
-            'the issuer, the https key set or an RS256 or ES256 algorithm '
-            'is missing',
-      },
-    );
-    throw CloudUnavailable('the discovery of ${provider.name} is unusable');
+    switch (step) {
+      case KeyUnavailableStep(:final message, :final reason):
+        _log.warning('identity provider discovery refused', fields: {'provider': provider.name, 'reason': ?reason});
+        throw CloudUnavailable(message);
+      case KeyMalformedStep(:final message):
+        throw FormatException(message);
+      default:
+        return;
+    }
   }
 
   /// The answer of [uri], the [what] of [provider], read up to
@@ -220,18 +188,5 @@ final class ProviderKeySet {
     } on CloudException catch (error) {
       throw CloudUnavailable(error.message);
     }
-  }
-
-  /// Whether [uri] can be trusted to serve keys or a discovery document:
-  /// https, or http on this machine, where the tests serve theirs.
-  static bool isSecureAddress(Uri uri) =>
-      uri.scheme == 'https' || (uri.scheme == 'http' && (uri.host == 'localhost' || uri.host == '127.0.0.1'));
-
-  /// How long keys served with [cacheControl] stay trusted: its `max-age`,
-  /// an hour without one, between a minute and a day.
-  static Duration _maxAge(String? cacheControl) {
-    final match = RegExp(r'max-age=(\d+)').firstMatch(cacheControl ?? '');
-    final seconds = int.tryParse(match?[1] ?? '') ?? 3600;
-    return Duration(seconds: seconds.clamp(60, 86400));
   }
 }

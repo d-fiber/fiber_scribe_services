@@ -30,6 +30,7 @@
 import 'dart:typed_data';
 
 import 'package:engine/kit.dart';
+import 'package:meta/meta.dart';
 
 /// A private key on P-256 that signs with ECDSA and SHA-256, the ES256 of
 /// JSON Web Tokens.
@@ -68,6 +69,10 @@ final class Es256PrivateKey {
 
   /// The key, kept by the kit.
   final Es256Signer _signer;
+
+  /// The key as the kit holds it, for the tokens the kit signs with it.
+  @internal
+  Es256Signer get signer => _signer;
 
   /// The signature of [message], `r` then `s`, 32 bytes each.
   Uint8List sign(List<int> message) => _signer.sign(message);
