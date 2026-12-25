@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show TraceSpan;
 import 'package:fiber_scribe_services/process.dart';
 import 'package:test/test.dart';
 
@@ -115,5 +116,21 @@ void main() {
 
     expect(TraceContext.run(trace, () => TraceContext.current), same(trace));
     expect(TraceContext.current, isNull);
+  });
+
+  test('reads the span the engine opened', () {
+    const span = TraceSpan(
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      spanId: '00f067aa0ba902b7',
+      traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+      tracestate: 'a=1',
+    );
+
+    final trace = TraceContext.of(span);
+
+    expect(trace.traceId, span.traceId);
+    expect(trace.spanId, span.spanId);
+    expect(trace.traceparent, span.traceparent);
+    expect(trace.tracestate, 'a=1');
   });
 }

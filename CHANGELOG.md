@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.1.0
+
+- `TraceContext.of` wraps the `TraceSpan` the engine opened for a request it received: engine
+  v3.0.0 continues the `traceparent` behind trusted proxies, or starts a trace, before the request
+  reaches Dart. `TraceContext.continuing` and `TraceContext.start` stay for a request built in
+  memory.
+- Takes `fiber_observable` 3.0.4.
+
 ## 7.0.3
 
 - Tests only: the reconciliation tests on the Cloud Storage emulator no longer depend on the clock
