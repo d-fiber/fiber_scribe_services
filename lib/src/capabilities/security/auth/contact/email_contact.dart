@@ -128,8 +128,10 @@ final class EmailContact extends Contact {
 /// [raw] trimmed and in lower case, or null when it is not an email.
 ///
 /// The check is the shape every address has, a local part, an `@` and a
-/// domain with a dot, within the 254 characters SMTP allows; deciding
-/// whether the address receives mail is the job of the verification link.
+/// domain with a dot, within the 254 characters SMTP allows, and an address
+/// the mail can carry, so that a code sent to it never fails when the mail
+/// is built: `ada@example.com.` is refused; deciding whether the address
+/// receives mail is the job of the verification link.
 ///
 /// ```dart
 /// normalizeEmail(' Ada@Example.com '); // ada@example.com

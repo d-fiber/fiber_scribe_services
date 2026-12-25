@@ -101,7 +101,9 @@ final class AuthSettings {
   /// The settings in [environment].
   ///
   /// `SESSION_SECRET` and `TOKEN_SECRET` are required, of 32 characters at
-  /// least, and different. `SESSION_SECRET_PREVIOUS`, while a secret is
+  /// least once trimmed, and different; a value made of spaces only is
+  /// unset, as every variable of the environment, so it is reported as
+  /// required. `SESSION_SECRET_PREVIOUS`, while a secret is
   /// being replaced, has 32 characters at least and differs from both. `PUBLIC_URL` is required when `MAIL_URL` is set,
   /// since a reset link or a proof of email opens a page of the
   /// application. `GOOGLE_CLIENT_IDS` and `APPLE_CLIENT_IDS` are lists
