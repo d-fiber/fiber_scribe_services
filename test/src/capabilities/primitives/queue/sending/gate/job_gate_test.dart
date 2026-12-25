@@ -249,7 +249,6 @@ void main() {
     () async {
       const gate = UniqueGate('account 1', Duration(hours: 1));
       final departure = Departure(broker, PostgresDelayedJobs(broker), _keys);
-      addTearDown(departure.close);
       OutgoingJob job(String id) => OutgoingJob(
         id,
         Envelope(

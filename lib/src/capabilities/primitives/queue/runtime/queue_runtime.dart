@@ -237,7 +237,6 @@ final class QueueRuntime {
     await _delayed.stop();
     _outbox.close();
     _delayed.close();
-    _departure.close();
     await broker.close();
   }
 

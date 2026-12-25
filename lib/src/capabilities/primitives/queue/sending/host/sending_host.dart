@@ -28,9 +28,17 @@
 // in legal action.
 
 import 'package:engine/services.dart'
-    show DelayedDone, PostgresReactionSession, QueueSendingHost, QueueSendingLevel, QueueSendingLine, ValkeyDelayedSet;
+    show
+        DelayedDone,
+        PostgresReactionSession,
+        QueueDepartureHost,
+        QueueSendingHost,
+        QueueSendingLevel,
+        QueueSendingLine,
+        ValkeyDelayedSet;
 import 'package:meta/meta.dart';
 
+import '../../../../../clients/postgres/database/database.dart';
 import '../../../../../clients/postgres/database/open_pools.dart';
 import '../../../../../clients/valkey/valkey.dart';
 import '../../../../../process/logging/logger.dart';
@@ -39,8 +47,9 @@ import '../../../../storage/cache/drivers/valkey_cache_store.dart';
 import '../../brokers/broker.dart';
 
 /// What the engine asks of the services while it publishes the delayed
-/// jobs and relays the outbox: the broker, the locks of the unique jobs,
-/// the sorted set of Valkey, and the lines to log.
+/// jobs, relays the outbox and plans the jobs of a push: the broker, the
+/// locks of the unique jobs, the sorted set of Valkey, the statements of
+/// the delayed jobs, and the lines to log.
 ///
 /// The engine decides every turn, every wait and every line; this only
 /// does what only the services can do. `PostgresDelayedJobs`,
@@ -53,7 +62,7 @@ import '../../brokers/broker.dart';
 /// final sending = QueueSendingHandle(host, isDurable: false, prefix: '', turnTimeout: QueueOutbox.defaultTurnTimeout);
 /// ```
 @internal
-final class SendingHost implements QueueSendingHost {
+final class SendingHost implements QueueSendingHost, QueueDepartureHost {
   /// The host publishing to [_broker], and parking in, debouncing in and
   /// claiming from [set] when given.
   SendingHost(this._broker, {ValkeyDelayedSet? set}) : _set = set;
@@ -91,6 +100,11 @@ final class SendingHost implements QueueSendingHost {
   @override
   Future<void> debounce(String queue, String key, String body, String id, Duration quiet, Duration lease) =>
       _set!.debounce(queue, key, body, id: id, quiet: quiet, lease: lease);
+
+  @override
+  Future<void> execute(String sql, List<Object> parameters) async {
+    await Postgres.internalSql(sql, parameters);
+  }
 
   @override
   void log(QueueSendingLine line) {

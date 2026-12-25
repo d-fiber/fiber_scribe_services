@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/services.dart' show QueueSendingHandle;
+import 'package:engine/services.dart' show QueueDeparture;
 
 import '../addressing/queue_keys.dart';
 import '../brokers/broker.dart';
@@ -56,7 +56,12 @@ import 'outgoing_job.dart';
 final class Departure {
   /// The way out to [broker], parking delayed jobs in [delayed], with the
   /// keys of the gates named by [keys].
-  Departure(this.broker, this.delayed, this.keys);
+  Departure(this.broker, this.delayed, this.keys)
+    : _departure = QueueDeparture(
+        _hostOf(broker, delayed),
+        isDurable: delayed is PostgresDelayedJobs,
+        prefix: keys.prefix,
+      );
 
   /// The broker a job is published to.
   final Broker broker;
@@ -68,26 +73,22 @@ final class Departure {
   /// under which a unique gate takes its key.
   final QueueKeys keys;
 
+  /// The plan of the engine and the I/O of the services for the jobs of a
+  /// push.
+  final QueueDeparture _departure;
+
   /// A host publishing to [broker], parking in the sorted set of [delayed]
-  /// when it waits in Valkey: a job parked in Postgres never reaches it.
-  SendingHost get host => SendingHost(
+  /// when it waits in Valkey, and running the statements of the delayed
+  /// jobs of Postgres on the pool.
+  SendingHost get host => _hostOf(broker, delayed);
+
+  /// The host of [broker] and [delayed].
+  static SendingHost _hostOf(Broker broker, DelayedJobs delayed) => SendingHost(
     broker,
     set: switch (delayed) {
       final ValkeyDelayedJobs valkey => valkey.set,
       _ => null,
     },
-  );
-
-  /// The handle of the engine the jobs leave through, opened at its first
-  /// use.
-  QueueSendingHandle? _handle;
-
-  /// The handle of the engine, opened now when it is not.
-  QueueSendingHandle get _sending => _handle ??= QueueSendingHandle(
-    host,
-    isDurable: delayed is PostgresDelayedJobs,
-    prefix: keys.prefix,
-    turnTimeout: Duration.zero,
   );
 
   /// Sends [job] to [queue] after [delay], through its gate, or straight
@@ -100,12 +101,5 @@ final class Departure {
   /// A group in which a job fails throws the failure that came first, once
   /// the group is over, and the groups after it do not leave.
   Future<void> sendAll(String queue, List<OutgoingJob> jobs, Duration delay) =>
-      _sending.depart(queue, [for (final job in jobs) job.departing], delay: delay);
-
-  /// Lets go of what the engine keeps for the departures. A later [send]
-  /// opens it again.
-  void close() {
-    _handle?.close();
-    _handle = null;
-  }
+      _departure.send(queue, [for (final job in jobs) job.departing], delay: delay);
 }
