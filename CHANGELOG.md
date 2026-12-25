@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.1.1
+
+- An SMS is delivered by the rules of engine v3.1.0: the number held back outside `SMS_ALLOW`,
+  the marker `sms:sent:<id>` that keeps a retried message from reaching its number twice, what
+  each answer of the provider leaves behind and the lines of the log, the numbers masked, are
+  decided by the engine, read once, with one call per message as before. `SmsMessage` checks its
+  number and the length of its text, and `SmsCapability.open` and the opening the prefixes of
+  `SMS_ALLOW`, by the engine too. The public API and the behaviour are unchanged.
+
 ## 7.1.0
 
 - `TraceContext.of` wraps the `TraceSpan` the engine opened for a request it received: engine
