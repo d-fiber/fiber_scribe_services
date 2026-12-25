@@ -79,11 +79,13 @@ final class SignUp {
   /// the owner of a taken address receives the notice
   /// [AuthNoticeKind.accountExists], and the challenge answered names no
   /// code. Fields that JSON cannot write, or that take more than
-  /// [maxPendingFields] bytes, answer [SignInRefusal.invalidInput]. Throws a
-  /// [StateError] when no email can be sent.
+  /// [maxPendingFields] bytes, answer [SignInRefusal.invalidInput]. When no
+  /// email can be sent it answers [SignInRefusal.mailUnavailable], before
+  /// any limiter.
   ///
   /// An email or a password of the wrong form answers
-  /// [SignInRefusal.invalidInput], and a password found in a leak, in a
+  /// [SignInRefusal.invalidInput], an address the mail cannot carry, such
+  /// as `ada@example.com.`, included, and a password found in a leak, in a
   /// role that refuses them, [SignInRefusal.breachedPassword], whatever
   /// the address.
   Future<SignInResult> password({

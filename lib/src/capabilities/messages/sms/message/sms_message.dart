@@ -90,6 +90,9 @@ final class SmsMessage implements JsonModel {
   /// 153 characters each once a text is cut, ten of Unicode, of 67, far
   /// more than a code needs and far less than the 1600 a provider takes,
   /// so a text cannot run up a bill.
+  ///
+  /// Characters are counted in UTF-16 code units, as [String.length]
+  /// counts them and as a provider bills a Unicode text: `'🎉'` counts two.
   static const int maxLength = 640;
 
   /// The identifier of the message, in every log line of its delivery.

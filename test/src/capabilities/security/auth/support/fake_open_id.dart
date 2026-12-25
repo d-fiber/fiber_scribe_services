@@ -96,6 +96,10 @@ final class FakeOpenId {
   /// it.
   late String jwksUri = '$realIssuer/keys';
 
+  /// The body served in place of the document, such as an error page, or
+  /// null for the document itself.
+  String? discoveryBody;
+
   /// The algorithms the document announces for identity tokens.
   List<String> algorithms = const ['RS256', 'ES256'];
 
@@ -121,11 +125,12 @@ final class FakeOpenId {
       case '/realms/staff/.well-known/openid-configuration':
         discoveries++;
         response.write(
-          jsonEncode({
-            'issuer': issuer,
-            'jwks_uri': jwksUri,
-            'id_token_signing_alg_values_supported': algorithms,
-          }),
+          discoveryBody ??
+              jsonEncode({
+                'issuer': issuer,
+                'jwks_uri': jwksUri,
+                'id_token_signing_alg_values_supported': algorithms,
+              }),
         );
       case '/realms/staff/keys':
         keyFetches++;
