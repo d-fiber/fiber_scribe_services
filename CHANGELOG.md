@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.1.2
+
+- Takes `engine` 3.2.0, which adds the conditional read of a body to the kit, so that
+  `fiber_scribe_backend` takes it beside this package. Nothing changes for a project.
+
 ## 7.1.1
 
 - An SMS is delivered by the rules of engine v3.1.0: the number held back outside `SMS_ALLOW`,
