@@ -36,6 +36,17 @@ import 'package:fiber_scribe_services/src/capabilities/shared/realtime/transport
 import 'package:fiber_scribe_services/src/capabilities/shared/realtime/transport/realtime_transport.dart';
 import 'package:test/test.dart';
 
+/// Turns the event loop until [condition] holds, for five seconds at
+/// most: a renewal reaches the transport through the mailbox of the engine,
+/// whose answers come back as port messages after a number of turns no test
+/// can fix.
+Future<void> _until(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 final class _HeldBack implements RealtimeTransport {
   _HeldBack(this._inner);
 
@@ -166,7 +177,7 @@ void main() {
 
     final first = slow.renewNow();
     final second = slow.renewNow();
-    await pumpEventQueue();
+    await _until(() => held.holding.length >= 3);
 
     expect(
       held.holding,
