@@ -27,16 +27,12 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
-
-import 'package:engine/services.dart' show QueueSendingHandle;
+import 'package:engine/services.dart' show QueueSendingHandle, QueueStatement;
 
 import '../../../../../clients/postgres/database/database.dart';
 import '../../../../../process/policy/policy.dart';
-import '../../job/envelope.dart';
 import '../delayed/postgres_delayed_jobs.dart';
 import '../departure.dart';
-import '../host/sending_host.dart';
 import '../outgoing_job.dart';
 
 /// The jobs pushed inside a transaction, held in Postgres until it commits.
@@ -92,11 +88,7 @@ final class QueueOutbox {
 
   /// The handle of the engine, opened now when it is not.
   QueueSendingHandle get _sending => _handle ??= QueueSendingHandle(
-    SendingHost(
-      _departure.broker,
-      park: _departure.delayed.park,
-      debounce: _departure.delayed.debounce,
-    ),
+    _departure.host,
     isDurable: _departure.delayed is PostgresDelayedJobs,
     prefix: _departure.keys.prefix,
     turnTimeout: turnTimeout,
@@ -129,20 +121,8 @@ final class QueueOutbox {
     if (!Postgres.inTransaction) {
       throw StateError('The outbox is written inside a transaction.');
     }
-    await Postgres.internalSql(
-      'INSERT INTO __queue_outbox__ (queue, body, gate, due_at) '
-      r"SELECT $1::text, j.job->>'body', NULLIF(j.job->'gate', 'null'), "
-      r"clock_timestamp() + $3::bigint * interval '1 ms' "
-      r'FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS j(job, n) '
-      'ORDER BY j.n',
-      [
-        queue,
-        jsonEncode([
-          for (final job in jobs) {'body': job.body, 'gate': job.gate?.toJson()},
-        ]),
-        delay.inMilliseconds,
-      ],
-    );
+    final statement = QueueStatement.writeOutbox(queue, [for (final job in jobs) job.departing], delay: delay);
+    await Postgres.internalSql(statement.sql, statement.parameters);
     _written = true;
   }
 
@@ -151,17 +131,13 @@ final class QueueOutbox {
   ///
   /// It sees the rows committed, and those of the current transaction
   /// when there is one. A row is matched by the start of its body,
-  /// [Envelope.startOf], rather than by reading the body as JSON in
+  /// `Envelope.startOf`, rather than by reading the body as JSON in
   /// Postgres: `jsonb` and `json` both refuse the escape `\u0000`, which
   /// any job whose data holds a NUL character carries, and one such row
   /// would make every cancel of its queue fail.
   Future<bool> cancel(String queue, String id) async {
-    final rows = await Postgres.internalSql(
-      'DELETE FROM __queue_outbox__ '
-      r'WHERE queue = $1::text AND starts_with(body, $2::text) '
-      'RETURNING id',
-      [queue, Envelope.startOf(id)],
-    );
+    final statement = QueueStatement.cancelOutbox(queue, id);
+    final rows = await Postgres.internalSql(statement.sql, statement.parameters);
     return rows.isNotEmpty;
   }
 

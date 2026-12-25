@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show DepartingJob;
 import 'package:meta/meta.dart';
 
 import 'gate/job_gate.dart';
@@ -49,4 +50,7 @@ final class OutgoingJob {
 
   /// The gate of the job, or `null` when it leaves freely.
   final JobGate? gate;
+
+  /// This job as the engine sends it.
+  DepartingJob get departing => DepartingJob(body, gate: gate?.engineGate);
 }

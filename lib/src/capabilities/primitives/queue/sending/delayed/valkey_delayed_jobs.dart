@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:engine/services.dart' show QueueSendingHandle, ValkeyDelayedSet, ValkeyQueueKeys;
+import 'package:meta/meta.dart';
 
 import '../../../../../clients/valkey/connection/valkey_client.dart';
 import '../../addressing/queue_keys.dart';
@@ -84,6 +85,11 @@ final class ValkeyDelayedJobs implements DelayedJobs {
   /// language, one call per step.
   final ValkeyDelayedSet _set;
 
+  /// The delayed set, which the host of a departure or of the outbox
+  /// parks and debounces in.
+  @internal
+  ValkeyDelayedSet get set => _set;
+
   /// The broker a due job is published to.
   final Broker _broker;
 
@@ -101,27 +107,6 @@ final class ValkeyDelayedJobs implements DelayedJobs {
   @override
   Future<void> park(String queue, String body, Duration delay) =>
       _set.park(queue, body, id: Envelope.decode(body).id, delay: delay);
-
-  /// Parks [body] for [queue] for [quiet], removing the member the pointer
-  /// `{<prefix>q:delayed}:debounce:<queue>:<debounceKey>` names, and points
-  /// at the new one.
-  ///
-  /// The pointer lives for [quiet] and one more `DelayedJobs.lease`, so
-  /// that it still names a member being published.
-  @override
-  Future<void> debounce(
-    String queue,
-    String debounceKey,
-    String body,
-    Duration quiet,
-  ) => _set.debounce(
-    queue,
-    debounceKey,
-    body,
-    id: Envelope.decode(body).id,
-    quiet: quiet,
-    lease: DelayedJobs.lease,
-  );
 
   @override
   Future<bool> cancel(String id) => _set.cancel(id);
