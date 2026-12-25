@@ -29,6 +29,7 @@
 
 import 'dart:io';
 
+import 'package:engine/kit.dart' show readMacAddress;
 import 'package:meta/meta.dart';
 
 /// A network of a `cidr` column: an address and the count of its leading
@@ -119,16 +120,7 @@ extension type const MacAddress._(String value) implements String {
   /// colons, dashes or nothing.
   ///
   /// Throws a [FormatException] for any other text.
-  factory MacAddress.parse(String text) {
-    final digits = text.replaceAll(RegExp('[:-]'), '').toLowerCase();
-    if (!RegExp(r'^([0-9a-f]{12}|[0-9a-f]{16})$').hasMatch(digits)) {
-      throw FormatException('Not a network card address', text);
-    }
-    final bytes = [
-      for (var i = 0; i < digits.length; i += 2) digits.substring(i, i + 2),
-    ];
-    return MacAddress._(bytes.join(':'));
-  }
+  factory MacAddress.parse(String text) => MacAddress._(readMacAddress(text));
 }
 
 /// The address of an `inet` value, written without a mask.

@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show postgresHistoryReadSql;
 import 'package:engine/services.dart';
 
 import '../../database/database.dart';
@@ -52,8 +53,7 @@ Future<List<AuditEntry>> readHistory(
   int limit,
 ) async {
   final answer = await Postgres.plain(
-    'SELECT operation, actor, by_system, before, after, at FROM __audit__ '
-    r'WHERE table_name = $1 AND row_key = $2 ORDER BY id DESC LIMIT $3',
+    postgresHistoryReadSql,
     [table, '$key', limit],
     types: const [
       PostgresTypes.text,

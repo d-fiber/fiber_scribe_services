@@ -28,6 +28,7 @@
 // in legal action.
 
 import 'package:decimal/decimal.dart';
+import 'package:engine/kit.dart' show PostgresRangeKind, readPostgresRange;
 import 'package:meta/meta.dart';
 
 import 'json_codec.dart';
@@ -121,20 +122,20 @@ PgRange<Decimal> pgDecodeNumericRange(Object? value) => _decode(value, Decimal.p
 String pgEncodeNumericRange(PgRange<Decimal> value) => _encode(value, (bound) => bound.toString());
 
 /// The range of days of a `daterange` value, each at midnight UTC.
-PgRange<DateTime> pgDecodeDateRange(Object? value) => _decode(value, pgDecodeDate);
+PgRange<DateTime> pgDecodeDateRange(Object? value) => _decodeTimes(value, PostgresRangeKind.days);
 
 /// [value] as a `daterange` value.
 String pgEncodeDateRange(PgRange<DateTime> value) => _encode(value, pgEncodeDate);
 
 /// The range of a `tsrange` value, its times taken as UTC.
-PgRange<DateTime> pgDecodeTimestampRange(Object? value) => _decode(value, pgDecodeTimestamp);
+PgRange<DateTime> pgDecodeTimestampRange(Object? value) => _decodeTimes(value, PostgresRangeKind.timestamps);
 
 /// [value] as a `tsrange` value.
 String pgEncodeTimestampRange(PgRange<DateTime> value) => _encode(value, pgEncodeTimestamp);
 
 /// The range of a `tstzrange` value, in UTC whatever the time zone of the
 /// session that wrote it.
-PgRange<DateTime> pgDecodeTimestamptzRange(Object? value) => _decode(value, pgDecodeTimestamptz);
+PgRange<DateTime> pgDecodeTimestamptzRange(Object? value) => _decodeTimes(value, PostgresRangeKind.instants);
 
 /// [value] as a `tstzrange` value.
 String pgEncodeTimestamptzRange(PgRange<DateTime> value) => _encode(value, pgEncodeTimestamptz);
@@ -173,6 +174,20 @@ PgRange<T> _decode<T extends Object>(
     read(match[3]!),
     lowerInclusive: match[1] == '[',
     upperInclusive: match[4] == ']',
+  );
+}
+
+/// The range of days or of instants of [kind] Postgres writes as [value],
+/// read by the kit, its lower bound first.
+PgRange<DateTime> _decodeTimes(Object? value, PostgresRangeKind kind) {
+  final range = readPostgresRange(value! as String, kind: kind);
+  if (range.isEmpty) return const PgRange<DateTime>.empty();
+  final lower = range.lower;
+  return PgRange<DateTime>(
+    lower,
+    range.upper,
+    lowerInclusive: range.lowerInclusive,
+    upperInclusive: range.upperInclusive,
   );
 }
 

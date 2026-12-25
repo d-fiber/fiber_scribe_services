@@ -27,11 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show boundedName;
-
-/// One part of a name: a lowercase letter or an underscore, then up to 62
-/// lowercase letters, digits or underscores, the 63 bytes Postgres keeps.
-final RegExp _part = RegExp(r'^[a-z_][a-z0-9_]{0,62}$');
+import 'package:engine/kit.dart' show boundedName, isPostgresName, quotePostgresName;
 
 /// [name], once checked to be a column name: a lowercase identifier
 /// without a schema.
@@ -64,28 +60,25 @@ String columnName(String name) {
 ///
 /// [isValid] and [quote] check a name, [quote] wraps each part in double
 /// quotes, and [bounded] shortens a generated name to the 63 bytes Postgres
-/// keeps. A valid name comes back quoted, and any other throws:
+/// keeps; the kit of the engine does all three, so that every language
+/// accepts the same names. A valid name comes back quoted, and any other
+/// throws:
 ///
 /// ```dart
 /// SqlIdentifier.quote('billing.invoices'); // '"billing"."invoices"'
 /// SqlIdentifier.quote('Orders'); // throws an ArgumentError
 /// ```
 abstract final class SqlIdentifier {
-  /// Whether [name] is a name this package writes into SQL.
-  static bool isValid(String name) {
-    final parts = name.split('.');
-    return parts.length <= 2 && parts.every(_part.hasMatch);
-  }
+  /// Whether [name] is a name this package writes into SQL: one part, or a
+  /// schema and a name joined by a dot, each a lowercase letter or an
+  /// underscore, then up to 62 lowercase letters, digits or underscores,
+  /// the 63 bytes Postgres keeps.
+  static bool isValid(String name) => isPostgresName(name);
 
   /// [name] quoted for SQL, each part in double quotes.
   ///
   /// Throws an [ArgumentError] when [name] is not valid.
-  static String quote(String name) {
-    if (!isValid(name)) {
-      throw ArgumentError.value(name, 'name', 'is not a lower-case identifier');
-    }
-    return name.split('.').map((part) => '"$part"').join('.');
-  }
+  static String quote(String name) => quotePostgresName(name);
 
   /// [full] as a Postgres name: itself up to 63 bytes, cut otherwise with
   /// a hash of the whole kept, so that two long names stay apart.

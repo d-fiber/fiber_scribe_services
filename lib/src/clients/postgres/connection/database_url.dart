@@ -197,11 +197,7 @@ final class DatabaseUrl {
       user: address.user ?? '',
       password: address.password,
       target: TargetSession.parse(address.targetSession, variable: variable),
-      encryption: switch (address.sslMode) {
-        'disable' => PostgresEncryption.disable,
-        'require' => PostgresEncryption.require,
-        _ => PostgresEncryption.verifyFull,
-      },
+      encryption: address.encryption,
       certificateAuthority: certificateAuthority,
       maxConnections: address.pool,
       connectTimeout: address.connectTimeout,
