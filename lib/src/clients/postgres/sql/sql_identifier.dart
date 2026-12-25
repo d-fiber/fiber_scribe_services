@@ -27,7 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show boundedName, isPostgresName, quotePostgresName;
+import 'package:engine/kit.dart' show boundedName, quotePostgresName;
+
+/// One part of a name: a lowercase letter or an underscore, then up to 62
+/// lowercase letters, digits or underscores, the 63 bytes Postgres keeps.
+final RegExp _part = RegExp(r'^[a-z_][a-z0-9_]{0,62}$');
 
 /// [name], once checked to be a column name: a lowercase identifier
 /// without a schema.
@@ -60,8 +64,8 @@ String columnName(String name) {
 ///
 /// [isValid] and [quote] check a name, [quote] wraps each part in double
 /// quotes, and [bounded] shortens a generated name to the 63 bytes Postgres
-/// keeps; the kit of the engine does all three, so that every language
-/// accepts the same names. A valid name comes back quoted, and any other
+/// keeps; the kit of the engine quotes and shortens, so that every
+/// language writes the same names. A valid name comes back quoted, and any other
 /// throws:
 ///
 /// ```dart
@@ -73,7 +77,13 @@ abstract final class SqlIdentifier {
   /// schema and a name joined by a dot, each a lowercase letter or an
   /// underscore, then up to 62 lowercase letters, digits or underscores,
   /// the 63 bytes Postgres keeps.
-  static bool isValid(String name) => isPostgresName(name);
+  ///
+  /// It stays in Dart, the one check of a name this package makes outside
+  /// the kit, as a call to the kit costs more than the pattern.
+  static bool isValid(String name) {
+    final parts = name.split('.');
+    return parts.length <= 2 && parts.every(_part.hasMatch);
+  }
 
   /// [name] quoted for SQL, each part in double quotes.
   ///
