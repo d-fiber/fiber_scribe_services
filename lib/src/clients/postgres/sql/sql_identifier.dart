@@ -27,7 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show boundedName;
+import 'package:engine/kit.dart' show boundedName, quotePostgresName;
 
 /// One part of a name: a lowercase letter or an underscore, then up to 62
 /// lowercase letters, digits or underscores, the 63 bytes Postgres keeps.
@@ -64,14 +64,22 @@ String columnName(String name) {
 ///
 /// [isValid] and [quote] check a name, [quote] wraps each part in double
 /// quotes, and [bounded] shortens a generated name to the 63 bytes Postgres
-/// keeps. A valid name comes back quoted, and any other throws:
+/// keeps; the kit of the engine quotes and shortens, so that every
+/// language writes the same names. A valid name comes back quoted, and any other
+/// throws:
 ///
 /// ```dart
 /// SqlIdentifier.quote('billing.invoices'); // '"billing"."invoices"'
 /// SqlIdentifier.quote('Orders'); // throws an ArgumentError
 /// ```
 abstract final class SqlIdentifier {
-  /// Whether [name] is a name this package writes into SQL.
+  /// Whether [name] is a name this package writes into SQL: one part, or a
+  /// schema and a name joined by a dot, each a lowercase letter or an
+  /// underscore, then up to 62 lowercase letters, digits or underscores,
+  /// the 63 bytes Postgres keeps.
+  ///
+  /// It stays in Dart, the one check of a name this package makes outside
+  /// the kit, as a call to the kit costs more than the pattern.
   static bool isValid(String name) {
     final parts = name.split('.');
     return parts.length <= 2 && parts.every(_part.hasMatch);
@@ -80,12 +88,7 @@ abstract final class SqlIdentifier {
   /// [name] quoted for SQL, each part in double quotes.
   ///
   /// Throws an [ArgumentError] when [name] is not valid.
-  static String quote(String name) {
-    if (!isValid(name)) {
-      throw ArgumentError.value(name, 'name', 'is not a lower-case identifier');
-    }
-    return name.split('.').map((part) => '"$part"').join('.');
-  }
+  static String quote(String name) => quotePostgresName(name);
 
   /// [full] as a Postgres name: itself up to 63 bytes, cut otherwise with
   /// a hash of the whole kept, so that two long names stay apart.

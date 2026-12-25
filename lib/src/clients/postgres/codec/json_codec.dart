@@ -30,6 +30,15 @@
 import 'dart:typed_data';
 
 import 'package:decimal/decimal.dart';
+import 'package:engine/kit.dart'
+    show
+        readPostgresBytea,
+        readPostgresDate,
+        readPostgresInterval,
+        readPostgresTime,
+        readPostgresTimestamp,
+        readPostgresTimestamptz,
+        writePostgresBytea;
 import 'package:meta/meta.dart';
 
 /// A value of a `point` column.
@@ -105,14 +114,14 @@ Object pgEncodeFloat(double value) => value.isNaN
     : value;
 
 /// The `DateTime` of a `timestamptz` value, in UTC.
-DateTime pgDecodeTimestamptz(Object? value) => DateTime.parse(value! as String).toUtc();
+DateTime pgDecodeTimestamptz(Object? value) => readPostgresTimestamptz(value! as String);
 
 /// [value] as a `timestamptz` value, in UTC.
 String pgEncodeTimestamptz(DateTime value) => value.toUtc().toIso8601String();
 
 /// The `DateTime` of a `timestamp` value, which has no time zone and is
 /// taken as UTC.
-DateTime pgDecodeTimestamp(Object? value) => DateTime.parse('${value! as String}Z');
+DateTime pgDecodeTimestamp(Object? value) => readPostgresTimestamp(value! as String);
 
 /// [value] as a `timestamp` value, its UTC time without a zone.
 String pgEncodeTimestamp(DateTime value) {
@@ -130,35 +139,14 @@ Decimal pgDecodeNumeric(Object? value) => Decimal.parse(value! as String);
 String pgEncodeNumeric(Decimal value) => value.toString();
 
 /// The `DateTime` at midnight UTC of a `date` value, `2026-10-01`.
-DateTime pgDecodeDate(Object? value) => DateTime.parse('${value! as String}T00:00:00Z');
+DateTime pgDecodeDate(Object? value) => readPostgresDate(value! as String);
 
 /// The day of [value] in UTC, as a `date` value.
 String pgEncodeDate(DateTime value) => value.toUtc().toIso8601String().substring(0, 10);
 
 /// The `Duration` since midnight of a `time` value, `10:30:00.5`, moved to
 /// UTC when it carries an offset, `10:30:00+02`.
-Duration pgDecodeTime(Object? value) {
-  final text = value! as String;
-  final match = RegExp(
-    r'^(\d{2}):(\d{2}):(\d{2})(\.\d+)?([+-]\d{2})?(?::?(\d{2}))?$',
-  ).firstMatch(text);
-  if (match == null) throw FormatException('Not a time', text);
-  final fraction = match.group(4);
-  var time = Duration(
-    hours: int.parse(match.group(1)!),
-    minutes: int.parse(match.group(2)!),
-    seconds: int.parse(match.group(3)!),
-    microseconds: fraction == null ? 0 : (double.parse('0$fraction') * Duration.microsecondsPerSecond).round(),
-  );
-  if (match.group(5) case final hours?) {
-    final sign = hours.startsWith('-') ? -1 : 1;
-    time -= Duration(
-      hours: int.parse(hours.substring(1)) * sign,
-      minutes: int.parse(match.group(6) ?? '0') * sign,
-    );
-  }
-  return time;
-}
+Duration pgDecodeTime(Object? value) => readPostgresTime(value! as String);
 
 /// [value], a duration since midnight, as a `time` value, with `+00` when
 /// [withTimeZone].
@@ -178,50 +166,7 @@ String pgEncodeTime(Duration value, {bool withTimeZone = false}) {
 /// Throws a [FormatException] for an interval in months or years, which
 /// has no fixed length, and for any text it does not read entirely, rather
 /// than answer a duration that leaves part of it out.
-Duration pgDecodeInterval(Object? value) {
-  final text = value! as String;
-  final clock = RegExp(r'^(-?)(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$');
-  const units = {
-    'day': Duration.microsecondsPerDay,
-    'days': Duration.microsecondsPerDay,
-    'hour': Duration.microsecondsPerHour,
-    'hours': Duration.microsecondsPerHour,
-    'minute': Duration.microsecondsPerMinute,
-    'minutes': Duration.microsecondsPerMinute,
-    'second': Duration.microsecondsPerSecond,
-    'seconds': Duration.microsecondsPerSecond,
-  };
-  final tokens = text.split(' ').where((token) => token.isNotEmpty).toList();
-  var micros = 0;
-  for (var index = 0; index < tokens.length; index++) {
-    final token = tokens[index];
-    if (clock.firstMatch(token) case final match?) {
-      final part =
-          int.parse(match[2]!) * Duration.microsecondsPerHour +
-          int.parse(match[3]!) * Duration.microsecondsPerMinute +
-          (double.parse(match[4]!) * Duration.microsecondsPerSecond).round();
-      micros += match[1] == '-' ? -part : part;
-      continue;
-    }
-    final amount = num.tryParse(token);
-    final unit = index + 1 < tokens.length ? tokens[index + 1] : null;
-    if (amount == null || unit == null) {
-      throw FormatException('Not an interval', text);
-    }
-    final perUnit = units[unit];
-    if (perUnit == null) {
-      throw FormatException(
-        RegExp(r'^(years?|mons?|months?)$').hasMatch(unit)
-            ? 'An interval in months has no fixed length'
-            : 'Not an interval',
-        text,
-      );
-    }
-    micros += (amount * perUnit).round();
-    index++;
-  }
-  return Duration(microseconds: micros);
-}
+Duration pgDecodeInterval(Object? value) => readPostgresInterval(value! as String);
 
 /// [value] as an `interval` value, in seconds.
 ///
@@ -235,16 +180,7 @@ String pgEncodeInterval(Duration value) => '${value.inMicroseconds / Duration.mi
 
 /// The bytes of a `bytea` value, which `to_jsonb` writes as `\x` and
 /// hexadecimal.
-Uint8List pgDecodeBytea(Object? value) {
-  final text = value! as String;
-  if (!text.startsWith(r'\x') || text.length.isOdd) {
-    throw FormatException('Not a bytea', text);
-  }
-  return Uint8List.fromList([
-    for (var index = 2; index < text.length; index += 2) int.parse(text.substring(index, index + 2), radix: 16),
-  ]);
-}
+Uint8List pgDecodeBytea(Object? value) => readPostgresBytea(value! as String);
 
 /// [value] as a `bytea` value, `\x` and hexadecimal.
-String pgEncodeBytea(Uint8List value) =>
-    '\\x${[for (final byte in value) byte.toRadixString(16).padLeft(2, '0')].join()}';
+String pgEncodeBytea(Uint8List value) => writePostgresBytea(value);

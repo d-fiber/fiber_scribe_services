@@ -29,7 +29,8 @@
 
 import 'dart:async';
 
-import 'package:engine/kit.dart' show TableSchema, serializableRetry, sqlVerb;
+import 'package:engine/kit.dart'
+    show TableSchema, postgresEstimatedRowsSql, postgresRefreshSql, serializableRetry, sqlVerb;
 import 'package:engine/services.dart';
 import 'package:meta/meta.dart';
 
@@ -142,8 +143,7 @@ abstract final class Postgres {
   static Future<int> estimatedRows(System system, TableSchema schema) async {
     recordBypass(system, schema.name, 'SELECT reltuples');
     final answer = await plain(
-      'SELECT reltuples::bigint FROM pg_class '
-      r'WHERE oid = $1::regclass',
+      postgresEstimatedRowsSql,
       [SqlIdentifier.quote(schema.name)],
       types: const [PostgresTypes.text],
     );
@@ -163,10 +163,7 @@ abstract final class Postgres {
     if (!(view.view?.materialized ?? false)) {
       throw StateError('${view.name} is not a materialized view.');
     }
-    final concurrently = view.primaryKey.isNotEmpty;
-    final sql =
-        'REFRESH MATERIALIZED VIEW ${concurrently ? 'CONCURRENTLY ' : ''}'
-        '${SqlIdentifier.quote(view.name)}';
+    final sql = postgresRefreshSql(view.name, isConcurrent: view.primaryKey.isNotEmpty);
     recordBypass(system, view.name, sql);
     await execute(sql, const [], scope: RowScope.system());
   }

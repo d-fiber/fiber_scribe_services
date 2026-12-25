@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show postgresExpiryPurgeSql, postgresHistoryPurgeSql;
 import 'package:meta/meta.dart';
 
 import '../database/database.dart';
@@ -47,21 +48,22 @@ import '../sql/sql_identifier.dart';
 /// of the caller, every batch joins it instead. A table without `expires`
 /// nor `audited` is skipped and absent from the answer. The history is
 /// removed by the `at` of each change, the rows by their expiry column, both
-/// against the clock of Postgres.
+/// against the clock of Postgres. The kit of the engine writes both
+/// statements.
+///
+/// Throws an [ArgumentError] for a table, or a column of `expires`, whose
+/// name is not a lower-case identifier.
 Future<Map<String, int>> purgeExpiredRows(int batchSize) async {
   final removed = <String, int>{};
   for (final schema in Migrations.tables) {
-    final table = SqlIdentifier.quote(schema.name);
     if (schema.expiry case final expiry?) {
-      final column = expiry.column;
-      final after = expiry.after;
       removed[schema.name] = await _removeInBatches(
-        'DELETE FROM $table WHERE ctid = ANY(ARRAY(SELECT ctid FROM $table '
-        'WHERE ${SqlIdentifier.quote(column)} < now() - '
-        r"$1 * interval '1 second' LIMIT $2))",
-        [after.inSeconds, batchSize],
+        postgresExpiryPurgeSql(schema.name, expiry.column),
+        [expiry.after.inSeconds, batchSize],
         batchSize,
       );
+    } else {
+      SqlIdentifier.quote(schema.name);
     }
     if (schema.auditKeep case final keep?) {
       removed['__audit__:${schema.name}'] = await _removeInBatches(
@@ -75,7 +77,8 @@ Future<Map<String, int>> purgeExpiredRows(int batchSize) async {
 }
 
 /// The statement that removes at most `$2` changes of the history of the
-/// table `$3` older than `$1` seconds, by the clock of Postgres.
+/// table `$3` older than `$1` seconds, by the clock of Postgres, as the kit
+/// of the engine writes it.
 ///
 /// It reads them through the index of `__audit__` on the table and the
 /// time, `__audit_table_at__`, and in no order: a batch removes whichever
@@ -83,10 +86,7 @@ Future<Map<String, int>> purgeExpiredRows(int batchSize) async {
 /// the key of every change of every table to find the first old ones of
 /// one table, and a batch costs what the whole history weighs.
 @internal
-const String historyPurgeSql =
-    'DELETE FROM __audit__ WHERE id = ANY(ARRAY(SELECT id FROM __audit__ '
-    r"WHERE table_name = $3 AND at < now() - $1 * interval '1 second' "
-    r'LIMIT $2))';
+String get historyPurgeSql => postgresHistoryPurgeSql;
 
 /// Runs [sql] with [parameters], which remove at most [batchSize] rows,
 /// until it removes fewer, and answers how many it removed in all.
