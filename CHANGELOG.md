@@ -6,6 +6,14 @@
   v3.0.0 continues the `traceparent` behind trusted proxies, or starts a trace, before the request
   reaches Dart. `TraceContext.continuing` and `TraceContext.start` stay for a request built in
   memory.
+- Takes `fiber_observable` 3.0.4.
+
+## 7.0.3
+
+- Tests only: the reconciliation tests on the Cloud Storage emulator no longer depend on the clock
+  of the container agreeing with the clock of the test to the millisecond; a store whose clock runs
+  ahead, as in a Docker VM, made every object look newer than a cutoff of no grace. Nothing changes
+  for a project.
 
 ## 7.0.2
 
