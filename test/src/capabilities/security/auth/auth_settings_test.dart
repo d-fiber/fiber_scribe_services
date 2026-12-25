@@ -72,6 +72,25 @@ void main() {
     );
   });
 
+  test('reports a secret of spaces only as required, before its length, and counts a trimmed one', () {
+    // Arrange
+    final blank = Environment({'SESSION_SECRET': ' ' * 40, 'TOKEN_SECRET': _token});
+    final padded = Environment({'SESSION_SECRET': '  ${'x' * 31}  ', 'TOKEN_SECRET': _token});
+    Matcher saying(String words) => isA<ConfigurationError>().having(
+      (error) => error.toString(),
+      'message',
+      allOf(contains('SESSION_SECRET'), contains(words)),
+    );
+
+    // Act
+    void readBlank() => AuthSettings.from(blank);
+    void readPadded() => AuthSettings.from(padded);
+
+    // Assert
+    expect(readBlank, throwsA(saying('is required')));
+    expect(readPadded, throwsA(saying('32 characters at least')));
+  });
+
   test('refuses one secret used for both', () {
     expect(
       () => AuthSettings.from(

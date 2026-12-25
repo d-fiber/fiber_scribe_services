@@ -1,5 +1,32 @@
 # Changelog
 
+## 8.0.0
+
+Takes `engine` 4.0.0, which fixes old rules the move to Rust kept as they were. Public answers change:
+
+- A sign-in through an OpenID Connect provider whose discovery document is not UTF-8 JSON answers
+  `SignInRefusal.providerUnavailable` and logs `identity provider discovery refused` with its reason,
+  like any unusable document, rather than throwing a `FormatException`.
+- `SignUp.password` in a role that calls `requireVerifiedEmail`, while no email can be sent, answers
+  the new `SignInRefusal.mailUnavailable` before any limiter, rather than throwing a `StateError` once
+  the password was hashed. A `switch` over `SignInRefusal` needs the new case.
+- An address the mail cannot carry, such as `ada@example.com.` or `ada@exämple.com`, is refused with
+  `invalidInput` by a sign-up, a sign-in by code and a change of email, and a reset request for it sends
+  nothing, rather than failing with an `ArgumentError` when the mail is built. A sign-in by password
+  still reads such an address, so an account that holds one keeps signing in.
+- `DeadLetters.retryAll` and `purge` stop at the first job they already handled, as they said: the new
+  jobs after it in the same batch are left for the next call instead of being handled.
+- A provider's keys served with a `max-age` past 64 bits are kept a day, the longest bound, not an hour.
+  The algorithms a discovery document announces apply once its keys are kept: a key fetch that fails
+  leaves the algorithms of the keys still held.
+- An SMS refused for good leaves no `sms:sent:<id>` mark, so the same message pushed again is sent. A
+  cache store that throws an `Error` while the mark is read or written is logged and the message sent,
+  as one that throws an `Exception` already was, rather than failing the job. The reason of a mark that
+  cannot be read or written is masked in the log, as the words of a provider are. The length of a text
+  still counts UTF-16 code units, as a provider bills a Unicode text; `SmsMessage.maxLength` says so.
+- A blank `SESSION_SECRET` or `TOKEN_SECRET` is still reported as required, as every blank variable is
+  unset; a test now says so, and so does `AuthSettings.from`.
+
 ## 7.1.2
 
 - Takes `engine` 3.2.0, which adds the conditional read of a body to the kit, so that

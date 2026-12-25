@@ -155,6 +155,36 @@ void main() {
     expect((short as SignInRefused).reason, SignInRefusal.invalidInput);
   });
 
+  test('refuses an address the mail cannot carry before anything is created', () async {
+    // Arrange
+    const email = 'ada@example.com.';
+
+    // Act
+    final result = await asRequest(
+      () => user.signUp.password(email: email, password: 'a good password', device: freshDevice()),
+    );
+
+    // Assert
+    expect((result as SignInRefused).reason, SignInRefusal.invalidInput);
+    expect(await accountTable.where((o) => o.email.eq(email)).one(), isNull);
+    expect(sentMails(), isEmpty);
+  });
+
+  test('refuses a sign-up that proves the email first while the mail is closed', () async {
+    // Arrange
+    SmtpCapability.reset();
+    final email = freshEmail();
+
+    // Act
+    final result = await asRequest(
+      () => verified.signUp.password(email: email, password: 'a good password', device: freshDevice()),
+    );
+
+    // Assert
+    expect((result as SignInRefused).reason, SignInRefusal.mailUnavailable);
+    expect(await accountTable.where((o) => o.email.eq(email)).one(), isNull);
+  });
+
   test(
     'leaves no account behind when the project refuses the sign-up',
     () async {

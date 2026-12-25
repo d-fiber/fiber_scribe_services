@@ -62,6 +62,19 @@ final class _SilentSender implements SmsSender {
   void close() {}
 }
 
+/// A cache store that throws an [Error], not an [Exception], whose words
+/// repeat a number.
+final class _BrokenStore implements CacheStore {
+  @override
+  Future<String?> get(String key) async => throw StateError('store at +33612345678 broken');
+
+  @override
+  Future<void> set(String key, String value, Duration ttl) async => throw StateError('store at +33612345678 gone');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('${invocation.memberName}');
+}
+
 void main() {
   setUp(() => CacheStore.use(MemoryCacheStore()));
   tearDown(() => CacheStore.use(null));
@@ -148,6 +161,39 @@ void main() {
     await SmsCapability.deliver(SmsMessage(to: '+33612345678', text: 'Hi'));
     expect(lines.join(), isNot(contains('612345678')));
     expect(lines.join(), contains('+33*******78'));
+  });
+
+  test('leaves no marker after a refusal for good, so that nothing holds the message back', () async {
+    // Arrange
+    final store = MemoryCacheStore();
+    CacheStore.use(store);
+    SmsCapability.openWith(_Sender(const CloudRefusal(400, 'unreachable')));
+    final message = SmsMessage(to: '+33612345678', text: 'Hello');
+
+    // Act
+    await SmsCapability.deliver(message);
+
+    // Assert
+    expect(await store.get('sms:sent:${message.id}'), isNull);
+  });
+
+  test('sends through a store that throws an error, its words masked in the log', () async {
+    // Arrange
+    final lines = <String>[];
+    Logger.configure(sink: lines.add);
+    addTearDown(Logger.reset);
+    CacheStore.use(_BrokenStore());
+    final sender = _Sender(null);
+    SmsCapability.openWith(sender);
+    final message = SmsMessage(to: '+33612345678', text: 'Hello');
+
+    // Act
+    await SmsCapability.deliver(message);
+
+    // Assert
+    expect(sender.sent, [message]);
+    expect(lines.join(), isNot(contains('612345678')));
+    expect(lines.where((line) => line.contains('store at +33*******78')), hasLength(2));
   });
 
   test('gives a provider that is down back to the queue', () async {

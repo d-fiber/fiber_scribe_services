@@ -162,8 +162,6 @@ final class ProviderKeySet {
       case KeyUnavailableStep(:final message, :final reason):
         _log.warning('identity provider discovery refused', fields: {'provider': provider.name, 'reason': ?reason});
         throw CloudUnavailable(message);
-      case KeyMalformedStep(:final message):
-        throw FormatException(message);
       default:
         return;
     }

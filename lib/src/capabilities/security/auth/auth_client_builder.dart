@@ -134,8 +134,8 @@ final class AuthClientBuilder extends AuthClient {
   /// [AuthNoticeKind.accountExists] and the challenge answered opens
   /// nothing. No account ever holds an address its owner did not prove, so
   /// no one can take an address before its owner arrives. It needs the
-  /// mail: a sign-up of such a role throws a [StateError] when no email can
-  /// be sent.
+  /// mail: a sign-up of such a role answers `SignInRefusal.mailUnavailable`
+  /// when no email can be sent.
   ///
   /// Throws a [DuplicateDeclarationError] when given twice, and a
   /// [StateError] once the role is open.

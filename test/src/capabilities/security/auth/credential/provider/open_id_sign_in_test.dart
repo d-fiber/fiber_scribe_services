@@ -138,4 +138,16 @@ void main() {
       );
     },
   );
+
+  test('answers that the provider is unavailable when its discovery document is not JSON', () async {
+    // Arrange
+    provider.discoveryBody = '<html>maintenance</html>';
+
+    // Act
+    final result = await signIn(staff, 'staff-${Identifier.next()}');
+
+    // Assert
+    expect((result as SignInRefused).reason, SignInRefusal.providerUnavailable);
+    expect(provider.keyFetches, 0);
+  });
 }

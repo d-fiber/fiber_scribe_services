@@ -204,5 +204,13 @@ enum SignInRefusal {
 
   /// Google or Apple did not answer when its keys were fetched, so the
   /// identity token could not be checked; trying again later may work.
+  /// The same when the provider serves a discovery document that cannot be
+  /// read or used.
   providerUnavailable,
+
+  /// The role proves the email of a new account before it exists, and no
+  /// email can leave: the server needs its mail (`MAIL_URL`). Answered
+  /// before anything is counted; trying again only works once the mail is
+  /// open.
+  mailUnavailable,
 }
