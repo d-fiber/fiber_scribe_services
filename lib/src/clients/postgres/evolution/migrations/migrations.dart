@@ -29,18 +29,7 @@
 
 import 'dart:io';
 
-import 'package:engine/kit.dart'
-    show
-        MigrationEntry,
-        MigrationEntryKind,
-        MigrationFiles,
-        MigrationOrder,
-        MigrationOrderReading,
-        MigrationRefused,
-        MigrationVersion,
-        TableSchema,
-        readMigrationFiles,
-        readMigrationVersions;
+import 'package:engine/kit.dart' show TableSchema;
 import 'package:path/path.dart' as p;
 
 import '../../errors/migration_error.dart';
@@ -75,6 +64,13 @@ import 'migration.dart';
 /// await Postgres.migrate();
 /// ```
 abstract final class Migrations {
+  /// The name of a version folder, `v` then its number from 1, which
+  /// stays under a million so that it always parses.
+  static final _versionFolder = RegExp(r'^v([1-9][0-9]{0,5})$');
+
+  /// The suffix of a file whose statement runs outside a transaction.
+  static const _concurrentSuffix = '.concurrently.sql';
+
   /// What this class holds between calls, in one object, so that
   /// [reset] forgets all of it at once.
   static _Registered _state = _Registered();
@@ -168,63 +164,76 @@ abstract final class Migrations {
   /// ```
   static List<Migration> read(String folder) {
     final root = Directory(folder);
-    final isPresent = root.existsSync();
-    final entries = isPresent ? _entries(root) : const <MigrationEntry>[];
-    final order = _order(
-      readMigrationVersions(
-        folder: folder,
-        current: Directory.current.path,
-        separator: p.separator,
-        isPresent: isPresent,
-        entries: entries,
-      ),
-    );
-    final migrations = [for (final index in order.entries) _version(entries[index])];
-    if (order.missing case final missing?) throw MigrationError.folder(missing);
-    return migrations;
+    if (!root.existsSync()) {
+      throw MigrationError.folder(
+        'The migrations of the project live in $folder/, which is not in '
+        '${Directory.current.path}.',
+      );
+    }
+    final versions = <int, Directory>{};
+    for (final entry in _visibleEntries(root)) {
+      final number = _versionFolder.firstMatch(p.basename(entry.path))?[1];
+      if (entry is! Directory || number == null) {
+        throw MigrationError.folder(
+          '${entry.path} is not a version folder: $folder/ holds only the '
+          'folders v1, v2, v3 and so on.',
+        );
+      }
+      versions[int.parse(number)] = entry;
+    }
+    return [
+      for (var number = 1; number <= versions.length; number++)
+        _version(
+          versions[number] ??
+              (throw MigrationError.folder(
+                '${p.join(folder, 'v$number')} is missing: the versions '
+                'follow each other from v1, and none is ever removed.',
+              )),
+        ),
+    ];
   }
 
   /// The migration of the version folder [folder], named after it.
-  static Migration _version(MigrationEntry folder) {
-    final entries = _entries(Directory(folder.path));
-    final files = switch (readMigrationFiles(folder.path, entries: entries)) {
-      final MigrationFiles files => files,
-      MigrationRefused(:final message) => throw MigrationError.folder(message),
-    };
+  static Migration _version(Directory folder) {
+    final name = p.basename(folder.path);
+    final files = <File>[];
+    for (final entry in _visibleEntries(folder)) {
+      if (entry is! File || !entry.path.endsWith('.sql')) {
+        throw MigrationError.folder(
+          '${entry.path} is not a .sql file: a version folder holds only '
+          '.sql files.',
+        );
+      }
+      files.add(entry);
+    }
+    if (files.isEmpty) {
+      throw MigrationError.folder('${folder.path} holds no .sql file.');
+    }
+    files.sort((a, b) => a.path.compareTo(b.path));
     final texts = [
-      for (final index in files.entries)
-        if (File(entries[index].path).readAsStringSync().trimRight() case final text when text.isNotEmpty)
+      for (final file in files)
+        if (file.readAsStringSync().trimRight() case final text when text.trim().isNotEmpty)
           text
         else
-          throw MigrationError.folder('${entries[index].path} is empty.'),
+          throw MigrationError.folder('${file.path} is empty.'),
     ];
-    return switch (files.version) {
-      MigrationVersion(:final joint, isTransactional: true) => Migration(folder.name, texts.join(joint)),
-      MigrationVersion(:final joint) => Migration.concurrently(folder.name, texts.join(joint)),
-      MigrationRefused(:final message) => throw MigrationError.folder(message),
-    };
+    final concurrent = files.where(
+      (file) => file.path.endsWith(_concurrentSuffix),
+    );
+    if (concurrent.isEmpty) return Migration(name, texts.join('\n;\n'));
+    if (files.length > 1) {
+      throw MigrationError.folder(
+        '${concurrent.first.path} runs outside a transaction, so it is the '
+        'only file of its folder: move it to a version of its own.',
+      );
+    }
+    return Migration.concurrently(name, texts.single);
   }
 
-  /// The order of the versions [reading] gives, or the error that refuses
-  /// the folder.
-  static MigrationOrder _order(MigrationOrderReading reading) => switch (reading) {
-    final MigrationOrder order => order,
-    MigrationRefused(:final message) => throw MigrationError.folder(message),
-  };
-
-  /// The entries of [folder], links left as links.
-  static List<MigrationEntry> _entries(Directory folder) => [
-    for (final entry in folder.listSync(followLinks: false))
-      MigrationEntry(
-        path: entry.path,
-        name: p.basename(entry.path),
-        kind: switch (entry) {
-          File() => MigrationEntryKind.file,
-          Directory() => MigrationEntryKind.folder,
-          _ => MigrationEntryKind.link,
-        },
-      ),
-  ];
+  /// The entries of [folder] whose name does not start with a dot, links
+  /// left as links.
+  static Iterable<FileSystemEntity> _visibleEntries(Directory folder) =>
+      folder.listSync(followLinks: false).where((entry) => !p.basename(entry.path).startsWith('.'));
 
   /// Forgets every registration, for tests.
   ///

@@ -27,8 +27,9 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/kit.dart' show differenceFormat, readDifferences;
 import 'package:meta/meta.dart';
+
+import '../schema_difference.dart';
 
 /// The draft of the next migration, written from the differences
 /// `Postgres.differences` names between the models and the database.
@@ -54,14 +55,17 @@ final class MigrationDraft {
   /// The draft of [differences], each `- what:` then its SQL, if any, as
   /// `Postgres.differences` answers them.
   factory MigrationDraft.of(List<String> differences) {
-    final read = readDifferences(differences);
-    return MigrationDraft._(
-      [for (final difference in read) ?difference.sql],
-      [
-        for (final difference in read)
-          if (difference.sql == null) difference.what,
-      ],
-    );
+    final sql = <String>[];
+    final notes = <String>[];
+    for (final text in differences) {
+      switch (SchemaDifference.parse(text)) {
+        case SchemaDifference(sql: final closing?):
+          sql.add(closing);
+        case SchemaDifference(:final what):
+          notes.add(what);
+      }
+    }
+    return MigrationDraft._(sql, notes);
   }
 
   /// A draft of [sql] and [notes], already split by [MigrationDraft.of].
@@ -89,8 +93,5 @@ final class MigrationDraft {
   /// ]).file;
   /// // 'ALTER TABLE orders ADD COLUMN note text;\n'
   /// ```
-  String get file {
-    final format = differenceFormat;
-    return '${sql.join(format.line)}${format.end}';
-  }
+  String get file => '${sql.join('\n')}\n';
 }
