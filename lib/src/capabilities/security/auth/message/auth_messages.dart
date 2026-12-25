@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../types/scope/request_scope.dart';
 import '../../../messages/sms/sms_capability.dart';
 import '../../../messages/smtp/address/mail_address.dart';
@@ -164,10 +166,9 @@ final class AuthMessages {
   /// The page of the application that spends [secret] for [purpose], or
   /// null for a code or without an address.
   Uri? _linkOf(TokenPurpose purpose, String secret) {
-    final page = purpose.linkPage;
     final base = appUrl;
-    if (page == null || base == null) return null;
-    final path = base.path.endsWith('/') ? base.path : '${base.path}/';
-    return base.replace(path: '$path$page', fragment: 'token=$secret');
+    if (base == null) return null;
+    final link = kit.authLink(purpose.name, basePath: base.path, secret: secret);
+    return link == null ? null : base.replace(path: link.path, fragment: link.fragment);
   }
 }
