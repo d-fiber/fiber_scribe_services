@@ -32,7 +32,7 @@ import 'package:engine/kit.dart' as kit;
 import '../auth_client.dart';
 import '../contact/contact.dart';
 import '../device/device_proof.dart';
-import '../sign_up/sign_up.dart';
+import 'pending_sign_up.dart';
 import 'sign_in_result.dart';
 import 'sign_in_steps.dart';
 
@@ -58,7 +58,7 @@ Future<SignInResult> sendCode(
   DeviceProof device,
   Map<String, Object?> fields,
 ) async {
-  final payload = SignUp.pendingSignUp(null, fields);
+  final payload = pendingSignUp(null, fields);
   final entry = kit.SignInEntry.sendCode(
     contact == Contact.phone ? kit.SignInContact.phone : kit.SignInContact.email,
     address: contact.normalize(role, raw),

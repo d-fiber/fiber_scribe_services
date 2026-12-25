@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.1
+
+- The sign-up by password runs in the `SignIn` machine of engine v2.1.0, as the sign-ins do: the
+  order of its checks (the form, the limiters of the caller then of the address, the admission, a
+  leaked password, the hash, then the proof of the email first or the creation) and its outcomes are
+  decided by the engine; the server only does what each step says. Answers, limiters, rows, emails
+  and notices are unchanged.
+- How a device stands (trusted, unknown, impersonated) and the token of a new trust come from the
+  engine, as do the keys and the buckets of the limiters of `auth`, the page and the `#token=`
+  fragment of its links, and the length of its secrets.
+- `Contact.outdatedByChange`, which nothing read, is gone.
+
 ## 7.0.0
 
 - Breaking: no public type is a record any more; each is a small named class (`engine-v2.0.0`).

@@ -118,10 +118,6 @@ sealed class Contact {
   /// changed.
   AuthNoticeKind get changeNotice;
 
-  /// The tokens sent to the old address, which a change of address makes
-  /// pointless since they prove an address the account no longer holds.
-  Set<TokenPurpose> get outdatedByChange;
-
   /// [raw] as this contact stores it, or null when it is not an address
   /// of this contact that [role] accepts.
   String? normalize(AuthClient role, String raw);
