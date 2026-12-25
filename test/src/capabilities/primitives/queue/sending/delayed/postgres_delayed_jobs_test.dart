@@ -30,7 +30,11 @@
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/addressing/queue_keys.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/job/envelope.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/delayed_jobs.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/postgres_delayed_jobs.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/departure.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/gate/job_gate.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/outgoing_job.dart';
 import 'package:fiber_scribe_services/testing.dart';
 
 import '../../../../../support/clients.dart';
@@ -38,6 +42,14 @@ import '../../support/environment.dart';
 import '../../support/jobs.dart';
 
 const QueueKeys _keys = QueueKeys('');
+
+/// Parks [body] for [queue] for [quiet] in place of the job of [key], the
+/// way a debounced push outside a transaction does, through the engine.
+Future<void> _debounce(DelayedJobs delayed, String queue, String key, String body, Duration quiet) async {
+  final departure = Departure(MemoryBroker(), delayed, _keys);
+  addTearDown(departure.close);
+  await departure.send(queue, OutgoingJob(Envelope.decode(body).id, body, DebounceGate(key, quiet)), Duration.zero);
+}
 
 const System _system = System.trusted('postgres delayed jobs test');
 
@@ -110,7 +122,8 @@ final class _BurstDuringPublish implements Broker {
 
   @override
   Future<void> publish(String queue, String body) async {
-    await delayed.debounce(
+    await _debounce(
+      delayed,
       queue,
       'doc',
       _job('newer'),
@@ -246,14 +259,16 @@ void main() {
 
     test('keeps one row per debounce key, carrying the last push', () async {
       for (final id in ['first', 'second', 'third']) {
-        await delayed.debounce(
+        await _debounce(
+          delayed,
           queue,
           'doc',
           _job(id),
           const Duration(hours: 1),
         );
       }
-      await delayed.debounce(
+      await _debounce(
+        delayed,
         queue,
         'other',
         _job('apart'),
@@ -269,7 +284,7 @@ void main() {
       final burst = _BurstDuringPublish(broker);
       final publishing = PostgresDelayedJobs(burst);
       burst.delayed = publishing;
-      await publishing.debounce(queue, 'doc', _job('older'), Duration.zero);
+      await _debounce(publishing, queue, 'doc', _job('older'), Duration.zero);
       expect(await publishing.promote(), 1);
       expect(broker.bodies(queue), [_job('older')]);
       expect(await _waitingIds(), ['newer']);

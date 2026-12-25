@@ -27,17 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show QueueJobGate, queueGateKeyRefusal;
 import 'package:meta/meta.dart';
-
-import '../../../../../clients/valkey/valkey.dart';
-import '../../../../../process/logging/logger.dart';
-import '../../../../storage/cache/drivers/valkey_cache_store.dart';
-import '../departure.dart';
-import '../outgoing_job.dart';
-
-/// The logger of the queue package, whose lines carry `queue` as their
-/// subject.
-const Logger _log = Logger('queue');
 
 /// A rule a job passes when it leaves for the broker, and that may hold it
 /// back.
@@ -51,37 +42,20 @@ const Logger _log = Logger('queue');
 /// [UniqueGate] lets one job per key through within its span, and
 /// [DebounceGate] holds a job for a quiet span and replaces it with the
 /// next one of the same key. A gate is applied where the job really
-/// departs, at push outside a transaction and at relay inside one; the
-/// outbox stores it next to the job, as [toJson] writes it. The class is
-/// sealed, so [JobGate.fromJson] reads back every kind.
+/// departs, at push outside a transaction and at relay inside one, both in
+/// the engine, which also writes it next to the job in the outbox.
 ///
 /// `QueueClient.unique` and `QueueClient.debounce` give each job its gate, and a
-/// `Departure` passes the job through it.
+/// `Departure` hands the job and its [engineGate] to the engine.
 ///
 /// ```dart
 /// const gate = UniqueGate('account-42', Duration(hours: 1));
-/// await gate.pass('reminders', OutgoingJob(id, body, gate), Duration.zero,
-///     departure);
+/// gate.engineGate.isDebounce; // false
 /// ```
 @immutable
 sealed class JobGate {
   /// A gate on [key], holding it for [span], built by a subclass.
   const JobGate(this.key, this.span);
-
-  /// The gate [json] describes, as [toJson] wrote it.
-  ///
-  /// Throws a [FormatException] for anything else.
-  factory JobGate.fromJson(Map<String, Object?> json) => switch (json) {
-    {'unique': final String key, 'ms': final int ms} => UniqueGate(
-      key,
-      Duration(milliseconds: ms),
-    ),
-    {'debounce': final String key, 'ms': final int ms} => DebounceGate(
-      key,
-      Duration(milliseconds: ms),
-    ),
-    _ => throw const FormatException('not a job gate'),
-  };
 
   /// The longest key a project may give a gate, so that no job makes the
   /// keys of Valkey grow at will.
@@ -94,17 +68,8 @@ sealed class JobGate {
   /// How long the gate holds its key.
   final Duration span;
 
-  /// This gate as the outbox stores it.
-  Map<String, Object?> toJson();
-
-  /// Sends [job] to [queue] through this gate, out by [departure] after
-  /// [delay] when it lets it through.
-  Future<void> pass(
-    String queue,
-    OutgoingJob job,
-    Duration delay,
-    Departure departure,
-  );
+  /// This gate as the engine applies it.
+  QueueJobGate get engineGate;
 
   /// The [key] given, once checked to be 1 to [maxKeyLength] characters
   /// without a NUL character.
@@ -113,8 +78,8 @@ sealed class JobGate {
   /// outbox row nor in the `debounce_key` of a delayed job: a key with one
   /// would fail inside the database with an error naming neither the key
   /// nor the queue, in a transaction and for every debounce, while the
-  /// same push outside a transaction would pass. It is refused here, the
-  /// same way on every path.
+  /// same push outside a transaction would pass. The engine refuses it
+  /// here, the same way on every path.
   ///
   /// Throws an [ArgumentError] when [key] is empty, longer than
   /// [maxKeyLength], or holds U+0000.
@@ -124,15 +89,8 @@ sealed class JobGate {
   /// JobGate.checked('a\u0000b'); // throws an ArgumentError
   /// ```
   static String checked(String key) {
-    if (key.isEmpty || key.length > maxKeyLength) {
-      throw ArgumentError.value(
-        key,
-        'key',
-        'must be 1 to $maxKeyLength characters',
-      );
-    }
-    if (key.contains('\u0000')) {
-      throw ArgumentError.value(key, 'key', 'holds a NUL character');
+    if (queueGateKeyRefusal(key) case final refusal?) {
+      throw ArgumentError.value(key, 'key', refusal);
     }
     return key;
   }
@@ -140,100 +98,29 @@ sealed class JobGate {
 
 /// A gate that lets one job per [key] through within [span], and drops the
 /// others.
+///
+/// The engine takes the Valkey key `<prefix>q:unique:<queue>:<key>` for
+/// [span] under the identifier of the job, through the lock of the cache
+/// store, so that a job sent again by a relay turn that rolled back is let
+/// through again while any other job of the key is dropped, with a log
+/// line. The key expires on its own once the job left, and is freed only
+/// when the departure throws, so that the push tried again is not dropped
+/// as a duplicate of a job that never left.
 final class UniqueGate extends JobGate {
   /// A gate holding [key] for [span] once a job went through.
   const UniqueGate(super.key, super.span);
 
   @override
-  Map<String, Object?> toJson() => {'unique': key, 'ms': span.inMilliseconds};
-
-  /// Takes the Valkey key `<prefix>q:unique:<queue>:<key>` for [span] if it
-  /// is free, and sends [job]; drops it, with a log line, if another job
-  /// holds it.
-  ///
-  /// The prefix is that of `QUEUE_URL`, through `Departure.keys`, so that
-  /// two environments sharing one Valkey never drop each other's jobs.
-  ///
-  /// The key is a lock of the Valkey cache store, taken by
-  /// `ValkeyCacheStore.claimOrKeep` under the identifier of [job]: a key
-  /// that already holds this identifier lets the job through again. The
-  /// relay of the outbox may send a job a second time, when the turn that
-  /// sent it rolled back after the job left, and the job must not then be
-  /// dropped as the duplicate of itself; any other job of the key still is.
-  ///
-  /// Once the job has left, the key expires on its own and is never
-  /// released early: a job that fails in its handler or goes to the
-  /// dead-letter queue does not open the gate before [span], and a gate is
-  /// never stuck for good. A departure that throws, a broker or a Valkey
-  /// out of reach, frees the key before the error goes on to the caller, so
-  /// that the push tried again, with an identifier of its own, is not
-  /// dropped as a duplicate of a job that never left.
-  ///
-  /// ```dart
-  /// await gate.pass('reminders', job, Duration.zero, departure);
-  /// ```
-  @override
-  Future<void> pass(
-    String queue,
-    OutgoingJob job,
-    Duration delay,
-    Departure departure,
-  ) async {
-    final locks = ValkeyCacheStore(Valkey.client);
-    final gateKey = departure.keys.unique(queue, key);
-    if (!await locks.claimOrKeep(gateKey, job.id, span)) {
-      _log.info('duplicate job dropped', fields: {'queue': queue});
-      return;
-    }
-    try {
-      await departure.leave(queue, job.body, delay);
-    } on Object {
-      await _release(locks, queue, gateKey, job.id);
-      rethrow;
-    }
-  }
-
-  /// Deletes [gateKey] of [queue] from [locks] if it still holds [token],
-  /// so that a job never frees a key another one took after it expired.
-  ///
-  /// A release that fails is logged and left to the expiry of the key, so
-  /// that the caller sees the error of the departure rather than this one.
-  Future<void> _release(
-    ValkeyCacheStore locks,
-    String queue,
-    String gateKey,
-    String token,
-  ) async {
-    try {
-      await locks.release(gateKey, token);
-    } on Object catch (error) {
-      _log.warning(
-        'unique key of a failed job not freed, held until it expires',
-        fields: {'queue': queue, 'reason': '$error'},
-      );
-    }
-  }
+  QueueJobGate get engineGate => QueueJobGate.unique(key, span: span);
 }
 
 /// A gate that holds a job for [span] of quiet, and replaces it with the
-/// next job of the same [key] pushed meanwhile.
+/// next job of the same [key] pushed meanwhile; the delay of the push is
+/// ignored, since [span] is the delay.
 final class DebounceGate extends JobGate {
   /// A gate waiting [span] after the last job of [key].
   const DebounceGate(super.key, super.span);
 
   @override
-  Map<String, Object?> toJson() => {
-    'debounce': key,
-    'ms': span.inMilliseconds,
-  };
-
-  /// Parks [job] for [span], removing the job of [key] still parked; the
-  /// push [delay] is ignored, since [span] is the delay.
-  @override
-  Future<void> pass(
-    String queue,
-    OutgoingJob job,
-    Duration delay,
-    Departure departure,
-  ) => departure.delayed.debounce(queue, key, job.body, span);
+  QueueJobGate get engineGate => QueueJobGate.debounce(key, span: span);
 }

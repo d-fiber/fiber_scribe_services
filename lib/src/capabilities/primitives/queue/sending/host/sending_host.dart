@@ -38,20 +38,15 @@ import '../../../../shared/failure_log.dart';
 import '../../../../storage/cache/drivers/valkey_cache_store.dart';
 import '../../brokers/broker.dart';
 
-/// Parks [body] for [queue] for [delay].
-typedef ParkJob = Future<void> Function(String queue, String body, Duration delay);
-
-/// Parks [body] for [queue] for [quiet] in place of the job of [key].
-typedef DebounceJob = Future<void> Function(String queue, String key, String body, Duration quiet);
-
 /// What the engine asks of the services while it publishes the delayed
 /// jobs and relays the outbox: the broker, the locks of the unique jobs,
 /// the sorted set of Valkey, and the lines to log.
 ///
 /// The engine decides every turn, every wait and every line; this only
 /// does what only the services can do. `PostgresDelayedJobs`,
-/// `ValkeyDelayedJobs` and `QueueOutbox` each build one for their
-/// `QueueSendingHandle`.
+/// `ValkeyDelayedJobs`, `QueueOutbox` and `Departure` each build one for
+/// their `QueueSendingHandle`. A job parked or debounced in Postgres never
+/// reaches the host: the engine writes it on the session.
 ///
 /// ```dart
 /// final host = SendingHost(broker, set: delayedSet);
@@ -59,21 +54,12 @@ typedef DebounceJob = Future<void> Function(String queue, String key, String bod
 /// ```
 @internal
 final class SendingHost implements QueueSendingHost {
-  /// The host publishing to [_broker], parking by [park] and [debounce]
-  /// and claiming from [set] when given.
-  SendingHost(this._broker, {ParkJob? park, DebounceJob? debounce, ValkeyDelayedSet? set})
-    : _park = park,
-      _debounce = debounce,
-      _set = set;
+  /// The host publishing to [_broker], and parking in, debouncing in and
+  /// claiming from [set] when given.
+  SendingHost(this._broker, {ValkeyDelayedSet? set}) : _set = set;
 
   /// The broker a job is published to.
   final Broker _broker;
-
-  /// How the relay of the outbox parks a delayed job in Valkey.
-  final ParkJob? _park;
-
-  /// How the relay of the outbox debounces a job in Valkey.
-  final DebounceJob? _debounce;
 
   /// The sorted set of Valkey the delayed jobs wait in.
   final ValkeyDelayedSet? _set;
@@ -99,11 +85,12 @@ final class SendingHost implements QueueSendingHost {
       _set!.remove([for (var index = 0; index < members.length; index++) DelayedDone(members[index], id: ids[index])]);
 
   @override
-  Future<void> park(String queue, String body, String id, Duration delay) => _park!(queue, body, delay);
+  Future<void> park(String queue, String body, String id, Duration delay) =>
+      _set!.park(queue, body, id: id, delay: delay);
 
   @override
   Future<void> debounce(String queue, String key, String body, String id, Duration quiet, Duration lease) =>
-      _debounce!(queue, key, body, quiet);
+      _set!.debounce(queue, key, body, id: id, quiet: quiet, lease: lease);
 
   @override
   void log(QueueSendingLine line) {

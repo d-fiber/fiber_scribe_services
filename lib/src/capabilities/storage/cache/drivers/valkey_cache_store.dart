@@ -27,53 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show ValkeyStoreLocks, isValkeyStorePrefix;
+
 import '../../../../clients/valkey/connection/valkey_client.dart';
 import '../../../shared/whole_seconds.dart';
 import '../cache_store.dart';
-
-/// The Lua script that deletes the lock at `KEYS[1]` only while it still
-/// holds the token `ARGV[1]`, and returns 1 when it did, 0 otherwise.
-const String _release = '''
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-  return redis.call("DEL", KEYS[1])
-end
-return 0''';
-
-/// The Lua script that sets the lease of the lock at `KEYS[1]` to `ARGV[2]`
-/// milliseconds only while it still holds the token `ARGV[1]`, and returns 1
-/// when it did, 0 otherwise.
-const String _extend = '''
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-  return redis.call("PEXPIRE", KEYS[1], ARGV[2])
-end
-return 0''';
-
-/// The Lua script that, only while the lock at `KEYS[2]` holds the token
-/// `ARGV[1]`, writes `ARGV[2]` at `KEYS[1]` for `ARGV[3]` seconds and
-/// deletes the lock, and returns 1 when it did, 0 otherwise.
-const String _releaseAfter = '''
-if redis.call("GET", KEYS[2]) == ARGV[1] then
-  redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
-  redis.call("DEL", KEYS[2])
-  return 1
-end
-return 0''';
-
-/// The Lua script that sets the lock at `KEYS[1]` to the token `ARGV[1]`
-/// for `ARGV[2]` milliseconds when it is free, and returns 1 when it did or
-/// when the lock already holds that token, 0 otherwise.
-const String _claimOrKeep = '''
-if redis.call("SET", KEYS[1], ARGV[1], "NX", "PX", ARGV[2]) then
-  return 1
-end
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-  return 1
-end
-return 0''';
-
-/// The prefixes a store accepts: at most 16 lowercase letters, digits or
-/// dashes, the shape of the `prefix` of `QUEUE_URL`.
-final RegExp _prefixShape = RegExp(r'^[a-z0-9-]{0,16}$');
 
 /// The [CacheStore] of the server, on Valkey.
 ///
@@ -104,8 +62,8 @@ final class ValkeyCacheStore implements CacheStore {
   ///
   /// Throws an [ArgumentError] for a [prefix] longer than 16 characters or
   /// with anything but lowercase letters, digits or dashes.
-  ValkeyCacheStore(this._client, {this.prefix = ''}) {
-    if (!_prefixShape.hasMatch(prefix)) {
+  ValkeyCacheStore(this._client, {this.prefix = ''}) : _locks = ValkeyStoreLocks(_client, prefix: prefix) {
+    if (!isValkeyStorePrefix(prefix)) {
       throw ArgumentError.value(
         prefix,
         'prefix',
@@ -119,6 +77,9 @@ final class ValkeyCacheStore implements CacheStore {
 
   /// What every key of this store starts with in Valkey, empty for none.
   final String prefix;
+
+  /// The locks of this store, whose commands and scripts the engine sends.
+  final ValkeyStoreLocks _locks;
 
   /// The key [key] names in Valkey, with [prefix] in front.
   String _named(String key) => '$prefix$key';
@@ -148,26 +109,11 @@ final class ValkeyCacheStore implements CacheStore {
     for (final entry in entries) ['SET', _named(entry.key), entry.value, 'EX', entry.ttl.wholeSeconds],
   ]);
 
-  /// Runs [_releaseAfter], one script, so that nothing removes the lock
-  /// between its check and the write, and a miss costs three round trips
-  /// rather than four.
+  /// Runs one script, so that nothing removes the lock between its check
+  /// and the write, and a miss costs three round trips rather than four.
   @override
-  Future<bool> releaseAfter(CacheWrite write, String key, String token) async {
-    final entryKey = write.key;
-    final value = write.value;
-    final ttl = write.ttl;
-    return await _client.command([
-          'EVAL',
-          _releaseAfter,
-          2,
-          _named(entryKey),
-          _named(key),
-          token,
-          value,
-          ttl.wholeSeconds,
-        ]) ==
-        1;
-  }
+  Future<bool> releaseAfter(CacheWrite write, String key, String token) =>
+      _locks.releaseAfter(key, token, entry: write.key, value: write.value, ttl: write.ttl);
 
   /// Sends one `UNLINK` per key, pipelined and in the order of [keys], for
   /// the reason [getMany] gives: the cache removes the lock of a key right
@@ -182,16 +128,7 @@ final class ValkeyCacheStore implements CacheStore {
   }
 
   @override
-  Future<bool> claim(String key, String token, Duration hold) async =>
-      await _client.command([
-        'SET',
-        _named(key),
-        token,
-        'NX',
-        'PX',
-        hold.inMilliseconds,
-      ]) ==
-      'OK';
+  Future<bool> claim(String key, String token, Duration hold) => _locks.claim(key, token, hold: hold);
 
   /// Takes the lock at [key] for [hold] under [token] when it is free, and
   /// answers true as well when [token] already holds it, without changing
@@ -208,30 +145,11 @@ final class ValkeyCacheStore implements CacheStore {
   /// await store.claimOrKeep('q:unique:reminders:42', jobId, hold); // true
   /// await store.claimOrKeep('q:unique:reminders:42', otherId, hold); // false
   /// ```
-  Future<bool> claimOrKeep(String key, String token, Duration hold) async =>
-      await _client.command([
-        'EVAL',
-        _claimOrKeep,
-        1,
-        _named(key),
-        token,
-        hold.inMilliseconds,
-      ]) ==
-      1;
+  Future<bool> claimOrKeep(String key, String token, Duration hold) => _locks.claimOrKeep(key, token, hold: hold);
 
   @override
-  Future<bool> release(String key, String token) async =>
-      await _client.command(['EVAL', _release, 1, _named(key), token]) == 1;
+  Future<bool> release(String key, String token) => _locks.release(key, token);
 
   @override
-  Future<bool> extend(String key, String token, Duration hold) async =>
-      await _client.command([
-        'EVAL',
-        _extend,
-        1,
-        _named(key),
-        token,
-        hold.inMilliseconds,
-      ]) ==
-      1;
+  Future<bool> extend(String key, String token, Duration hold) => _locks.extend(key, token, hold: hold);
 }

@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show DeadSweep, queueDeadTake;
 import 'package:meta/meta.dart';
 
 import '../../../../process/logging/logger.dart';
@@ -86,10 +87,8 @@ final class DeadLetters<T extends JsonModel> {
     int? max,
     Duration hold = const Duration(minutes: 1),
   }) async {
-    final count = max ?? maxTake;
-    if (count < 1 || count > maxTake) {
-      throw ArgumentError.value(count, 'max', 'must be from 1 to $maxTake');
-    }
+    final take = queueDeadTake(max);
+    final count = take.count ?? (throw ArgumentError.value(max, 'max', take.refusal));
     final messages = await QueueCapability.broker.receive(
       _queue.deadLetterName,
       max: count,
@@ -132,18 +131,20 @@ final class DeadLetters<T extends JsonModel> {
   /// envelope; one taken again is left to the end of its hold.
   Future<int> _each(Future<bool> Function(DeadJob<T> dead) act) async {
     var acted = 0;
-    final seen = <String>{};
-    var again = false;
-    while (!again) {
-      final batch = await take();
-      if (batch.isEmpty) break;
-      for (final dead in batch) {
-        if (!seen.add(dead.id?.value ?? dead.body)) {
-          again = true;
-        } else if (await act(dead)) {
-          acted++;
+    final sweep = DeadSweep();
+    try {
+      var isMore = true;
+      while (isMore) {
+        final batch = await take();
+        if (batch.isEmpty) break;
+        final verdict = sweep.next([for (final dead in batch) dead.id?.value ?? dead.body]);
+        for (var index = 0; index < batch.length; index++) {
+          if (verdict.acts[index] && await act(batch[index])) acted++;
         }
+        isMore = verdict.isMore;
       }
+    } finally {
+      sweep.close();
     }
     if (acted > 0) {
       _log.info(

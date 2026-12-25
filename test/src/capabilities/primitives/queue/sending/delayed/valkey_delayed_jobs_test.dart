@@ -32,7 +32,11 @@ import 'dart:convert';
 import 'package:fiber_scribe_services/fiber_scribe_services.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/addressing/queue_keys.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/job/envelope.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/delayed_jobs.dart';
 import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/delayed/valkey_delayed_jobs.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/departure.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/gate/job_gate.dart';
+import 'package:fiber_scribe_services/src/capabilities/primitives/queue/sending/outgoing_job.dart';
 import 'package:fiber_scribe_services/src/clients/valkey/connection/valkey_url.dart';
 import 'package:fiber_scribe_services/testing.dart';
 
@@ -40,6 +44,14 @@ import '../../../../../support/clients.dart';
 import '../../support/environment.dart';
 
 const QueueKeys _keys = QueueKeys('');
+
+/// Parks [body] for [queue] for [quiet] in place of the job of [key], the
+/// way a debounced push outside a transaction does, through the engine.
+Future<void> _debounce(DelayedJobs delayed, String queue, String key, String body, Duration quiet) async {
+  final departure = Departure(MemoryBroker(), delayed, _keys);
+  addTearDown(departure.close);
+  await departure.send(queue, OutgoingJob(Envelope.decode(body).id, body, DebounceGate(key, quiet)), Duration.zero);
+}
 
 final class _FailingBroker implements Broker {
   @override
@@ -184,13 +196,15 @@ void main() {
   test(
     'cancels the job a debounce replaced, never the one that replaced it',
     () async {
-      await delayed.debounce(
+      await _debounce(
+        delayed,
         queue,
         'doc',
         _job('first'),
         const Duration(hours: 1),
       );
-      await delayed.debounce(
+      await _debounce(
+        delayed,
         queue,
         'doc',
         _job('second'),
