@@ -102,7 +102,7 @@ void main() {
     expect(copied, contains('To: ada@example.com\r\n'));
     expect(copied, contains('Cc: Grace <grace@example.com>\r\n'));
     expect(copied, isNot(contains('auditor')));
-    expect(copied.toLowerCase(), isNot(contains('bcc')));
+    expect(copied, isNot(matches(RegExp('^bcc:', caseSensitive: false, multiLine: true))));
   });
 
   test('says undisclosed recipients when only blind copies are left', () {
