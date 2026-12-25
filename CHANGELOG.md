@@ -27,6 +27,15 @@ Takes `engine` 4.0.0, which fixes old rules the move to Rust kept as they were. 
 - A blank `SESSION_SECRET` or `TOKEN_SECRET` is still reported as required, as every blank variable is
   unset; a test now says so, and so does `AuthSettings.from`.
 
+## 7.1.3
+
+- Tests only. The test of the presence board that renews every topic at once waits for the three
+  holds with a bound of five seconds rather than a fixed number of turns of the event loop; a
+  renewal goes through the mailbox of the engine, whose answers come back as port messages, and a
+  loaded runner saw none of them yet. The test of a message with copies looks for a `Bcc` header
+  line rather than the letters `bcc`, which a random `Message-ID` can hold. Nothing changes for a
+  project.
+
 ## 7.1.2
 
 - Takes `engine` 3.2.0, which adds the conditional read of a body to the kit, so that
