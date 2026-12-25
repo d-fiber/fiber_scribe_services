@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' show DifferenceText, differenceFormat, readDifferences;
 import 'package:meta/meta.dart';
 
 /// One difference between a model and the database: what differs, and the
@@ -63,14 +64,13 @@ final class SchemaDifference {
   ///
   /// A text without the line break after a colon is a note; a leading
   /// `- ` is dropped either way.
-  factory SchemaDifference.parse(String text) {
-    final colon = text.indexOf(':\n');
-    final what = text.startsWith('- ')
-        ? text.substring(2, colon < 0 ? null : colon)
-        : text.substring(0, colon < 0 ? null : colon);
-    if (colon < 0) return SchemaDifference.note(what);
-    return SchemaDifference(what, text.substring(colon + 2).trim());
-  }
+  factory SchemaDifference.parse(String text) => SchemaDifference._read(readDifferences([text]).single);
+
+  /// The difference [read] from its text.
+  factory SchemaDifference._read(DifferenceText read) => switch (read) {
+    DifferenceText(:final what, sql: final closing?) => SchemaDifference(what, closing),
+    DifferenceText(:final what) => SchemaDifference.note(what),
+  };
 
   /// What differs, in words, such as `orders.note does not exist`.
   final String what;
@@ -79,7 +79,10 @@ final class SchemaDifference {
   final String? sql;
 
   @override
-  String toString() => sql == null ? '- $what' : '- $what:\n$sql';
+  String toString() {
+    final format = differenceFormat;
+    return sql == null ? '${format.prefix}$what' : '${format.prefix}$what${format.closing}$sql';
+  }
 
   @override
   bool operator ==(Object other) => other is SchemaDifference && other.what == what && other.sql == sql;
