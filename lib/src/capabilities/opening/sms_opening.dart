@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
 import '../messages/sms/sms_capability.dart';
@@ -53,14 +54,9 @@ final class SmsOpening implements Capability {
   Future<void> open(CapabilityOpening opening) async {
     final environment = opening.environment;
     final url = environment.get<String>('SMS_URL');
-    final allow = [
-      for (final prefix in environment.get<List<String>>(
-        'SMS_ALLOW',
-        fallback: const [],
-      ))
-        if (prefix.trim().isNotEmpty) prefix.trim(),
-    ];
-    SmsCapability.open(url, allow: allow.isEmpty ? null : allow);
+    final allow = kit.readSmsAllow(environment.get<List<String>>('SMS_ALLOW', fallback: const []), isTrimmed: true);
+    if (!allow.isValid) throw SmsCapability.invalidAllow();
+    SmsCapability.open(url, allow: allow.prefixes);
     opening.addQueue(SmsCapability.queue);
   }
 

@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
 import '../../../../types/errors/programming_error.dart';
@@ -59,15 +60,13 @@ final class SmsMessage implements JsonModel {
     this.template,
     String? id,
   }) : id = id ?? Identifier.next() {
-    if (normalizePhone(to) != to) {
-      throw ArgumentError.value(maskPhone(to), 'to', 'must be in form E.164');
-    }
-    if (text.isEmpty || text.length > maxLength) {
-      throw ArgumentError.value(
-        text.length,
-        'text',
-        'must be 1 to $maxLength characters',
-      );
+    switch (kit.checkSms(to: to, text: text)) {
+      case kit.SmsVerdict.valid:
+        return;
+      case kit.SmsVerdict.number:
+        throw ArgumentError.value(maskPhone(to), 'to', 'must be in form E.164');
+      case kit.SmsVerdict.text:
+        throw ArgumentError.value(text.length, 'text', 'must be 1 to $maxLength characters');
     }
   }
 

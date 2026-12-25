@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
 import '../../../clients/cloud/http/cloud_exception.dart';
@@ -145,20 +146,19 @@ abstract final class SmsCapability {
   /// `DATABASE_ENCRYPTION_KEYS` when it is not set or malformed, so a
   /// server never queues a code in clear.
   static void open(String url, {List<String>? allow}) {
-    for (final prefix in allow ?? const <String>[]) {
-      if (!RegExp(r'^\+\d{1,14}$').hasMatch(prefix)) {
-        throw ConfigurationError.invalid(
-          'SMS_ALLOW',
-          'prefixes of numbers, such as +33612',
-        );
-      }
-    }
+    if (allow != null && !kit.readSmsAllow(allow, isTrimmed: false).isValid) throw invalidAllow();
     openWith(
       SmsUrl.sender(url),
       allow: allow,
       seal: JobSeal.fromEnvironment(),
     );
   }
+
+  /// The [ConfigurationError] of a prefix of `SMS_ALLOW` that is not `+`
+  /// and digits.
+  @internal
+  static ConfigurationError invalidAllow() =>
+      ConfigurationError.invalid('SMS_ALLOW', 'prefixes of numbers, such as +33612');
 
   /// Opens [sender], which tests pass directly, texting only the numbers
   /// that start with one of [allow] when given, and sealing the messages
@@ -236,94 +236,74 @@ abstract final class SmsCapability {
   @internal
   static Future<void> deliver(SmsMessage message) async {
     final sender = _state.sender ?? (throw BindingError('sms', 'SmsCapability.open'));
-    final fields = {
-      'id': message.id,
-      'template': ?message.template,
-      'to': maskPhone(message.to),
-    };
-    final allowed = _state.allowed;
-    if (allowed != null && !allowed.any(message.to.startsWith)) {
-      _log.info('held back, outside SMS_ALLOW', fields: fields);
-      return;
-    }
-    if (await _wasSent(message, fields)) return;
-    try {
-      await sender
-          .send(message)
-          .timeout(
-            _state.limit,
-            onTimeout: () => throw const CloudTimeout('the provider did not answer in time'),
-          );
-      _log.info('sent', fields: fields);
-    } on CloudRefusal catch (refusal) {
-      _log.warning(
-        'refused',
-        fields: {
-          ...fields,
-          'status': refusal.status,
-          'reason': _masked(refusal.message),
-        },
-      );
-    } on CloudUnavailable catch (failure) {
-      _log.warning(
-        'not sent, tried again',
-        fields: {
-          ...fields,
-          'reason': _masked(failure.message),
-        },
-      );
-      rethrow;
-    }
-    await _markSent(message, fields);
-  }
-
-  /// Whether the mark of [message] says the provider already took it,
-  /// which is logged with [fields]; false when the store cannot answer.
-  static Future<bool> _wasSent(
-    SmsMessage message,
-    Map<String, Object?> fields,
-  ) async {
-    try {
-      if (await CacheStore.current.get(_sentKey(message)) == null) {
-        return false;
+    final delivery = kit.SmsDelivery(
+      id: message.id,
+      to: message.to,
+      template: message.template,
+      allowed: _state.allowed,
+    );
+    var answer = const kit.SmsDeliveryAnswer.nothing();
+    CloudUnavailable? failure;
+    StackTrace? failedAt;
+    while (true) {
+      switch (delivery.next(answer)) {
+        case kit.SmsDeliveryReadMarker(:final key):
+          answer = await _readMarker(key);
+        case final kit.SmsDeliveryLog line:
+          _write(line);
+          answer = const kit.SmsDeliveryAnswer.nothing();
+        case kit.SmsDeliverySend():
+          try {
+            await sender
+                .send(message)
+                .timeout(
+                  _state.limit,
+                  onTimeout: () => throw const CloudTimeout('the provider did not answer in time'),
+                );
+            answer = const kit.SmsDeliveryAnswer.sent();
+          } on CloudRefusal catch (refusal) {
+            answer = kit.SmsDeliveryAnswer.refused(refusal.message, status: refusal.status);
+          } on CloudUnavailable catch (unavailable, stackTrace) {
+            failure = unavailable;
+            failedAt = stackTrace;
+            answer = kit.SmsDeliveryAnswer.unavailable(unavailable.message);
+          }
+        case kit.SmsDeliveryWriteMarker(:final key, :final lifetime):
+          answer = await _writeMarker(key, lifetime);
+        case kit.SmsDeliveryEnd(:final isRethrown):
+          if (isRethrown) Error.throwWithStackTrace(failure!, failedAt!);
+          return;
       }
-    } on Exception catch (error) {
-      _log.warning(
-        'sent marker not read, the message is sent',
-        fields: {...fields, 'reason': '$error'},
-      );
-      return false;
     }
-    _log.info('already sent, not sent again', fields: fields);
-    return true;
   }
 
-  /// Marks [message] as taken by the provider, and logs with [fields]
-  /// rather than throws when the store fails: throwing would make the
-  /// queue send it a second time.
-  static Future<void> _markSent(
-    SmsMessage message,
-    Map<String, Object?> fields,
-  ) async {
+  /// Whether the marker [key] of a message the provider took is in the
+  /// cache store.
+  static Future<kit.SmsDeliveryAnswer> _readMarker(String key) async {
     try {
-      await CacheStore.current.set(_sentKey(message), '1', sentLifetime);
+      return await CacheStore.current.get(key) == null
+          ? const kit.SmsDeliveryAnswer.missing()
+          : const kit.SmsDeliveryAnswer.found();
     } on Exception catch (error) {
-      _log.warning(
-        'sent marker not written, a retry may send the message again',
-        fields: {...fields, 'reason': '$error'},
-      );
+      return kit.SmsDeliveryAnswer.failed('$error');
     }
   }
 
-  /// The key of the mark of [message].
-  static String _sentKey(SmsMessage message) => 'sms:sent:${message.id}';
+  /// Writes the marker [key] for [lifetime], answering how it went.
+  static Future<kit.SmsDeliveryAnswer> _writeMarker(String key, Duration lifetime) async {
+    try {
+      await CacheStore.current.set(key, '1', lifetime);
+      return const kit.SmsDeliveryAnswer.nothing();
+    } on Exception catch (error) {
+      return kit.SmsDeliveryAnswer.failed('$error');
+    }
+  }
 
-  /// [reason], the answer of a provider, with every number in it masked,
-  /// since a provider sometimes repeats the number it refused.
-  static String _masked(String reason) => reason.replaceAllMapped(
-    RegExp(r'\+?\d{7,15}'),
-    (match) => maskPhone(match[0]!),
-  );
+  /// Writes [line] to the journal of the SMS.
+  static void _write(kit.SmsDeliveryLog line) => switch (line.level) {
+    kit.SmsDeliveryLevel.info => _log.info(line.message, fields: line.fields),
+    kit.SmsDeliveryLevel.warning => _log.warning(line.message, fields: line.fields),
+  };
 
   /// Whether a message sent now goes somewhere: the SMS are open, or a
   /// test called [fake].
