@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.1.0
+
+- `TraceContext.of` wraps the `TraceSpan` the engine opened for a request it received: engine
+  v3.0.0 continues the `traceparent` behind trusted proxies, or starts a trace, before the request
+  reaches Dart. `TraceContext.continuing` and `TraceContext.start` stay for a request built in
+  memory.
+
 ## 7.0.1
 
 - The sign-up by password runs in the `SignIn` machine of engine v2.1.0, as the sign-ins do: the

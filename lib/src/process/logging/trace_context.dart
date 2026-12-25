@@ -70,6 +70,18 @@ final class TraceContext {
   /// The server of `fiber_scribe_backend` reads it; a project does not.
   factory TraceContext.start() => TraceContext._(TraceSpan.start());
 
+  /// The trace of [span], the one the engine opened for a request it
+  /// received (`RequestHead.trace`): it continued the trace its trusted
+  /// proxies passed on, or started a new one, with the rules of
+  /// [continuing] and [TraceContext.start].
+  ///
+  /// ```dart
+  /// final trace = TraceContext.of(head.trace!);
+  /// ```
+  ///
+  /// The server of `fiber_scribe_backend` reads it; a project does not.
+  factory TraceContext.of(TraceSpan span) => TraceContext._(span);
+
   /// A new span of this server in the trace [traceparent] names, carrying
   /// [tracestate] on, or null when [traceparent] is not a header the W3C
   /// Trace Context accepts.
