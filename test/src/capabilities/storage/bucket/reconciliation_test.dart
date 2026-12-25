@@ -37,6 +37,12 @@ import 'package:fiber_scribe_services/testing.dart';
 import '../../../support/clients.dart';
 import 'support/environment.dart';
 
+/// A grace that makes every object written so far old enough, even when
+/// the clock of the store runs ahead of this process: a container in a VM
+/// drifts by tens of milliseconds, so a grace of zero right after an
+/// upload would see the object as newer than the cutoff.
+const Duration _now = Duration(seconds: -1);
+
 final Uint8List _pdf = Uint8List.fromList(ascii.encode('%PDF-1.7 body'));
 
 BucketClientBuilder _contracts() => BucketClientBuilder('contracts')
@@ -101,11 +107,11 @@ void _reconciliation(
 
       final private = await BucketCapability.reconcile(
         Visibility.private,
-        grace: Duration.zero,
+        grace: _now,
       );
       final public = await BucketCapability.reconcile(
         Visibility.public,
-        grace: Duration.zero,
+        grace: _now,
       );
 
       expect(private.orphans, ['contracts/stray']);
@@ -127,7 +133,7 @@ void _reconciliation(
       await _putStray('contracts/kept', Visibility.public);
       final private = await BucketCapability.reconcile(
         Visibility.private,
-        grace: Duration.zero,
+        grace: _now,
       );
       await _contracts().upload(_pdf, ['late'], filename: 'c.pdf');
 
@@ -193,7 +199,7 @@ void _reconciliation(
 
       final step = await BucketCapability.reconcile(
         Visibility.private,
-        grace: Duration.zero,
+        grace: _now,
       );
 
       expect(step.missing, ['contracts/lost']);
@@ -215,7 +221,7 @@ void _reconciliation(
           Visibility.private,
           after: after,
           limit: 2,
-          grace: Duration.zero,
+          grace: _now,
         );
         orphans.addAll(step.orphans);
         stops.add(step.next);
@@ -288,7 +294,7 @@ void _reconciliation(
         for (var run = 0; run < 2; run++)
           BucketCapability.reconcile(
             Visibility.private,
-            grace: Duration.zero,
+            grace: _now,
           ),
       ]);
 
