@@ -1,6 +1,6 @@
 name: fiber_scribe_services
 description: The services of a scribe project and the capabilities they read, the database, the cache, the queues, the crons, the stored files, the mail, the SMS, the accounts and the realtime families, with the doubles their tests use.
-version: 8.0.0
+version: 8.1.0
 publish_to: none
 
 environment:
@@ -12,7 +12,7 @@ dependencies:
     git:
       url: https://github.com/d-fiber/fiber_scribe.git
       path: engine
-      ref: engine-v4.0.0
+      ref: engine-v4.1.0
   fiber_observable: ^3.0.4
   meta: ^1.19.0
   path: ^1.9.1

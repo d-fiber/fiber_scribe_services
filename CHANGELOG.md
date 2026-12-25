@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.1.0
+
+- Takes `engine` 4.1.0. The values of a row are read by the engine, one call per value: `timestamptz`,
+  `timestamp`, `date`, `time`, `interval`, `bytea` and the `daterange`, `tsrange` and `tstzrange`
+  ranges, and `MacAddress.parse`; `pgEncodeBytea` writes through it too. Reading a row of these types
+  is about 44% faster. `point`, integer and numeric ranges, floats, `numeric`, `inet` and `cidr`, and
+  every other encode stay in Dart, where they are faster than a call.
+- The engine writes the statements of upkeep: the purge of expired rows and of the history, the read
+  of the history of a row, `estimatedRows` and the refresh of a materialized view; `SqlIdentifier.quote`
+  quotes through it, and the encryption of a database address comes from its `sslmode` as the engine
+  reads it.
+- The public API and the behaviour are unchanged, refusals included.
+
 ## 8.0.0
 
 Takes `engine` 4.0.0, which fixes old rules the move to Rust kept as they were. Public answers change:
