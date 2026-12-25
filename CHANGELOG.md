@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.1.2
+
+- Tests only: the test of the presence board that renews every topic at once waits for the three
+  holds with a bound of five seconds rather than a fixed number of turns of the event loop; a
+  renewal goes through the mailbox of the engine, whose answers come back as port messages, and a
+  loaded runner saw none of them yet. Nothing changes for a project.
+
 ## 7.1.1
 
 - An SMS is delivered by the rules of engine v3.1.0: the number held back outside `SMS_ALLOW`,
