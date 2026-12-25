@@ -47,8 +47,11 @@ const QueueKeys _keys = QueueKeys('');
 /// way a debounced push outside a transaction does, through the engine.
 Future<void> _debounce(DelayedJobs delayed, String queue, String key, String body, Duration quiet) async {
   final departure = Departure(MemoryBroker(), delayed, _keys);
-  addTearDown(departure.close);
-  await departure.send(queue, OutgoingJob(Envelope.decode(body).id, body, DebounceGate(key, quiet)), Duration.zero);
+  try {
+    await departure.send(queue, OutgoingJob(Envelope.decode(body).id, body, DebounceGate(key, quiet)), Duration.zero);
+  } finally {
+    departure.close();
+  }
 }
 
 const System _system = System.trusted('postgres delayed jobs test');
