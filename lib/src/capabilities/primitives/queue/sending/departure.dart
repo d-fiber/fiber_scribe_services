@@ -27,33 +27,41 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/services.dart' show QueueDeparture;
+
 import '../addressing/queue_keys.dart';
 import '../brokers/broker.dart';
 import 'delayed/delayed_jobs.dart';
+import 'delayed/postgres_delayed_jobs.dart';
+import 'delayed/valkey_delayed_jobs.dart';
+import 'host/sending_host.dart';
 import 'outgoing_job.dart';
 
-/// The way out of a job: through its gate, then to the broker, or to the
-/// delayed jobs for its delay.
+/// The way out of the jobs of a push outside a transaction: through their
+/// gate, then to the broker, or to the delayed jobs for their delay.
 ///
-/// A job leaves from three places, a push outside a transaction, the relay
-/// of the outbox once a transaction commits, and a gate that let it
-/// through. All three must apply the same rule, a delay waits in [delayed]
-/// and the rest goes to the broker, or a job would behave differently by
-/// where it was pushed from.
+/// A job leaves from two places, a push outside a transaction and the
+/// relay of the outbox once a transaction commits. Both must apply the
+/// same rule, a gate first, then a delay that waits in [delayed] and the
+/// rest to the broker, or a job would behave differently by where it was
+/// pushed from: the engine applies it for both, and this hands it the jobs
+/// of a push.
 ///
-/// [send] hands the job to its gate when it has one, and [leave] sends it
-/// on without a gate; a gate calls [leave] once it lets the job through,
-/// and names its own Valkey keys by [keys].
-///
-/// `QueueRuntime.open` builds one, and the outbox and the gates share it.
+/// `QueueRuntime.open` builds one, and the outbox reads its [broker],
+/// [delayed] and [keys].
 ///
 /// ```dart
-/// await departure.send('receipts', OutgoingJob(id, body, gate), Duration.zero);
+/// await departure.sendAll('receipts', [OutgoingJob(id, body, gate)], Duration.zero);
 /// ```
 final class Departure {
   /// The way out to [broker], parking delayed jobs in [delayed], with the
   /// keys of the gates named by [keys].
-  const Departure(this.broker, this.delayed, this.keys);
+  Departure(this.broker, this.delayed, this.keys)
+    : _departure = QueueDeparture(
+        _hostOf(broker, delayed),
+        isDurable: delayed is PostgresDelayedJobs,
+        prefix: keys.prefix,
+      );
 
   /// The broker a job is published to.
   final Broker broker;
@@ -65,15 +73,33 @@ final class Departure {
   /// under which a unique gate takes its key.
   final QueueKeys keys;
 
-  /// Sends [job] to [queue] after [delay], through the gate of [job], or
-  /// straight on when it has none.
-  Future<void> send(String queue, OutgoingJob job, Duration delay) => switch (job.gate) {
-    final gate? => gate.pass(queue, job, delay, this),
-    null => leave(queue, job.body, delay),
-  };
+  /// The plan of the engine and the I/O of the services for the jobs of a
+  /// push.
+  final QueueDeparture _departure;
 
-  /// Parks [body] for [queue] for [delay] when there is one, and publishes
-  /// it otherwise.
-  Future<void> leave(String queue, String body, Duration delay) =>
-      delay > Duration.zero ? delayed.park(queue, body, delay) : broker.publish(queue, body);
+  /// A host publishing to [broker], parking in the sorted set of [delayed]
+  /// when it waits in Valkey, and running the statements of the delayed
+  /// jobs of Postgres on the pool.
+  SendingHost get host => _hostOf(broker, delayed);
+
+  /// The host of [broker] and [delayed].
+  static SendingHost _hostOf(Broker broker, DelayedJobs delayed) => SendingHost(
+    broker,
+    set: switch (delayed) {
+      final ValkeyDelayedJobs valkey => valkey.set,
+      _ => null,
+    },
+  );
+
+  /// Sends [job] to [queue] after [delay], through its gate, or straight
+  /// on when it has none.
+  Future<void> send(String queue, OutgoingJob job, Duration delay) => sendAll(queue, [job], delay);
+
+  /// Sends [jobs] to [queue] after [delay], each through its gate, sixteen
+  /// at a time.
+  ///
+  /// A group in which a job fails throws the failure that came first, once
+  /// the group is over, and the groups after it do not leave.
+  Future<void> sendAll(String queue, List<OutgoingJob> jobs, Duration delay) =>
+      _departure.send(queue, [for (final job in jobs) job.departing], delay: delay);
 }

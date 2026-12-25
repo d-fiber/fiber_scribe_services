@@ -227,19 +227,6 @@ void main() {
     },
   );
 
-  test('writes a gate as JSON and reads it back', () {
-    for (final gate in [
-      const UniqueGate('account 1', Duration(minutes: 5)),
-      const DebounceGate('doc 1', Duration(seconds: 3)),
-    ]) {
-      final read = JobGate.fromJson(gate.toJson());
-      expect(read.runtimeType, gate.runtimeType);
-      expect(read.key, gate.key);
-      expect(read.span, gate.span);
-    }
-    expect(() => JobGate.fromJson(const {'other': 1}), throwsFormatException);
-  });
-
   test('frees the key of a job whose departure failed', () async {
     final flaky = _FlakyBroker(MemoryBroker())..failures = 1;
     final queue = notes('unique-failed')..unique((job) => job.text, within: const Duration(hours: 1));

@@ -27,12 +27,11 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'package:engine/services.dart' show QueueSendingHandle;
+import 'package:engine/services.dart' show QueueSendingHandle, QueueStatement;
 
 import '../../../../../clients/postgres/database/database.dart';
 import '../../../../../process/policy/policy.dart';
 import '../../brokers/broker.dart';
-import '../../job/envelope.dart';
 import '../host/sending_host.dart';
 import 'delayed_jobs.dart';
 
@@ -113,52 +112,14 @@ final class PostgresDelayedJobs implements DelayedJobs {
   /// outbox parks inside a turn that may last thirty seconds.
   @override
   Future<void> park(String queue, String body, Duration delay) async {
-    await Postgres.internalSql(
-      'INSERT INTO __queue_delayed__ (queue, job_id, body, due_at) '
-      r'VALUES ($1::text, $2::text, $3::text, '
-      r"clock_timestamp() + $4::bigint * interval '1 ms')",
-      [queue, Envelope.decode(body).id, body, delay.inMilliseconds],
-    );
-  }
-
-  /// Writes [body] for [queue], due after [quiet], in place of the row of
-  /// [debounceKey] still waiting, in one statement.
-  ///
-  /// The unique index on the queue and the key makes two pushes of a burst
-  /// meet on one row, whichever instance writes them; a push that comes
-  /// while another instance publishes the row waits for its lease to be
-  /// written, then replaces it, and both jobs run.
-  @override
-  Future<void> debounce(
-    String queue,
-    String debounceKey,
-    String body,
-    Duration quiet,
-  ) async {
-    await Postgres.internalSql(
-      'INSERT INTO __queue_delayed__ (queue, job_id, body, debounce_key, '
-      'due_at) '
-      r'VALUES ($1::text, $2::text, $3::text, $4::text, '
-      r"clock_timestamp() + $5::bigint * interval '1 ms') "
-      'ON CONFLICT (queue, debounce_key) WHERE debounce_key IS NOT NULL '
-      'DO UPDATE SET job_id = excluded.job_id, body = excluded.body, '
-      'due_at = excluded.due_at, failures = 0',
-      [
-        queue,
-        Envelope.decode(body).id,
-        body,
-        debounceKey,
-        quiet.inMilliseconds,
-      ],
-    );
+    final statement = QueueStatement.park(queue, body, delay: delay);
+    await Postgres.internalSql(statement.sql, statement.parameters);
   }
 
   @override
   Future<bool> cancel(String id) async {
-    final rows = await Postgres.internalSql(
-      r'DELETE FROM __queue_delayed__ WHERE job_id = $1::text RETURNING id',
-      [id],
-    );
+    final statement = QueueStatement.cancelDelayed(id);
+    final rows = await Postgres.internalSql(statement.sql, statement.parameters);
     return rows.isNotEmpty;
   }
 

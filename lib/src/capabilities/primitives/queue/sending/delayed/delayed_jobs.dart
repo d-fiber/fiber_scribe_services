@@ -45,8 +45,9 @@
 /// so an instance that dies in between leaves a duplicate, never a loss.
 /// The engine runs the turns and the loop that publish the due jobs.
 ///
-/// `QueueRuntime.open` builds one; the consumer, the outbox and the gates
-/// park through it, and `QueueClient.cancel` reaches it.
+/// `QueueRuntime.open` builds one; the consumer parks through it, the
+/// engine parks and debounces the jobs of a push and of the outbox in the
+/// same place, and `QueueClient.cancel` reaches it.
 ///
 /// ```dart
 /// await delayed.park('reminders', body, const Duration(hours: 24));
@@ -60,19 +61,6 @@ abstract interface class DelayedJobs {
 
   /// Parks [body] for [queue], to be published after [delay].
   Future<void> park(String queue, String body, Duration delay);
-
-  /// Parks [body] for [queue] for [quiet], in place of the job of
-  /// [debounceKey] still waiting, if any.
-  ///
-  /// A job already being published when the next one comes runs as well:
-  /// a debounce merges the pushes of a burst, it does not promise a single
-  /// run.
-  Future<void> debounce(
-    String queue,
-    String debounceKey,
-    String body,
-    Duration quiet,
-  );
 
   /// Removes the job [id] while it still waits, and answers whether it
   /// did.

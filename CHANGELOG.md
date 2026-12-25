@@ -7,6 +7,19 @@
   reaches Dart. `TraceContext.continuing` and `TraceContext.start` stay for a request built in
   memory.
 
+## 7.0.2
+
+- The jobs of a push outside a transaction leave by the plan of engine v2.2.0, decided in one call
+  that answers at once, by the rules of the relay of the outbox: the lock of a unique job, then
+  the broker, the delayed jobs of Postgres or the sorted set of Valkey; the server only does the
+  I/O. The statements of the delayed jobs and of the outbox, the key of a gate, the end of a drain,
+  the count of dead jobs a call takes and which dead jobs a sweep handles come from the engine, as
+  do the commands and the Lua scripts of the locks of `ValkeyCacheStore`, now sent by their digest.
+  Rows, keys, lines and errors are unchanged.
+- A job whose body is no envelope, on a queue with a gate or pushed with a delay, is now refused
+  before anything leaves, where 7.0.0 refused it at the park, after its lock was taken; `push`
+  always writes an envelope, so no call of the public API reaches it.
+
 ## 7.0.1
 
 - The sign-up by password runs in the `SignIn` machine of engine v2.1.0, as the sign-ins do: the

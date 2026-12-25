@@ -29,10 +29,11 @@
 
 import 'dart:async';
 
+import 'package:engine/services.dart' show queueDrainNext;
+
 import '../../../../clients/postgres/database/database.dart';
 import '../../../../clients/valkey/valkey.dart';
 import '../../../../process/logging/logger.dart';
-import '../../../../process/policy/policy.dart';
 import '../../../../types/errors/programming_error.dart';
 import '../../../../types/models/json_model.dart';
 import '../addressing/queue_keys.dart';
@@ -135,11 +136,6 @@ final class QueueRuntime {
     );
   }
 
-  /// How many jobs [send] hands to the broker at once outside a
-  /// transaction: enough to hide the round trips of a `pushAll`, few enough
-  /// not to open a connection per job.
-  static int get _sendConcurrency => Policy.count('queue.runtime_send_concurrency');
-
   /// The broker the queues run on.
   final Broker broker;
 
@@ -175,7 +171,7 @@ final class QueueRuntime {
   /// test.
   Future<int> drain() async {
     var handled = 0;
-    for (var turn = 0; turn < 1000; turn++) {
+    for (var round = 0; ; round++) {
       if (_outbox.written) await _outbox.relay();
       await _delayed.promote();
       var received = 0;
@@ -183,17 +179,17 @@ final class QueueRuntime {
         received += await worker.turn(wait: Duration.zero);
         await worker.settled();
       }
-      if (received == 0) return handled;
-      handled += received;
+      final step = queueDrainNext(round, handled: handled, received: received);
+      handled = step.handled;
+      if (step.isOver) return handled;
     }
-    return handled;
   }
 
   /// Sends [jobs] to [queue], at once or after [delay].
   ///
   /// Inside a transaction they go to the outbox, published once it
   /// commits; outside, each passes its gate and is published or parked,
-  /// sixteen at a time.
+  /// `queue.runtime_send_concurrency` at a time, by the engine.
   ///
   /// Throws a [BindingError] when [queue] is not the one given to [open]
   /// under its name.
@@ -206,11 +202,7 @@ final class QueueRuntime {
     if (Postgres.inTransaction) {
       return _outbox.write(queue.name, jobs, delay);
     }
-    for (var start = 0; start < jobs.length; start += _sendConcurrency) {
-      await Future.wait([
-        for (final job in jobs.skip(start).take(_sendConcurrency)) _departure.send(queue.name, job, delay),
-      ]);
-    }
+    await _departure.sendAll(queue.name, jobs, delay);
   }
 
   /// Cancels the job [id] of [queue] while it waits in the outbox or
