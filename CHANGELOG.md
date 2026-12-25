@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.3
+
+- Tests only: the reconciliation tests on the Cloud Storage emulator no longer depend on the clock
+  of the container agreeing with the clock of the test to the millisecond; a store whose clock runs
+  ahead, as in a Docker VM, made every object look newer than a cutoff of no grace. Nothing changes
+  for a project.
+
 ## 7.0.2
 
 - The jobs of a push outside a transaction leave by the plan of engine v2.2.0, decided in one call
