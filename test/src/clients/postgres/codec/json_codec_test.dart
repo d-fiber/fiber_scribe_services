@@ -78,6 +78,30 @@ void main() {
     expect(pgDecodeDate('2026-10-01'), DateTime.utc(2026, 10));
   });
 
+  test('reads an interval under every IntervalStyle', () {
+    const span = Duration(days: 1, hours: 2, seconds: 3, milliseconds: 500);
+    for (final text in ['1 day 02:00:03.5', '1 2:00:03.5', '@ 1 day 2 hours 3.5 secs', 'P1DT2H3.5S']) {
+      expect(pgDecodeInterval(text), span, reason: text);
+    }
+    expect(pgDecodeInterval('-1 days +00:00:01'), const Duration(days: -1, seconds: 1));
+  });
+
+  test('reads a year before the era and an offset with seconds', () {
+    expect(pgDecodeDate('0001-12-31 BC'), DateTime.utc(0, 12, 31));
+    expect(pgDecodeTimestamptz('1911-03-10T23:50:39+00:09:21'), DateTime.utc(1911, 3, 10, 23, 41, 18));
+    expect(pgDecodeTime('12:00:00+05:30:15'), const Duration(hours: 6, minutes: 29, seconds: 45));
+  });
+
+  test('refuses infinity and the units of no fixed length with a message of their own', () {
+    Matcher saying(String message) =>
+        throwsA(isA<FormatException>().having((error) => error.message, 'message', message));
+    expect(() => pgDecodeTimestamptz('infinity'), saying('infinity is not a DateTime'));
+    expect(() => pgDecodeDate('-infinity'), saying('infinity is not a DateTime'));
+    expect(() => pgDecodeInterval('infinity'), saying('infinity is not a Duration'));
+    expect(() => pgDecodeInterval('1 year 2 days'), saying('An interval in years has no fixed length'));
+    expect(() => pgDecodeInterval('3 mons'), saying('An interval in months has no fixed length'));
+  });
+
   test('refuses an interval in months, and any text it cannot read whole', () {
     for (final text in [
       '3 mons',

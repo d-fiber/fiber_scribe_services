@@ -1,5 +1,23 @@
 # Changelog
 
+## 9.0.0
+
+- **Breaking**: takes `engine` 5.0.0 (core 1.39.0, contract 4.0.0), which fixes the readings of
+  Postgres values this package kept until now:
+  - a year before the era, `0044-03-15 BC`, is read as its proleptic year (1 BC is the year 0), in a
+    `timestamptz`, a `timestamp`, a `date` and their ranges, where it was refused;
+  - an offset with seconds, the local mean time Postgres writes before a zone took its standard time
+    (`+00:09:21`), and a `timetz` such as `12:00:00+05:30:15`, move the value to the second, where
+    they were refused;
+  - `pgDecodeInterval` reads every `IntervalStyle`: `postgres` (`-1 days +00:00:01` was refused for
+    its `+`), `sql_standard`, `postgres_verbose` and `iso_8601`;
+  - `infinity` and `-infinity` throw `infinity is not a DateTime` or `infinity is not a Duration`,
+    rather than `Invalid date format` or `Not an interval`;
+  - an interval in years throws `An interval in years has no fixed length`, one in months
+    `An interval in months has no fixed length`: neither has a fixed length, and no convention of 30
+    or 365.25 days is applied.
+- The time zones of the engine are those of IANA 2026f.
+
 ## 8.1.0
 
 - Takes `engine` 4.1.0. The values of a row are read by the engine, one call per value: `timestamptz`,
