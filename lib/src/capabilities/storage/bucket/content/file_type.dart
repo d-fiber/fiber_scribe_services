@@ -173,11 +173,12 @@ enum FileType {
   static FileType? forName(String filename, Iterable<FileType> accepted) {
     final dot = filename.lastIndexOf('.');
     final extension = dot < 0 ? '' : filename.substring(dot + 1).toLowerCase();
+    final claimants = _claimants[extension];
+    if (claimants == null) return accepted.contains(binary) ? binary : null;
     for (final type in accepted) {
-      if (type.extensions.contains(extension)) return type;
+      if (claimants.contains(type)) return type;
     }
-    final isClaimed = values.any((type) => type.extensions.contains(extension));
-    return !isClaimed && accepted.contains(binary) ? binary : null;
+    return null;
   }
 
   /// Whether [bytes] start the way this type does.
@@ -201,6 +202,18 @@ enum FileType {
 final List<kit.BucketFileType> _entries = [
   for (final type in FileType.values) kit.bucketFileTypes.firstWhere((entry) => entry.name == type.name),
 ];
+
+/// The types that claim each extension, built once from the table of the
+/// kit, so that [FileType.forName] looks an extension up once.
+final Map<String, List<FileType>> _claimants = () {
+  final claimants = <String, List<FileType>>{};
+  for (final type in FileType.values) {
+    for (final extension in type.extensions) {
+      (claimants[extension] ??= []).add(type);
+    }
+  }
+  return claimants;
+}();
 
 /// The family of a [FileType].
 enum FileFamily {
