@@ -148,6 +148,21 @@ void main() {
       'Ton code est $code.\n\n@app.example.com #$code',
     );
   });
+
+  test('refuses a code while the SMS is closed, before anything is counted or issued', () async {
+    // Arrange
+    SmsCapability.reset();
+    final phone = freshPhone();
+
+    // Act
+    final results = [for (var asked = 0; asked < 4; asked++) await askCode(user, phone, freshDevice())];
+
+    // Assert
+    expect([
+      for (final result in results) (result as SignInRefused).reason,
+    ], everyElement(SignInRefusal.smsUnavailable));
+    expect(await accountTable.where((o) => o.phone.eq(phone)).one(), isNull);
+  });
 }
 
 /// A role and a number it texts no code to.

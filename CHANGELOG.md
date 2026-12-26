@@ -7,7 +7,10 @@ Takes `engine` 6.0.0. A public answer and some public signatures change:
 - `SignIn.emailCode` (and `sendCode` by email) while no email can be sent answers
   `SignInRefusal.mailUnavailable` at once, before any limiter counts it and before any code is issued,
   as a sign-up that proves the email first does since 8.0.0, rather than issuing the code and throwing a
-  `StateError` when it is sent. A code by SMS is unchanged.
+  `StateError` when it is sent.
+- `SignIn.phoneCode` (and `sendCode` by SMS) while no SMS can be sent answers the new
+  `SignInRefusal.smsUnavailable` the same way, before any limiter and before any code is issued,
+  rather than throwing a `StateError`. A `switch` over `SignInRefusal` needs the new case.
 - `StateStore.endedJson` is replaced by `StateStore.endedTexts`, which gives the JSON of the try and
   the instant of its success in one value; `StateStore.decoded` is replaced by `StateStore.decodedAll`,
   which reads the states of several crons in one call from `KeptState` values. A state that cannot be

@@ -213,4 +213,9 @@ enum SignInRefusal {
   /// its mail (`MAIL_URL`). Answered before anything is counted; trying
   /// again only works once the mail is open.
   mailUnavailable,
+
+  /// A code is asked by SMS and no SMS can leave: the server needs its SMS
+  /// provider (`SMS_URL`). Answered before anything is counted; trying
+  /// again only works once the SMS is open.
+  smsUnavailable,
 }
