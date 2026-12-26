@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.2.0
+
+- Takes `engine` 4.2.0. `sealedVariables` reads the sealed file through the engine (`openSealedFile`): the
+  JSON, its shape, the environment and its key, and the opening of each value. The values and errors are
+  the same as before. The variables, the migrations folder and the text of the differences stay in Dart,
+  where they are faster than a call.
+
 ## 8.1.0
 
 - Takes `engine` 4.1.0. The values of a row are read by the engine, one call per value: `timestamptz`,

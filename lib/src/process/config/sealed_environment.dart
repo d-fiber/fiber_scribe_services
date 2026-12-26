@@ -27,7 +27,6 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:engine/kit.dart';
@@ -70,81 +69,11 @@ Map<String, String> sealedVariables(
 }) {
   final file = File('${(directory ?? Directory.current).path}/$sealedFileName');
   if (!file.existsSync()) return const {};
-  final read = _read(file);
-  final fileEnvironment = read.environment;
-  final values = read.values;
-  final environment = switch (variables['SCRIBE_ENVIRONMENT']?.trim()) {
-    final named? when named.isNotEmpty => named,
-    _ => fileEnvironment,
+  return switch (openSealedFile(file.readAsStringSync(), variables)) {
+    SealedFileNothing() => const {},
+    SealedFileValues(:final values) => values,
+    SealedFileMalformed(:final message) => throw FormatException(message),
+    SealedFileBadKey(:final variable, :final expected) => throw ConfigurationError.invalid(variable, expected),
+    SealedFileUnsealed(:final variable, :final environment) => throw ConfigurationError.unsealed(variable, environment),
   };
-  if (environment != fileEnvironment) return const {};
-  final keyVariable = ConfigurationError.privateKeyVariable(environment);
-  final privateKey = variables[keyVariable]?.trim();
-  if (privateKey == null || privateKey.isEmpty) return const {};
-  return {
-    for (final MapEntry(key: variable, value: sealed) in values.entries)
-      variable: _opened(sealed, variable, environment, privateKey, keyVariable),
-  };
-}
-
-/// The environment and the sealed values [file] holds.
-///
-/// Throws a [FormatException] naming the file for another shape.
-_SealedFile _read(File file) {
-  final Object? json;
-  try {
-    json = jsonDecode(file.readAsStringSync());
-  } on FormatException {
-    throw const FormatException('$sealedFileName is not JSON.');
-  }
-  return switch (json) {
-    {
-      'environment': final String environment,
-      'values': final Map<String, Object?> values,
-    }
-        when values.values.every((value) => value is String) =>
-      _SealedFile(environment, values: values.cast<String, String>()),
-    _ => throw const FormatException(
-      '$sealedFileName holds {"environment": "...", "values": {"NAME": "scribe:v1:..."}}.',
-    ),
-  };
-}
-
-/// The value [sealed] holds for [variable] in [environment], opened with
-/// [privateKey], which [keyVariable] holds.
-///
-/// Throws a [ConfigurationError] for a value that does not open, or for a
-/// key that is not one.
-String _opened(
-  String sealed,
-  String variable,
-  String environment,
-  String privateKey,
-  String keyVariable,
-) {
-  final String? value;
-  try {
-    value = openSealedValue(
-      sealed,
-      variable: variable,
-      environment: environment,
-      privateKey: privateKey,
-    );
-  } on KitFailure catch (failure) {
-    throw ConfigurationError.invalid(keyVariable, failure.message);
-  }
-  return value ?? (throw ConfigurationError.unsealed(variable, environment));
-}
-
-/// What a sealed file holds: the environment it was sealed for, and its
-/// sealed values by name.
-final class _SealedFile {
-  /// The [values] sealed for [environment].
-  const _SealedFile(this.environment, {required this.values});
-
-  /// The environment the values were sealed for.
-  final String environment;
-
-  /// The sealed values, by name of variable.
-  final Map<String, String> values;
 }
