@@ -1,9 +1,24 @@
 # Changelog
 
-## 10.0.0
+## 9.0.0
 
-Takes `engine` 6.0.0. A public answer and some public signatures change:
-
+- **Breaking**: takes `engine` 5.0.0 (core 1.40.0, contract 4.0.0). It fixes the readings of
+  Postgres values this package kept until now:
+  - a year before the era, `0044-03-15 BC`, is read as its proleptic year (1 BC is the year 0), in a
+    `timestamptz`, a `timestamp`, a `date` and their ranges, where it was refused;
+  - an offset with seconds, the local mean time Postgres writes before a zone took its standard time
+    (`+00:09:21`), and a `timetz` such as `12:00:00+05:30:15`, move the value to the second, where
+    they were refused;
+  - `pgDecodeInterval` reads every `IntervalStyle`: `postgres` (`-1 days +00:00:01` was refused for
+    its `+`), `sql_standard`, `postgres_verbose` and `iso_8601`;
+  - `infinity` and `-infinity` throw `infinity is not a DateTime` or `infinity is not a Duration`,
+    rather than `Invalid date format` or `Not an interval`;
+  - an interval in years throws `An interval in years has no fixed length`, one in months
+    `An interval in months has no fixed length`: neither has a fixed length, and no convention of 30
+    or 365.25 days is applied.
+- The time zones of the engine are those of IANA 2026f: Cuba stays on UTC-4 from 2026-11-01 to
+  2027-03-14. The test that compares the zones with the `timezone` package skips those months for
+  `America/Havana` until that package has 2026f.
 - `SignIn.emailCode` (and `sendCode` by email) while no email can be sent answers
   `SignInRefusal.mailUnavailable` at once, before any limiter counts it and before any code is issued,
   as a sign-up that proves the email first does since 8.0.0, rather than issuing the code and throwing a
@@ -24,14 +39,19 @@ Takes `engine` 6.0.0. A public answer and some public signatures change:
   answers.
 - The engine writes the state of a cron try that ended (its JSON, its instants as before) and reads it
   back, a batch in one call (reading 50 states is about 42% faster), and gives the statements of
-  `__cron_state__`, the words logged for a skipped occurrence and the
-  statements of the list of suppressed addresses.
+  `__cron_state__`, the words logged for a skipped occurrence and the statements of the list of
+  suppressed addresses.
 - Left in Dart because each check costs less there than one call of the engine: the admission of an
   upload and `FileType.forName` (over the extensions the engine declares), `StateStore.startedJson`,
-  `CloudResponse.ensureSuccess`,
-  the validations of an
-  `Email`, `MailLanguage.fromTag`, the bounds of `PageRequest` and `CursorRequest`, the replay ring of
+  `CloudResponse.ensureSuccess`, the validations of an `Email`, `MailLanguage.fromTag`, the bounds of `PageRequest` and `CursorRequest`, the replay ring of
   the transport in memory and the assembly of the rows of a relation.
+
+## 8.2.0
+
+- Takes `engine` 4.2.0. `sealedVariables` reads the sealed file through the engine (`openSealedFile`): the
+  JSON, its shape, the environment and its key, and the opening of each value. The values and errors are
+  the same as before. The variables, the migrations folder and the text of the differences stay in Dart,
+  where they are faster than a call.
 
 ## 8.1.0
 

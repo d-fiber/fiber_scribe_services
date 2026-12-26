@@ -114,6 +114,12 @@ Object pgEncodeFloat(double value) => value.isNaN
     : value;
 
 /// The `DateTime` of a `timestamptz` value, in UTC.
+///
+/// A year before the era is its proleptic year, 1 BC the year 0, and an
+/// offset with seconds, the local mean time Postgres writes before a zone
+/// took its standard time, moves the instant to the second. Throws a
+/// [FormatException] for `infinity` and `-infinity`, which no `DateTime`
+/// holds: `infinity is not a DateTime`.
 DateTime pgDecodeTimestamptz(Object? value) => readPostgresTimestamptz(value! as String);
 
 /// [value] as a `timestamptz` value, in UTC.
@@ -145,7 +151,7 @@ DateTime pgDecodeDate(Object? value) => readPostgresDate(value! as String);
 String pgEncodeDate(DateTime value) => value.toUtc().toIso8601String().substring(0, 10);
 
 /// The `Duration` since midnight of a `time` value, `10:30:00.5`, moved to
-/// UTC when it carries an offset, `10:30:00+02`.
+/// UTC when it carries an offset, `10:30:00+02` or `10:30:00+05:30:15`.
 Duration pgDecodeTime(Object? value) => readPostgresTime(value! as String);
 
 /// [value], a duration since midnight, as a `time` value, with `+00` when
@@ -159,13 +165,16 @@ String pgEncodeTime(Duration value, {bool withTimeZone = false}) {
   return withTimeZone ? '$text+00' : text;
 }
 
-/// The `Duration` of an `interval` value, as `to_jsonb` writes it,
-/// `1 day 02:00:03.5` or `-2 days`, or as [pgEncodeInterval] writes it,
-/// `180.0 seconds`.
+/// The `Duration` of an `interval` value, as `to_jsonb` writes it under
+/// every `IntervalStyle`, `1 day 02:00:03.5`, `-2 days`, `1 2:00:03.5`,
+/// `@ 1 day 2 hours ago` or `P1DT2H3.5S`, or as [pgEncodeInterval] writes
+/// it, `180.0 seconds`.
 ///
-/// Throws a [FormatException] for an interval in months or years, which
-/// has no fixed length, and for any text it does not read entirely, rather
-/// than answer a duration that leaves part of it out.
+/// Throws a [FormatException] for an interval in years or in months, which
+/// have no fixed length, naming the unit (`An interval in years has no
+/// fixed length`), for `infinity` (`infinity is not a Duration`), and for
+/// any text it does not read entirely, rather than answer a duration that
+/// leaves part of it out.
 Duration pgDecodeInterval(Object? value) => readPostgresInterval(value! as String);
 
 /// [value] as an `interval` value, in seconds.
