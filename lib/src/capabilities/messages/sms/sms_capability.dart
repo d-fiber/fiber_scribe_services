@@ -229,10 +229,11 @@ abstract final class SmsCapability {
   /// message already marked as sent is not sent again, a refusal for good
   /// is logged and dropped, and a provider that cannot take it now, or
   /// does not answer within [limit], throws its [CloudUnavailable], so
-  /// that the queue tries it again. A cache store that cannot read or
-  /// write the mark is logged and sends rather than loses: a code sent
-  /// twice is better than a code lost. Throws a [BindingError] before
-  /// [open].
+  /// that the queue tries it again. A refusal leaves no mark, since the
+  /// provider took nothing. A cache store that cannot read or write the
+  /// mark, whatever it throws, an [Error] included, is logged, its words
+  /// masked, and sends rather than loses: a code sent twice is better than
+  /// a code lost. Throws a [BindingError] before [open].
   @internal
   static Future<void> deliver(SmsMessage message) async {
     final sender = _state.sender ?? (throw BindingError('sms', 'SmsCapability.open'));
@@ -284,7 +285,7 @@ abstract final class SmsCapability {
       return await CacheStore.current.get(key) == null
           ? const kit.SmsDeliveryAnswer.missing()
           : const kit.SmsDeliveryAnswer.found();
-    } on Exception catch (error) {
+    } on Object catch (error) {
       return kit.SmsDeliveryAnswer.failed('$error');
     }
   }
@@ -294,7 +295,7 @@ abstract final class SmsCapability {
     try {
       await CacheStore.current.set(key, '1', lifetime);
       return const kit.SmsDeliveryAnswer.nothing();
-    } on Exception catch (error) {
+    } on Object catch (error) {
       return kit.SmsDeliveryAnswer.failed('$error');
     }
   }

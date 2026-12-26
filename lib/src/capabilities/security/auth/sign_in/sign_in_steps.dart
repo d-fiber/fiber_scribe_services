@@ -486,6 +486,7 @@ final class _SignInRun {
           kit.SignInDenial.invalidInput => SignInRefusal.invalidInput,
           kit.SignInDenial.providerUnavailable => SignInRefusal.providerUnavailable,
           kit.SignInDenial.breachedPassword => SignInRefusal.breachedPassword,
+          kit.SignInDenial.mailUnavailable => SignInRefusal.mailUnavailable,
         }, detail: detail);
       case kit.SignInRefuseLimitedStep():
         return SignInRefused.limited(decision! as Limited);
@@ -497,11 +498,6 @@ final class _SignInRun {
         return way!.created;
       case kit.SignInUnservedStep():
         throw AuthRuntime.unserved();
-      case kit.SignInUnsendableStep():
-        throw StateError(
-          'The role ${role.name} requires a verified email, but no email can '
-          'be sent: open the mail before signing anyone up.',
-        );
       case kit.SignInDecoyStep():
         return ChallengeRequired(runtime.tokens.decoy());
       case kit.SignInSignedUpStep():

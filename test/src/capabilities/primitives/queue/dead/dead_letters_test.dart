@@ -138,7 +138,7 @@ void _deadLetterSuite(String description, Broker Function() create) {
   });
 }
 
-final class _DyingAtOnceBroker implements Broker {
+base class _DyingAtOnceBroker implements Broker {
   _DyingAtOnceBroker(this.inner);
 
   final MemoryBroker inner;
@@ -177,8 +177,66 @@ final class _DyingAtOnceBroker implements Broker {
   Future<void> close() => inner.close();
 }
 
+/// A broker whose retried jobs die again at once, which hides nothing it
+/// hands out, and which receives [late] in the dead-letter queue right
+/// after the first job dies again: a call then meets a job it already
+/// took before a new one, in one batch.
+final class _LateJobBroker extends _DyingAtOnceBroker {
+  _LateJobBroker(super.inner, this.late);
+
+  final String late;
+
+  /// The bodies of the jobs retried, in order.
+  final List<String> retried = [];
+
+  bool _isLateSent = false;
+
+  @override
+  Future<void> publish(String queue, String body) async {
+    if (!queue.endsWith(QueueClient.deadSuffix)) retried.add(body);
+    await super.publish(queue, body);
+    if (_isLateSent || queue.endsWith(QueueClient.deadSuffix)) return;
+    _isLateSent = true;
+    await inner.publish('$queue${QueueClient.deadSuffix}', late);
+  }
+
+  @override
+  Future<List<ReceivedMessage>> receive(
+    String queue, {
+    required int max,
+    required Duration visibility,
+    required Duration wait,
+  }) => inner.receive(queue, max: max, visibility: Duration.zero, wait: wait);
+}
+
 void main() {
   _deadLetterSuite('MemoryBroker', MemoryBroker.new);
+
+  test('leaves a new job met after one already taken to the next call, which retries it', () async {
+    // Arrange
+    Models.register<Note>(Note.fromJson);
+    await Valkey.open(valkeyTestUrl());
+    addTearDown(() async {
+      await QueueCapability.reset();
+      await Valkey.close();
+    });
+    final late = _dead('job-3', 'late');
+    final broker = _LateJobBroker(MemoryBroker(), late);
+    final emails = textQueue('emails-late', (message) async {});
+    await QueueCapability.openWith(broker, queues: [emails]);
+    await broker.publish(emails.deadLetterName, _dead('job-1', 'welcome'));
+
+    // Act
+    final first = await emails.deadLetters.retryAll();
+    final afterFirst = [...broker.retried];
+    final second = await emails.deadLetters.retryAll();
+
+    // Assert
+    expect(first, 1);
+    expect(afterFirst, [contains('"job-1"')]);
+    expect(second, 2);
+    expect(broker.retried.skip(1), [contains('"job-1"'), contains('"job-3"')]);
+  });
 
   test('retries a job that dies again at once only once per call', () async {
     Models.register<Note>(Note.fromJson);
