@@ -30,7 +30,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:engine/kit.dart' as kit;
 import 'package:engine/services.dart'
     show
         CloudConfigurationInvalid,
@@ -289,20 +288,23 @@ final class CloudResponse {
   ///
   /// A 429 or a 5xx is a [CloudUnavailable]: the provider is overloaded or
   /// down, and the same call may succeed later. Any other failure is a
-  /// [CloudRefusal], which the same call will meet again. The message keeps
-  /// the start of the body, where providers put an error code and a
-  /// sentence, never the request, cut after 300 characters so that a large
-  /// page does not end up in the log. The kit of the engine decides both,
-  /// and is asked only when the status is not a success.
+  /// [CloudRefusal], which the same call will meet again.
   void ensureSuccess(String operation) {
     if (isSuccess) return;
-    switch (kit.cloudFailure(status: status, body: bytes, operation: operation)) {
-      case kit.CloudFailureUnavailable(:final message):
-        throw CloudUnavailable(message);
-      case kit.CloudFailureRefusal(:final message):
-        throw CloudRefusal(status, message);
-      case null:
-        return;
+    final detail = _excerpt();
+    if (status == 429 || status >= 500) {
+      throw CloudUnavailable('$operation answered $status: $detail');
     }
+    throw CloudRefusal(status, '$operation answered $status: $detail');
+  }
+
+  /// The start of the body, for an error message.
+  ///
+  /// Providers put an error code and a sentence there, never the request,
+  /// and the excerpt stops at 300 characters so that a large page does not
+  /// end up in the log.
+  String _excerpt() {
+    final text = utf8.decode(bytes, allowMalformed: true).trim();
+    return text.length <= 300 ? text : '${text.substring(0, 300)}...';
   }
 }

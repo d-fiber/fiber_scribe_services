@@ -168,12 +168,17 @@ enum FileType {
   /// The type the extension of [filename] names among [accepted], or null.
   ///
   /// A name whose extension no type claims is [binary] when [accepted]
-  /// holds it.
-  static FileType? forName(String filename, Iterable<FileType> accepted) =>
-      switch (kit.fileTypeOfName(filename, accepted: [for (final type in accepted) type.name])) {
-        null => null,
-        final name => values.byName(name),
-      };
+  /// holds it. It runs in Dart over the extensions the kit declares: one
+  /// call of the kit would cost more than the lookup it replaces.
+  static FileType? forName(String filename, Iterable<FileType> accepted) {
+    final dot = filename.lastIndexOf('.');
+    final extension = dot < 0 ? '' : filename.substring(dot + 1).toLowerCase();
+    for (final type in accepted) {
+      if (type.extensions.contains(extension)) return type;
+    }
+    final isClaimed = values.any((type) => type.extensions.contains(extension));
+    return !isClaimed && accepted.contains(binary) ? binary : null;
+  }
 
   /// Whether [bytes] start the way this type does.
   ///

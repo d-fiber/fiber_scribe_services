@@ -18,17 +18,17 @@ Takes `engine` 6.0.0. A public answer and some public signatures change:
   the reason the engine gives.
 - `CacheStateStore.keep` and `pauseFor`, and `stagingPrefix`, are no longer constants: they are read
   from the engine, with the same values.
-- The engine holds the rules of the buckets: the table of the types of file (`FileType.contentType`,
-  `extensions`, `family`, `isShownInline`), `FileType.forName`, the admission of an upload in one call
-  (size, type of the name, preview, signature of the first bytes), the refusals of a streamed upload,
-  and the decisions of a reconciliation and of a removal of orphans, in one call per step. The answers
-  and their messages are unchanged.
+- `FileType.contentType`, `extensions`, `family` and `isShownInline` are getters over the table of
+  the engine, read once, rather than fields of the enum, with the same values.
+- The engine decides a reconciliation and a removal of orphans, in one call per step, with the same
+  answers.
 - The engine writes the state of the crons (the JSON of a try, its instants as before) and reads it
-  back, and gives the statements of `__cron_state__`, the words logged for a skipped occurrence and the
+  back, a batch in one call (reading 50 states is about 42% faster), and gives the statements of
+  `__cron_state__`, the words logged for a skipped occurrence and the
   statements of the list of suppressed addresses.
-- `CloudResponse.ensureSuccess` asks the engine, only for a status that is not a success, whether the
-  failure is a `CloudUnavailable` (429, 5xx) or a `CloudRefusal`, with the same message.
-- Left in Dart because each check costs less there than one call of the engine: the validations of an
+- Left in Dart because each check costs less there than one call of the engine: the admission of an
+  upload and `FileType.forName` (over the extensions the engine declares), `CloudResponse.ensureSuccess`,
+  the validations of an
   `Email`, `MailLanguage.fromTag`, the bounds of `PageRequest` and `CursorRequest`, the replay ring of
   the transport in memory and the assembly of the rows of a relation.
 

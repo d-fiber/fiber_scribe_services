@@ -29,8 +29,6 @@
 
 import 'dart:typed_data';
 
-import 'package:engine/kit.dart' as kit;
-
 import '../../../clients/cloud/signing/payload_hash.dart';
 import '../../../clients/postgres/table/write/write_result.dart';
 import '../../../types/errors/programming_error.dart';
@@ -176,18 +174,11 @@ final class BucketClient {
     String? blurHash,
   }) async {
     final path = _keyOf(arguments);
-    final FileType type;
-    switch (_admit(filename, size: bytes.length, blurHash: blurHash, bytes: bytes)) {
-      case kit.BucketAdmitted(:final kind):
-        type = FileType.values.byName(kind);
-      case kit.BucketWholeChecked(:final kind, :final refusal):
-        type = FileType.values.byName(kind);
-        if (!type.matches(bytes)) return UploadRejected(refusal);
-      case kit.BucketTooLarge():
-        return TooLarge(maxSize);
-      case kit.BucketRefused(:final message):
-        return UploadRejected(message);
-    }
+    if (bytes.length > maxSize.bytes) return TooLarge(maxSize);
+    final type = FileType.forName(filename, types);
+    if (type == null) return UploadRefusals.notAccepted;
+    if (UploadRefusals.ofPreview(type, blurHash) case final refusal?) return refusal;
+    if (!type.matches(bytes)) return UploadRefusals.notOfType(type);
     final kept = _keepsMetadata ? bytes : await withoutMetadata(type, bytes);
     if (kept == null) return UploadRefusals.metadataUnreadable;
     final previous = await findObject(path);
@@ -255,15 +246,10 @@ final class BucketClient {
     String? blurHash,
   }) async {
     final path = _keyOf(arguments);
-    final FileType type;
-    switch (_admit(filename, size: length, blurHash: blurHash)) {
-      case kit.BucketAdmitted(:final kind) || kit.BucketWholeChecked(:final kind):
-        type = FileType.values.byName(kind);
-      case kit.BucketTooLarge():
-        return TooLarge(maxSize);
-      case kit.BucketRefused(:final message):
-        return UploadRejected(message);
-    }
+    if (length != null && length > maxSize.bytes) return TooLarge(maxSize);
+    final type = FileType.forName(filename, types);
+    if (type == null) return UploadRefusals.notAccepted;
+    if (UploadRefusals.ofPreview(type, blurHash) case final refusal?) return refusal;
     final store = BucketCapability.store;
     final readsWhole = type == FileType.text || type == FileType.csv;
     if (store is! CheckedObjectStore || readsWhole) {
@@ -401,24 +387,6 @@ final class BucketClient {
       }
     }
   }
-
-  /// The names of [types], as the kit reads them, once the declaration
-  /// is sealed.
-  late final List<String> _accepted = List.unmodifiable([for (final type in types) type.name]);
-
-  /// What the bucket does with an upload named [filename] of [size] bytes,
-  /// held or announced, with its [blurHash], and the file [bytes] when it
-  /// is held whole, in one call of the kit: too large, refused, or taken as
-  /// its type.
-  kit.BucketAdmission _admit(String filename, {required int? size, String? blurHash, Uint8List? bytes}) =>
-      kit.admitToBucket(
-        size: size,
-        largest: maxSize.bytes,
-        filename: filename,
-        accepted: _accepted,
-        blurHash: blurHash,
-        bytes: bytes,
-      );
 
   /// The key [arguments] give, which seals this declaration.
   ObjectKey _keyOf(List<String> arguments) {
