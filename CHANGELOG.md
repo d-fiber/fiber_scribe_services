@@ -16,7 +16,16 @@
   - an interval in years throws `An interval in years has no fixed length`, one in months
     `An interval in months has no fixed length`: neither has a fixed length, and no convention of 30
     or 365.25 days is applied.
-- The time zones of the engine are those of IANA 2026f.
+- The time zones of the engine are those of IANA 2026f: Cuba stays on UTC-4 from 2026-11-01 to
+  2027-03-14. The test that compares the zones with the `timezone` package skips those months for
+  `America/Havana` until that package has 2026f.
+
+## 8.2.0
+
+- Takes `engine` 4.2.0. `sealedVariables` reads the sealed file through the engine (`openSealedFile`): the
+  JSON, its shape, the environment and its key, and the opening of each value. The values and errors are
+  the same as before. The variables, the migrations folder and the text of the differences stay in Dart,
+  where they are faster than a call.
 
 ## 8.1.0
 
