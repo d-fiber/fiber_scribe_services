@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/logging/logger.dart';
 import '../../../shared/failure_log.dart';
 import '../cron_event.dart';
@@ -124,13 +126,7 @@ final class LogObserver implements CronObserver {
     }
   }
 
-  /// The line logged for a try skipped for [reason].
-  static String _skipMessage(CronSkip reason) => switch (reason) {
-    CronSkip.paused => 'occurrence skipped, paused',
-    CronSkip.runningHere => 'previous occurrence still running here, skipped',
-    CronSkip.runningElsewhere => 'previous occurrence still running elsewhere, skipped',
-    CronSkip.lockFailed => 'occurrence skipped, the lock could not be taken',
-    CronSkip.retryDropped => 'retry dropped, the next occurrence came first',
-    CronSkip.pauseUnread => 'occurrence skipped, the pause could not be read',
-  };
+  /// The line logged for a try skipped for [reason], worded by the kit of
+  /// the engine in the order of [CronSkip].
+  static String _skipMessage(CronSkip reason) => kit.cronStateTexts.skipMessages[reason.index];
 }

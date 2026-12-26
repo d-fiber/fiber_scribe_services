@@ -27,6 +27,7 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
 import '../run/cron_status.dart';
@@ -49,34 +50,38 @@ import 'cron_state.dart';
 /// ```
 @immutable
 final class StoredState {
-  /// The state read from the JSON of the last try [lastTry], the instant
-  /// [lastSuccess] and the pause flag [paused], any of which may be missing.
-  ///
-  /// A cron no try was recorded for decodes into a state with every `last`
-  /// field null.
-  factory StoredState.decode(
-    Map<String, Object?>? lastTry,
-    String? lastSuccess, {
-    required bool paused,
-  }) {
-    final last = lastTry ?? const {};
-    DateTime? instant(Object? text) => text == null ? null : DateTime.parse(text as String);
-    final durationMs = last['duration_ms'] as int?;
-    final status = last['status'] as String?;
-    return StoredState._(
-      paused: paused,
-      lastOccurrence: instant(last['occurrence']),
-      lastAttempt: last['attempt'] as int?,
-      lastStatus: status == null ? null : CronStatus.values.byName(status),
-      lastStartedAt: instant(last['started_at']),
-      lastFinishedAt: instant(last['finished_at']),
-      lastDuration: durationMs == null ? null : Duration(milliseconds: durationMs),
-      lastError: last['error'] as String?,
-      lastSucceededAt: instant(lastSuccess),
-    );
-  }
+  /// The state the kit read from the last try and the last success
+  /// [read], with the pause flag [paused].
+  factory StoredState.read(kit.CronStateRead read, {required bool paused}) => StoredState._(
+    paused: paused,
+    lastOccurrence: read.occurrence,
+    lastAttempt: read.attempt,
+    lastStatus: switch (read.status) {
+      null => null,
+      final status => CronStatus.values[status],
+    },
+    lastStartedAt: read.startedAt,
+    lastFinishedAt: read.finishedAt,
+    lastDuration: switch (read.durationMs) {
+      null => null,
+      final milliseconds => Duration(milliseconds: milliseconds),
+    },
+    lastError: read.error,
+    lastSucceededAt: read.succeededAt,
+  );
 
-  /// A decoded state.
+  /// The state of a cron no try was recorded for, every `last` field null,
+  /// with the pause flag [paused].
+  const StoredState.empty({required this.paused})
+    : lastOccurrence = null,
+      lastAttempt = null,
+      lastStatus = null,
+      lastStartedAt = null,
+      lastFinishedAt = null,
+      lastDuration = null,
+      lastError = null,
+      lastSucceededAt = null;
+
   const StoredState._({
     required this.paused,
     this.lastOccurrence,

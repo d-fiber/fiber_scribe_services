@@ -487,6 +487,7 @@ final class _SignInRun {
           kit.SignInDenial.providerUnavailable => SignInRefusal.providerUnavailable,
           kit.SignInDenial.breachedPassword => SignInRefusal.breachedPassword,
           kit.SignInDenial.mailUnavailable => SignInRefusal.mailUnavailable,
+          kit.SignInDenial.smsUnavailable => SignInRefusal.smsUnavailable,
         }, detail: detail);
       case kit.SignInRefuseLimitedStep():
         return SignInRefused.limited(decision! as Limited);

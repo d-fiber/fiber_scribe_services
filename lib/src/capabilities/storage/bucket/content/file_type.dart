@@ -42,142 +42,119 @@ import 'package:engine/kit.dart' as kit;
 /// runs or renders them: sent to a client that accepts [binary], they are
 /// served as `application/octet-stream`, to be downloaded.
 ///
-/// The checks run in the kit of the engine, which names each kind as
-/// this enum names its values, `png`, `jpeg`, `heic`: a value renamed here
-/// must be renamed there.
+/// The table of the types, their content types, extensions and
+/// families, and their checks live in the kit of the engine, which names
+/// each kind as this enum names its values, `png`, `jpeg`, `heic`: a value
+/// renamed here must be renamed there.
 enum FileType {
   /// PNG, signature `89 50 4E 47 0D 0A 1A 0A`.
-  png('image/png', ['png'], FileFamily.image),
+  png,
 
   /// JPEG, signature `FF D8 FF`.
-  jpeg('image/jpeg', ['jpg', 'jpeg'], FileFamily.image),
+  jpeg,
 
   /// GIF, signature `GIF87a` or `GIF89a`.
-  gif('image/gif', ['gif'], FileFamily.image),
+  gif,
 
   /// WebP, a RIFF container of type `WEBP`.
-  webp('image/webp', ['webp'], FileFamily.image),
+  webp,
 
   /// BMP, signature `BM`.
-  bmp('image/bmp', ['bmp'], FileFamily.image),
+  bmp,
 
   /// ICO, signature `00 00 01 00`.
-  ico('image/x-icon', ['ico'], FileFamily.image),
+  ico,
 
   /// TIFF, signature `II*` or `MM*`.
-  tiff('image/tiff', ['tif', 'tiff'], FileFamily.image),
+  tiff,
 
   /// AVIF, an ISO media file of brand `avif` or `avis`.
-  avif('image/avif', ['avif'], FileFamily.image),
+  avif,
 
   /// HEIC and HEIF, an ISO media file of an HEIF brand.
-  heic('image/heic', ['heic', 'heif'], FileFamily.image),
+  heic,
 
   /// A raw photo, which a camera writes before any processing: a TIFF
   /// (DNG, CR2, NEF, ARW, PEF, SRW), the TIFF of Olympus or Panasonic (ORF,
   /// RW2), or an ISO media file of brand `crx` (CR3). A browser cannot show
   /// it, so it is downloaded.
-  raw(
-    'application/octet-stream',
-    ['dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'pef', 'srw'],
-    FileFamily.image,
-  ),
+  raw,
 
   /// MP4, an ISO media file of any other brand, M4V and 3GP among them.
-  mp4('video/mp4', ['mp4', 'm4v', '3gp', '3g2'], FileFamily.video),
+  mp4,
 
   /// QuickTime, an ISO media file of brand `qt`, or one of its first atoms.
-  mov('video/quicktime', ['mov'], FileFamily.video),
+  mov,
 
   /// WebM, an EBML file.
-  webm('video/webm', ['webm'], FileFamily.video),
+  webm,
 
   /// Matroska, an EBML file, as WebM.
-  mkv('video/x-matroska', ['mkv'], FileFamily.video),
+  mkv,
 
   /// AVI, a RIFF container of type `AVI `, which a browser does not play,
   /// so it is downloaded.
-  avi('video/x-msvideo', ['avi'], FileFamily.video),
+  avi,
 
   /// MP3, an ID3 tag or an MPEG frame.
-  mp3('audio/mpeg', ['mp3'], FileFamily.audio),
+  mp3,
 
   /// M4A, an ISO media file of an audio brand.
-  m4a('audio/mp4', ['m4a'], FileFamily.audio),
+  m4a,
 
   /// WAV, a RIFF container of type `WAVE`.
-  wav('audio/wav', ['wav'], FileFamily.audio),
+  wav,
 
   /// Ogg, signature `OggS`.
-  ogg('audio/ogg', ['ogg', 'oga', 'opus'], FileFamily.audio),
+  ogg,
 
   /// FLAC, signature `fLaC`, or the ID3 tag some encoders put first.
-  flac('audio/flac', ['flac'], FileFamily.audio),
+  flac,
 
   /// PDF, signature `%PDF-`.
-  pdf('application/pdf', ['pdf'], FileFamily.document),
+  pdf,
 
   /// A Word document, a ZIP of the Office Open XML format.
-  docx(
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ['docx'],
-    FileFamily.document,
-  ),
+  docx,
 
   /// An Excel workbook, a ZIP of the Office Open XML format.
-  xlsx(
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    ['xlsx'],
-    FileFamily.document,
-  ),
+  xlsx,
 
   /// A PowerPoint presentation, a ZIP of the Office Open XML format.
-  pptx(
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    ['pptx'],
-    FileFamily.document,
-  ),
+  pptx,
 
   /// An OpenDocument text, a ZIP whose first entry names it.
-  odt('application/vnd.oasis.opendocument.text', ['odt'], FileFamily.document),
+  odt,
 
   /// An OpenDocument spreadsheet, a ZIP whose first entry names it.
-  ods(
-    'application/vnd.oasis.opendocument.spreadsheet',
-    ['ods'],
-    FileFamily.document,
-  ),
+  ods,
 
   /// An OpenDocument presentation, a ZIP whose first entry names it.
-  odp(
-    'application/vnd.oasis.opendocument.presentation',
-    ['odp'],
-    FileFamily.document,
-  ),
+  odp,
 
   /// Plain text, UTF-8 without a NUL byte.
-  text('text/plain; charset=utf-8', ['txt'], FileFamily.document),
+  text,
 
   /// CSV, UTF-8 without a NUL byte.
-  csv('text/csv; charset=utf-8', ['csv'], FileFamily.document),
+  csv,
 
   /// ZIP, signature `PK` followed by a local, empty or spanned header.
-  zip('application/zip', ['zip'], FileFamily.archive),
+  zip,
 
   /// Anything else, unchecked, always downloaded rather than shown.
-  binary('application/octet-stream', [], FileFamily.other);
+  binary;
 
-  /// A type served as [contentType], named by [extensions], of [family].
-  const FileType(this.contentType, this.extensions, this.family);
+  /// The entry the kit declares for this type.
+  kit.BucketFileType get _entry => _entries[index];
 
   /// The `Content-Type` the object is served with.
-  final String contentType;
+  String get contentType => _entry.contentType;
 
   /// The extensions that name this type, in lower case, without the dot.
-  final List<String> extensions;
+  List<String> get extensions => _entry.extensions;
 
   /// The family of this type; only an image upload carries a preview.
-  final FileFamily family;
+  FileFamily get family => FileFamily.values[_entry.family];
 
   /// Whether a browser shows this type in the page, rather than download
   /// it.
@@ -186,24 +163,22 @@ enum FileType {
   /// is HTML, and an object store cannot add `X-Content-Type-Options`. So
   /// are a [raw] photo and an [avi], which a browser cannot show, and an
   /// office document, which it cannot open.
-  bool get isShownInline => switch (family) {
-    FileFamily.image || FileFamily.video || FileFamily.audio => this != raw && this != avi,
-    FileFamily.document => this == pdf,
-    FileFamily.archive || FileFamily.other => false,
-  };
+  bool get isShownInline => _entry.isShownInline;
 
   /// The type the extension of [filename] names among [accepted], or null.
   ///
   /// A name whose extension no type claims is [binary] when [accepted]
-  /// holds it.
+  /// holds it. It runs in Dart over the extensions the kit declares: one
+  /// call of the kit would cost more than the lookup it replaces.
   static FileType? forName(String filename, Iterable<FileType> accepted) {
     final dot = filename.lastIndexOf('.');
     final extension = dot < 0 ? '' : filename.substring(dot + 1).toLowerCase();
+    final claimants = _claimants[extension];
+    if (claimants == null) return accepted.contains(binary) ? binary : null;
     for (final type in accepted) {
-      if (type.extensions.contains(extension)) return type;
+      if (claimants.contains(type)) return type;
     }
-    final claimed = values.any((type) => type.extensions.contains(extension));
-    return !claimed && accepted.contains(binary) ? binary : null;
+    return null;
   }
 
   /// Whether [bytes] start the way this type does.
@@ -221,6 +196,24 @@ enum FileType {
   /// ```
   bool matches(Uint8List bytes) => kit.fileMatches(name, bytes);
 }
+
+/// The entries the kit declares, in the order of [FileType.values], read
+/// once.
+final List<kit.BucketFileType> _entries = [
+  for (final type in FileType.values) kit.bucketFileTypes.firstWhere((entry) => entry.name == type.name),
+];
+
+/// The types that claim each extension, built once from the table of the
+/// kit, so that [FileType.forName] looks an extension up once.
+final Map<String, List<FileType>> _claimants = () {
+  final claimants = <String, List<FileType>>{};
+  for (final type in FileType.values) {
+    for (final extension in type.extensions) {
+      (claimants[extension] ??= []).add(type);
+    }
+  }
+  return claimants;
+}();
 
 /// The family of a [FileType].
 enum FileFamily {

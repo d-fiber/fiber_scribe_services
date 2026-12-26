@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../clients/postgres/database/database.dart';
 import '../../../../clients/postgres/sql/raw/column.dart';
 import '../../../../types/scope/system.dart';
@@ -68,8 +70,7 @@ final class PostgresSuppressionList implements SuppressionList {
     };
     final rows = await Postgres.unscopedSql(
       _system,
-      'SELECT address_hash FROM __mail_suppressions__ '
-      r'WHERE address_hash = ANY($1::text[])',
+      kit.suppressionStatements.among,
       [byFingerprint.keys.toList()],
     );
     return {for (final row in rows) byFingerprint[row.get(_addressHash)]!};
@@ -78,15 +79,14 @@ final class PostgresSuppressionList implements SuppressionList {
   @override
   Future<void> suppress(MailAddress address, String reason) => Postgres.unscopedSql(
     _system,
-    'INSERT INTO __mail_suppressions__ (address_hash, reason) '
-    r'VALUES ($1, $2) ON CONFLICT (address_hash) DO NOTHING',
+    kit.suppressionStatements.suppress,
     [fingerprint(address), reason],
   );
 
   @override
   Future<void> lift(MailAddress address) => Postgres.unscopedSql(
     _system,
-    r'DELETE FROM __mail_suppressions__ WHERE address_hash = $1',
+    kit.suppressionStatements.lift,
     [fingerprint(address)],
   );
 }

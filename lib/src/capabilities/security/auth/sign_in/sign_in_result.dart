@@ -208,9 +208,14 @@ enum SignInRefusal {
   /// read or used.
   providerUnavailable,
 
-  /// The role proves the email of a new account before it exists, and no
-  /// email can leave: the server needs its mail (`MAIL_URL`). Answered
-  /// before anything is counted; trying again only works once the mail is
-  /// open.
+  /// A code is asked by email, or the role proves the email of a new
+  /// account before it exists, and no email can leave: the server needs
+  /// its mail (`MAIL_URL`). Answered before anything is counted; trying
+  /// again only works once the mail is open.
   mailUnavailable,
+
+  /// A code is asked by SMS and no SMS can leave: the server needs its SMS
+  /// provider (`SMS_URL`). Answered before anything is counted; trying
+  /// again only works once the SMS is open.
+  smsUnavailable,
 }

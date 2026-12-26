@@ -29,6 +29,8 @@
 
 import 'dart:convert';
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../process/logging/logger.dart';
 import '../../../shared/failure_log.dart';
 import '../run/cron_status.dart';
@@ -91,64 +93,92 @@ abstract interface class StateStore {
   /// in the same order.
   ///
   /// A cron whose last try or last success cannot be decoded, a JSON written
-  /// by hand or by an older version, reads as one no try was recorded for,
+  /// by hand or broken, reads as one no try was recorded for,
   /// with its pause, and is logged as `state not read`: one bad value never
   /// hides the states of the other crons.
   ///
   /// Throws what the store throws when it does not answer.
   Future<List<StoredState>> read(List<String> names);
 
-  /// The JSON of [attempt] started at [at], as both stores keep a last try.
+  /// The JSON of [attempt] started at [at], as both stores keep a last
+  /// try. Written here rather than by the engine: one call of the engine
+  /// costs more than this.
   ///
   /// ```dart
   /// StateStore.startedJson(attempt, at); // {"occurrence":...,"status":"running",...}
   /// ```
   static String startedJson(CronTry attempt, DateTime at) => jsonEncode({
-    ..._tryOf(attempt),
+    'occurrence': attempt.occurrence.toIso8601String(),
+    'attempt': attempt.number,
     'status': CronStatus.running.name,
     'started_at': at.toIso8601String(),
   });
 
-  /// The JSON of [attempt] ended in [outcome], with the type of its error
-  /// and never its message, as both stores keep a last try.
-  static String endedJson(CronTry attempt, Outcome outcome) {
-    final error = outcome.error;
-    return jsonEncode({
-      ..._tryOf(attempt),
-      'status': outcome.status.name,
-      'started_at': outcome.startedAt.toIso8601String(),
-      'finished_at': outcome.endedAt.toIso8601String(),
-      'duration_ms': outcome.duration.inMilliseconds,
-      if (error != null) 'error': '${error.runtimeType}',
-    });
-  }
-
-  /// The state of the cron [name] decoded from the JSON of its last try
-  /// [lastTry] and the instant [lastSuccess], [paused] or not.
+  /// What both stores keep of [attempt] that ended with [outcome]: the JSON
+  /// of the last try, with how long it ran and the type of what it threw,
+  /// and the instant of its success when it succeeded.
   ///
-  /// A value that cannot be decoded is logged as `state not read`, and the
-  /// state falls back to one with no try recorded and the same pause.
-  static StoredState decoded(
-    String name,
-    String? lastTry,
-    String? lastSuccess, {
-    required bool paused,
-  }) {
-    try {
-      return StoredState.decode(
-        lastTry == null ? null : jsonDecode(lastTry) as Map<String, Object?>,
-        lastSuccess,
-        paused: paused,
-      );
-    } on Object catch (error, stackTrace) {
-      _log.failure('state not read', {'cron': name}, error, stackTrace);
-      return StoredState.decode(null, null, paused: paused);
-    }
+  /// ```dart
+  /// final kept = StateStore.endedTexts(attempt, outcome);
+  /// await sql(statements.ended, [name, kept.json, kept.success]);
+  /// ```
+  static kit.CronTryEndedTexts endedTexts(CronTry attempt, Outcome outcome) => kit.cronTryEnded(
+    occurrence: attempt.occurrence,
+    attempt: attempt.number,
+    status: outcome.status.index,
+    startedAt: outcome.startedAt,
+    endedAt: outcome.endedAt,
+    error: switch (outcome.error) {
+      null => null,
+      final error => '${error.runtimeType}',
+    },
+  );
+
+  /// The states [kept] hold, in their order, read by the kit in one call.
+  ///
+  /// A state that cannot be read, a JSON written by hand or broken, reads
+  /// as one no try was recorded for, with its pause, and is logged as
+  /// `state not read`.
+  static List<StoredState> decodedAll(List<KeptState> kept) {
+    final readings = kit.readCronStates([
+      for (final state in kept) kit.CronStoredTexts(state.lastTry, lastSuccess: state.lastSuccess),
+    ]);
+    return [
+      for (var index = 0; index < kept.length; index++)
+        switch (readings[index]) {
+          final kit.CronStateRead read => StoredState.read(read, paused: kept[index].isPaused),
+          kit.CronStateUnread(:final reason) => _unread(kept[index], reason),
+        },
+    ];
   }
 
-  /// The fields that name [attempt] in the JSON of a state.
-  static Map<String, Object?> _tryOf(CronTry attempt) => {
-    'occurrence': attempt.occurrence.toIso8601String(),
-    'attempt': attempt.number,
-  };
+  /// The empty state of [kept], whose texts did not read for [reason],
+  /// logged.
+  static StoredState _unread(KeptState kept, String reason) {
+    _log.failure('state not read', {'cron': kept.name}, FormatException(reason), StackTrace.empty);
+    return StoredState.empty(paused: kept.isPaused);
+  }
+}
+
+/// What a store kept of one cron before it is read: the JSON of its last
+/// try, the instant of its last success and its pause.
+///
+/// ```dart
+/// final kept = KeptState('auth-sweep', lastTry: json, lastSuccess: null, isPaused: false);
+/// ```
+final class KeptState {
+  /// The texts of the cron [name].
+  const KeptState(this.name, {required this.lastTry, required this.lastSuccess, required this.isPaused});
+
+  /// The name of the cron.
+  final String name;
+
+  /// The JSON of its last try, or null.
+  final String? lastTry;
+
+  /// The instant of its last success, or null.
+  final String? lastSuccess;
+
+  /// Whether it is paused.
+  final bool isPaused;
 }

@@ -95,7 +95,8 @@ final class SignIn {
   /// one address, are sent at most, after which it answers
   /// [SignInRefusal.tooManyAttempts]. A malformed email, or fields that JSON
   /// cannot keep until the code, answers [SignInRefusal.invalidInput].
-  /// Throws a [StateError] when no email can be sent.
+  /// While no email can be sent it answers [SignInRefusal.mailUnavailable],
+  /// before any limiter counts it.
   ///
   /// ```dart
   /// final result = await Auth.user.signIn.emailCode(email: 'ada@example.com', device: device);
@@ -120,8 +121,8 @@ final class SignIn {
   /// an hour to one number, and the hourly budget of the role, all numbers
   /// together, are sent at most, after which it answers
   /// [SignInRefusal.tooManyAttempts]. The code proves the phone, which
-  /// counts as verified from then on. Throws a [StateError] when no SMS can
-  /// be sent.
+  /// counts as verified from then on. While no SMS can be sent it answers
+  /// [SignInRefusal.smsUnavailable], before any limiter counts it.
   ///
   /// ```dart
   /// final result = await Auth.user.signIn.phoneCode(phone: '+33612345678', device: device);

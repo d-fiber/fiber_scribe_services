@@ -29,6 +29,7 @@
 
 import 'package:engine/kit.dart' as kit;
 
+import '../auth_capability.dart';
 import '../auth_client.dart';
 import '../contact/contact.dart';
 import '../device/device_proof.dart';
@@ -45,8 +46,10 @@ import 'sign_in_steps.dart';
 /// not, so a caller learns nothing of who has an account. A malformed
 /// address, a phone outside the prefixes of the role, or fields that JSON
 /// cannot keep answer [SignInRefusal.invalidInput]; a limiter that refuses
-/// answers [SignInRefusal.tooManyAttempts]. Throws a [StateError] when
-/// nothing can carry the code.
+/// answers [SignInRefusal.tooManyAttempts]. A code by email while no
+/// email can leave answers [SignInRefusal.mailUnavailable], and a code by
+/// SMS while no SMS can leave [SignInRefusal.smsUnavailable], before
+/// anything is counted.
 ///
 /// ```dart
 /// await sendCode(role, Contact.phone, '+33612345678', device, const {});
@@ -63,6 +66,7 @@ Future<SignInResult> sendCode(
     contact == Contact.phone ? kit.SignInContact.phone : kit.SignInContact.email,
     address: contact.normalize(role, raw),
     isFieldsKept: payload != null,
+    isSmsSendable: AuthCapability.runtime.messages.canSendSms,
   );
   return (await runSignIn(role, entry, device, payload: payload))!;
 }

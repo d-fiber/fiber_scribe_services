@@ -1,5 +1,51 @@
 # Changelog
 
+## 9.0.0
+
+- **Breaking**: takes `engine` 5.0.0 (core 1.40.0, contract 4.0.0). It fixes the readings of
+  Postgres values this package kept until now:
+  - a year before the era, `0044-03-15 BC`, is read as its proleptic year (1 BC is the year 0), in a
+    `timestamptz`, a `timestamp`, a `date` and their ranges, where it was refused;
+  - an offset with seconds, the local mean time Postgres writes before a zone took its standard time
+    (`+00:09:21`), and a `timetz` such as `12:00:00+05:30:15`, move the value to the second, where
+    they were refused;
+  - `pgDecodeInterval` reads every `IntervalStyle`: `postgres` (`-1 days +00:00:01` was refused for
+    its `+`), `sql_standard`, `postgres_verbose` and `iso_8601`;
+  - `infinity` and `-infinity` throw `infinity is not a DateTime` or `infinity is not a Duration`,
+    rather than `Invalid date format` or `Not an interval`;
+  - an interval in years throws `An interval in years has no fixed length`, one in months
+    `An interval in months has no fixed length`: neither has a fixed length, and no convention of 30
+    or 365.25 days is applied.
+- The time zones of the engine are those of IANA 2026f: Cuba stays on UTC-4 from 2026-11-01 to
+  2027-03-14. The test that compares the zones with the `timezone` package skips those months for
+  `America/Havana` until that package has 2026f.
+- `SignIn.emailCode` (and `sendCode` by email) while no email can be sent answers
+  `SignInRefusal.mailUnavailable` at once, before any limiter counts it and before any code is issued,
+  as a sign-up that proves the email first does since 8.0.0, rather than issuing the code and throwing a
+  `StateError` when it is sent.
+- `SignIn.phoneCode` (and `sendCode` by SMS) while no SMS can be sent answers the new
+  `SignInRefusal.smsUnavailable` the same way, before any limiter and before any code is issued,
+  rather than throwing a `StateError`. A `switch` over `SignInRefusal` needs the new case.
+- `StateStore.endedJson` is replaced by `StateStore.endedTexts`, which gives the JSON of the try and
+  the instant of its success in one value; `StateStore.decoded` is replaced by `StateStore.decodedAll`,
+  which reads the states of several crons in one call from `KeptState` values. A state that cannot be
+  read is still logged as `state not read` and read as empty, its error now a `FormatException` with
+  the reason the engine gives.
+- `CacheStateStore.keep` and `pauseFor`, and `stagingPrefix`, are no longer constants: they are read
+  from the engine, with the same values.
+- `FileType.contentType`, `extensions`, `family` and `isShownInline` are getters over the table of
+  the engine, read once, rather than fields of the enum, with the same values.
+- The engine decides a reconciliation and a removal of orphans, in one call per step, with the same
+  answers.
+- The engine writes the state of a cron try that ended (its JSON, its instants as before) and reads it
+  back, a batch in one call (reading 50 states is about 42% faster), and gives the statements of
+  `__cron_state__`, the words logged for a skipped occurrence and the statements of the list of
+  suppressed addresses.
+- Left in Dart because each check costs less there than one call of the engine: the admission of an
+  upload and `FileType.forName` (over the extensions the engine declares), `StateStore.startedJson`,
+  `CloudResponse.ensureSuccess`, the validations of an `Email`, `MailLanguage.fromTag`, the bounds of `PageRequest` and `CursorRequest`, the replay ring of
+  the transport in memory and the assembly of the rows of a relation.
+
 ## 8.2.0
 
 - Takes `engine` 4.2.0. `sealedVariables` reads the sealed file through the engine (`openSealedFile`): the

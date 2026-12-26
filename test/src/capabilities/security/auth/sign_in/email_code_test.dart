@@ -140,4 +140,22 @@ void main() {
     );
     expect((result as SignInRefused).reason, SignInRefusal.invalidInput);
   });
+
+  test('refuses a code while the mail is closed, before anything is counted or issued', () async {
+    // Arrange
+    SmtpCapability.reset();
+    final email = freshEmail();
+
+    // Act
+    final results = [
+      for (var asked = 0; asked < 6; asked++)
+        await asRequest(() => user.signIn.emailCode(email: email, device: freshDevice())),
+    ];
+
+    // Assert
+    expect([
+      for (final result in results) (result as SignInRefused).reason,
+    ], everyElement(SignInRefusal.mailUnavailable));
+    expect(await accountTable.where((o) => o.email.eq(email)).one(), isNull);
+  });
 }

@@ -27,13 +27,14 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../process/logging/logger.dart';
 import '../../../types/values/clock.dart';
 import 'index/gen/database.dart';
 import 'index/object_index.dart';
 import 'index/stored_object.dart';
 import 'object_store.dart';
-import 'uploads/pending_uploads.dart';
 import 'visibility.dart';
 
 /// The journal of `bucket`, which counts what each step of a
@@ -98,8 +99,8 @@ final class Reconciliation {
 /// running at once over the same slice report the same keys.
 ///
 /// The parts of an upload sent to a route `Upload` wait under
-/// [stagingPrefix], indexed by no row by design, and are never orphans:
-/// `PendingUploads` removes them.
+/// `kit.uploadStagingPrefix`, indexed by no row by design, and are never
+/// orphans: `PendingUploads` removes them.
 ///
 /// [grace] covers an upload in flight, whose bytes land before its row,
 /// and a removal in flight, whose row leaves after its bytes; a row is
@@ -116,10 +117,13 @@ Future<Reconciliation> reconcileSlice(
   required Duration grace,
 }) async {
   final listing = await store.listAfter(bucket, after, limit);
-  if (!listing.isComplete && listing.objects.isEmpty) {
-    return Reconciliation(orphans: const [], missing: const [], next: after);
+  final String? end;
+  switch (kit.reconcileRange(isComplete: listing.isComplete, last: listing.objects.lastOrNull?.key)) {
+    case kit.ReconcileStop():
+      return Reconciliation(orphans: const [], missing: const [], next: after);
+    case kit.ReconcileRead(end: final last):
+      end = last;
   }
-  var end = listing.isComplete ? null : listing.objects.last.key;
   final rows = await indexedObjectTable
       .where(
         (o) => switch (end) {
@@ -130,23 +134,19 @@ Future<Reconciliation> reconcileSlice(
       .order((o) => o.key)
       .limit(limit)
       .get();
-  if (rows.length == limit) end = rows.last.key;
-  final listed = [
-    for (final object in listing.objects)
-      if (end == null || object.key.compareTo(end) <= 0) object,
-  ];
-  final cutoff = Clock.now().subtract(grace);
-  final indexed = {for (final row in rows) row.key: row.visibility};
-  final keys = {for (final object in listed) object.key};
-  final orphans = [
-    for (final object in listed)
-      if (indexed[object.key] != bucket && !object.modified.isAfter(cutoff) && !object.key.startsWith(stagingPrefix))
-        object.key,
-  ];
-  final missing = [
-    for (final row in rows)
-      if (row.visibility == bucket && !keys.contains(row.key) && !row.updatedAt.isAfter(cutoff)) row.key,
-  ];
+  final step = kit.reconcileSlice(
+    bucket: bucket.index,
+    limit: limit,
+    end: end,
+    cutoffUs: Clock.now().subtract(grace).microsecondsSinceEpoch,
+    listed: [
+      for (final object in listing.objects)
+        kit.ListedKey(object.key, modifiedUs: object.modified.microsecondsSinceEpoch),
+    ],
+    rows: [for (final row in rows) _indexed(row)],
+  );
+  final orphans = [for (final place in step.orphans) listing.objects[place].key];
+  final missing = [for (final place in step.missing) rows[place].key];
   if (orphans.isNotEmpty || missing.isNotEmpty) {
     _log.warning(
       'reconciled',
@@ -157,7 +157,7 @@ Future<Reconciliation> reconcileSlice(
       },
     );
   }
-  return Reconciliation(orphans: orphans, missing: missing, next: end);
+  return Reconciliation(orphans: orphans, missing: missing, next: step.next);
 }
 
 /// Removes from the bucket of [bucket] in [store] the objects of [keys]
@@ -167,7 +167,7 @@ Future<Reconciliation> reconcileSlice(
 /// since the step that reported it keeps its object. An upload whose
 /// bytes are written and whose row is not yet, at the very moment of the
 /// removal, loses its bytes, and the next walk reports its row as
-/// missing. A key under [stagingPrefix] is never removed: it holds the
+/// missing. A key under `kit.uploadStagingPrefix` is never removed: it holds the
 /// file of an upload in parts whose route answered a 500, which its client
 /// finishes by sending the last part again, and `PendingUploads` removes
 /// it once the upload ends or expires. Nothing is removed while the whole
@@ -181,16 +181,10 @@ Future<List<String>> removeOrphanKeys(
 ) async {
   if (keys.isEmpty) return const [];
   final rows = await indexedObjectTable.where((o) => o.key.isIn([for (final key in keys) ObjectKey(key)])).get();
-  final indexed = {
-    for (final row in rows)
-      if (row.visibility == bucket) row.key,
-  };
-  final orphans = [
-    for (final key in {...keys})
-      if (!indexed.contains(key) && !key.startsWith(stagingPrefix)) key,
-  ];
+  final found = kit.removableOrphans(bucket: bucket.index, keys: keys, rows: [for (final row in rows) _indexed(row)]);
+  final orphans = [for (final place in found.places) keys[place]];
   if (orphans.isEmpty) return const [];
-  if (rows.isEmpty && (await firstObjectsUnder('', 1)).isEmpty) {
+  if (found.isIndexChecked && (await firstObjectsUnder('', 1)).isEmpty) {
     _log.warning(
       'orphans kept, the index is empty',
       fields: {'bucket': bucket.name, 'kept': orphans.length},
@@ -204,3 +198,7 @@ Future<List<String>> removeOrphanKeys(
   );
   return orphans;
 }
+
+/// [row] as the kit compares it with a listing.
+kit.IndexedKey _indexed(IndexedObject row) =>
+    kit.IndexedKey(row.key, bucket: row.visibility.index, updatedUs: row.updatedAt.microsecondsSinceEpoch);
