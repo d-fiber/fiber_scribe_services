@@ -1,5 +1,34 @@
 # Changelog
 
+## 10.0.0
+
+Takes `engine` 6.0.0. A public answer and some public signatures change:
+
+- `SignIn.emailCode` (and `sendCode` by email) while no email can be sent answers
+  `SignInRefusal.mailUnavailable` at once, before any limiter counts it and before any code is issued,
+  as a sign-up that proves the email first does since 8.0.0, rather than issuing the code and throwing a
+  `StateError` when it is sent. A code by SMS is unchanged.
+- `StateStore.endedJson` is replaced by `StateStore.endedTexts`, which gives the JSON of the try and
+  the instant of its success in one value; `StateStore.decoded` is replaced by `StateStore.decodedAll`,
+  which reads the states of several crons in one call from `KeptState` values. A state that cannot be
+  read is still logged as `state not read` and read as empty, its error now a `FormatException` with
+  the reason the engine gives.
+- `CacheStateStore.keep` and `pauseFor`, and `stagingPrefix`, are no longer constants: they are read
+  from the engine, with the same values.
+- The engine holds the rules of the buckets: the table of the types of file (`FileType.contentType`,
+  `extensions`, `family`, `isShownInline`), `FileType.forName`, the admission of an upload in one call
+  (size, type of the name, preview, signature of the first bytes), the refusals of a streamed upload,
+  and the decisions of a reconciliation and of a removal of orphans, in one call per step. The answers
+  and their messages are unchanged.
+- The engine writes the state of the crons (the JSON of a try, its instants as before) and reads it
+  back, and gives the statements of `__cron_state__`, the words logged for a skipped occurrence and the
+  statements of the list of suppressed addresses.
+- `CloudResponse.ensureSuccess` asks the engine, only for a status that is not a success, whether the
+  failure is a `CloudUnavailable` (429, 5xx) or a `CloudRefusal`, with the same message.
+- Left in Dart because each check costs less there than one call of the engine: the validations of an
+  `Email`, `MailLanguage.fromTag`, the bounds of `PageRequest` and `CursorRequest`, the replay ring of
+  the transport in memory and the assembly of the rows of a relation.
+
 ## 8.1.0
 
 - Takes `engine` 4.1.0. The values of a row are read by the engine, one call per value: `timestamptz`,

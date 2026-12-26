@@ -95,7 +95,8 @@ final class SignIn {
   /// one address, are sent at most, after which it answers
   /// [SignInRefusal.tooManyAttempts]. A malformed email, or fields that JSON
   /// cannot keep until the code, answers [SignInRefusal.invalidInput].
-  /// Throws a [StateError] when no email can be sent.
+  /// While no email can be sent it answers [SignInRefusal.mailUnavailable],
+  /// before any limiter counts it.
   ///
   /// ```dart
   /// final result = await Auth.user.signIn.emailCode(email: 'ada@example.com', device: device);

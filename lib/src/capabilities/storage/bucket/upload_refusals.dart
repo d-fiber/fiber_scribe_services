@@ -27,47 +27,24 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
 import 'package:meta/meta.dart';
 
-import 'content/blur_hash.dart';
 import 'content/file_type.dart';
 import 'upload_result.dart';
 
-/// The refusals of an upload a declaration answers, whole or streamed, with
-/// the same words.
+/// The refusals of an upload the steps of the host give, worded by the
+/// kit of the engine; the refusals of its admission come from
+/// `kit.admitToBucket` with their message.
 @internal
 abstract final class UploadRefusals {
-  /// The refusal of a file whose extension no accepted type claims.
-  static const UploadRejected notAccepted = UploadRejected(
-    'This type of file is not accepted here.',
-  );
+  /// The upload sent fewer or more bytes than its client announced.
+  static UploadRejected get notAsAnnounced => UploadRejected(kit.uploadNotAsAnnounced);
 
-  /// The refusal of a stream that ends shorter or longer than announced.
-  static const UploadRejected notAsAnnounced = UploadRejected(
-    'The content is not as long as announced.',
-  );
+  /// The metadata of the file cannot be removed, so it is not kept.
+  static UploadRejected get metadataUnreadable => UploadRejected(kit.uploadMetadataUnreadable);
 
-  /// The refusal of a file whose metadata cannot be found for sure, such as
-  /// an HEIC whose items do not read, or a video whose GPS track lies before
-  /// the `moov` that places it, already sent on when it streams; the file is
-  /// refused rather than kept with what it may hold.
-  static const UploadRejected metadataUnreadable = UploadRejected(
-    'The metadata of this file cannot be removed, so it is not kept.',
-  );
-
-  /// The refusal of a file whose bytes are not of the [type] its name says.
-  static UploadRejected notOfType(FileType type) => UploadRejected('The content is not a ${type.name} file.');
-
-  /// Refuses a [blurHash] on a [type] that is not an image, or one that is
-  /// not a blurhash; null when there is none or it is valid.
-  static UploadRejected? ofPreview(FileType type, String? blurHash) {
-    if (blurHash == null) return null;
-    if (type.family != FileFamily.image) {
-      return const UploadRejected('Only an image carries a preview.');
-    }
-    if (!isValidBlurHash(blurHash)) {
-      return const UploadRejected('The preview is not a blurhash.');
-    }
-    return null;
-  }
+  /// The bytes of the file do not carry the signature of [type].
+  static UploadRejected notOfType(FileType type) =>
+      UploadRejected(kit.bucketFileTypes.firstWhere((entry) => entry.name == type.name).notOfType);
 }

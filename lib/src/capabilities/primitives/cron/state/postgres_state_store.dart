@@ -29,6 +29,8 @@
 
 import 'dart:convert';
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../../clients/postgres/database/database.dart';
 import '../../../../clients/postgres/sql/raw/column.dart';
 import '../run/cron_try.dart';
@@ -66,6 +68,10 @@ final class PostgresStateStore implements StateStore {
   const PostgresStateStore();
 
   /// The name of the cron a row is about.
+  /// The statements of `__cron_state__`, written by the kit of the
+  /// engine.
+  static kit.CronStateStatements get _statements => kit.cronStateTexts.statements;
+
   static const Column<String> _name = Column('name');
 
   /// Whether the cron of a row is paused.
@@ -79,70 +85,43 @@ final class PostgresStateStore implements StateStore {
 
   @override
   Future<void> started(CronTry attempt, DateTime at) => Postgres.internalSql(
-    'INSERT INTO __cron_state__ (name, last_try) '
-    r'VALUES ($1::text, $2::jsonb) '
-    'ON CONFLICT (name) DO UPDATE '
-    'SET last_try = excluded.last_try, updated_at = now()',
+    _statements.started,
     [attempt.cron.name, StateStore.startedJson(attempt, at)],
   );
 
   @override
-  Future<void> ended(CronTry attempt, Outcome outcome) => Postgres.internalSql(
-    'INSERT INTO __cron_state__ (name, last_try, last_success) '
-    r'VALUES ($1::text, $2::jsonb, $3::timestamptz) '
-    'ON CONFLICT (name) DO UPDATE SET last_try = excluded.last_try, '
-    'last_success = COALESCE(excluded.last_success, '
-    '__cron_state__.last_success), updated_at = now()',
-    [
-      attempt.cron.name,
-      StateStore.endedJson(attempt, outcome),
-      if (outcome is Succeeded) outcome.endedAt.toIso8601String() else null,
-    ],
-  );
+  Future<void> ended(CronTry attempt, Outcome outcome) {
+    final kept = StateStore.endedTexts(attempt, outcome);
+    return Postgres.internalSql(_statements.ended, [attempt.cron.name, kept.json, kept.success]);
+  }
 
   @override
-  Future<void> pause(String name) => Postgres.internalSql(
-    r'INSERT INTO __cron_state__ (name, paused) VALUES ($1::text, true) '
-    'ON CONFLICT (name) DO UPDATE SET paused = true, updated_at = now()',
-    [name],
-  );
+  Future<void> pause(String name) => Postgres.internalSql(_statements.pause, [name]);
 
   @override
-  Future<void> resume(String name) => Postgres.internalSql(
-    'UPDATE __cron_state__ SET paused = false, updated_at = now() '
-    r'WHERE name = $1::text AND paused',
-    [name],
-  );
+  Future<void> resume(String name) => Postgres.internalSql(_statements.resume, [name]);
 
   @override
   Future<bool> isPaused(String name) async {
-    final rows = await Postgres.internalSql(
-      r'SELECT paused FROM __cron_state__ WHERE name = $1::text',
-      [name],
-    );
+    final rows = await Postgres.internalSql(_statements.isPaused, [name]);
     return rows.isNotEmpty && rows.single.get(_paused);
   }
 
   @override
   Future<List<StoredState>> read(List<String> names) async {
-    final rows = await Postgres.internalSql(
-      'SELECT name, paused, last_try::text AS last_try, last_success '
-      'FROM __cron_state__ '
-      r'WHERE name IN (SELECT jsonb_array_elements_text($1::jsonb))',
-      [jsonEncode(names)],
-    );
+    final rows = await Postgres.internalSql(_statements.read, [jsonEncode(names)]);
     final byName = {for (final row in rows) row.get(_name): row};
-    return [
+    return StateStore.decodedAll([
       for (final name in names)
         switch (byName[name]) {
-          final row? => StateStore.decoded(
+          final row? => KeptState(
             name,
-            row.get(_lastTry),
-            row.get(_lastSuccess)?.toUtc().toIso8601String(),
-            paused: row.get(_paused),
+            lastTry: row.get(_lastTry),
+            lastSuccess: row.get(_lastSuccess)?.toUtc().toIso8601String(),
+            isPaused: row.get(_paused),
           ),
-          null => StoredState.decode(null, null, paused: false),
+          null => KeptState(name, lastTry: null, lastSuccess: null, isPaused: false),
         },
-    ];
+    ]);
   }
 }

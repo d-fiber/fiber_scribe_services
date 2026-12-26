@@ -27,6 +27,8 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'package:engine/kit.dart' as kit;
+
 import '../../../storage/cache/cache_store.dart';
 import '../run/cron_try.dart';
 import '../run/outcome.dart';
@@ -64,11 +66,11 @@ final class CacheStateStore implements StateStore {
 
   /// How long a state is kept once written: longer than a year, so that a
   /// yearly cron keeps it until its next occurrence.
-  static const Duration keep = Duration(days: 400);
+  static Duration get keep => kit.cronStateTexts.keep;
 
   /// How long a pause holds when nobody resumes it: ten years, which is to say
   /// until it is resumed; Valkey needs a lifetime, and none fits a pause.
-  static const Duration pauseFor = Duration(days: 3650);
+  static Duration get pauseFor => kit.cronStateTexts.pauseFor;
 
   @override
   Future<void> started(CronTry attempt, DateTime at) => CacheStore.current.set(
@@ -80,9 +82,10 @@ final class CacheStateStore implements StateStore {
   @override
   Future<void> ended(CronTry attempt, Outcome outcome) {
     final keys = CronKeys(attempt.cron.name);
+    final kept = StateStore.endedTexts(attempt, outcome);
     return CacheStore.current.setMany([
-      CacheWrite(keys.lastTry, value: StateStore.endedJson(attempt, outcome), ttl: keep),
-      if (outcome is Succeeded) CacheWrite(keys.lastSuccess, value: outcome.endedAt.toIso8601String(), ttl: keep),
+      CacheWrite(keys.lastTry, value: kept.json, ttl: keep),
+      if (kept.success case final success?) CacheWrite(keys.lastSuccess, value: success, ttl: keep),
     ]);
   }
 
@@ -104,14 +107,14 @@ final class CacheStateStore implements StateStore {
         CronKeys(name).paused,
       ],
     ]);
-    return [
+    return StateStore.decodedAll([
       for (var index = 0; index < names.length; index++)
-        StateStore.decoded(
+        KeptState(
           names[index],
-          values[index * 3],
-          values[index * 3 + 1],
-          paused: values[index * 3 + 2] != null,
+          lastTry: values[index * 3],
+          lastSuccess: values[index * 3 + 1],
+          isPaused: values[index * 3 + 2] != null,
         ),
-    ];
+    ]);
   }
 }

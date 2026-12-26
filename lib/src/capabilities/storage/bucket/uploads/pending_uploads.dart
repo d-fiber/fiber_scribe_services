@@ -41,6 +41,7 @@ import 'package:engine/kit.dart'
         planUploadChunk,
         uploadChunkBytes,
         uploadSessionOf,
+        uploadStagingPrefix,
         uploadStartRefusal;
 
 import '../../../../clients/postgres/table/write/write_result.dart';
@@ -57,9 +58,10 @@ import '../visibility.dart';
 const Logger _log = Logger('bucket:uploads');
 
 /// The folder of the private bucket where the parts of an upload wait,
-/// which the reconciliation of the bucket leaves out; the kit writes the
-/// same prefix in every key it gives (`uploadSessionOf`).
-const String stagingPrefix = '.uploads/';
+/// `.uploads/`, which the reconciliation of the bucket leaves out: the
+/// prefix the kit writes in every key it gives (`uploadSessionOf`), read
+/// from it.
+String get stagingPrefix => uploadStagingPrefix;
 
 /// The uploads a client sends in parts to a route `Upload`, between their
 /// first request and their last: where each one stands, and where its parts

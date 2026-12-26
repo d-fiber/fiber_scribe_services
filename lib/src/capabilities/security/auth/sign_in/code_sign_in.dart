@@ -45,8 +45,9 @@ import 'sign_in_steps.dart';
 /// not, so a caller learns nothing of who has an account. A malformed
 /// address, a phone outside the prefixes of the role, or fields that JSON
 /// cannot keep answer [SignInRefusal.invalidInput]; a limiter that refuses
-/// answers [SignInRefusal.tooManyAttempts]. Throws a [StateError] when
-/// nothing can carry the code.
+/// answers [SignInRefusal.tooManyAttempts]. A code by email while no
+/// email can leave answers [SignInRefusal.mailUnavailable], before anything
+/// is counted. Throws a [StateError] when no SMS can carry a code by SMS.
 ///
 /// ```dart
 /// await sendCode(role, Contact.phone, '+33612345678', device, const {});
