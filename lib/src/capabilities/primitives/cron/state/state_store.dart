@@ -27,10 +27,13 @@
 // is a violation of applicable intellectual property laws and will result
 // in legal action.
 
+import 'dart:convert';
+
 import 'package:engine/kit.dart' as kit;
 
 import '../../../../process/logging/logger.dart';
 import '../../../shared/failure_log.dart';
+import '../run/cron_status.dart';
 import '../run/cron_try.dart';
 import '../run/outcome.dart';
 import 'cache_state_store.dart';
@@ -98,13 +101,18 @@ abstract interface class StateStore {
   Future<List<StoredState>> read(List<String> names);
 
   /// The JSON of [attempt] started at [at], as both stores keep a last
-  /// try, written by the kit of the engine.
+  /// try. Written here rather than by the engine: one call of the engine
+  /// costs more than this.
   ///
   /// ```dart
   /// StateStore.startedJson(attempt, at); // {"occurrence":...,"status":"running",...}
   /// ```
-  static String startedJson(CronTry attempt, DateTime at) =>
-      kit.cronTryStartedJson(occurrence: attempt.occurrence, attempt: attempt.number, at: at);
+  static String startedJson(CronTry attempt, DateTime at) => jsonEncode({
+    'occurrence': attempt.occurrence.toIso8601String(),
+    'attempt': attempt.number,
+    'status': CronStatus.running.name,
+    'started_at': at.toIso8601String(),
+  });
 
   /// What both stores keep of [attempt] that ended with [outcome]: the JSON
   /// of the last try, with how long it ran and the type of what it threw,
